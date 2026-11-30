@@ -22,6 +22,8 @@ def main() -> None:
     parser.add_argument("--technical-accuracy-diagnostics")
     parser.add_argument("--accuracy-decisions")
     parser.add_argument("--decision-evidence-events")
+    parser.add_argument("--technique-rules", help="Technique rule report; the page then has no other rule layer.")
+    parser.add_argument("--technique-rule-pictures", help="Folder with one picture per movement (M01.png ...).")
     parser.add_argument("--categorical-diagnostics")
     parser.add_argument("--technical-conformance")
     parser.add_argument("--presentation-diagnostics")
@@ -63,6 +65,8 @@ def main() -> None:
         inputs["accuracy_decisions"] = _resolve(args.accuracy_decisions)
     if args.decision_evidence_events:
         inputs["decision_evidence_events"] = _resolve(args.decision_evidence_events)
+    if args.technique_rules:
+        inputs["technique_rules"] = _resolve(args.technique_rules)
     if args.categorical_diagnostics:
         inputs["categorical_diagnostics"] = _resolve(args.categorical_diagnostics)
     if args.technical_conformance:
@@ -127,6 +131,12 @@ def main() -> None:
         if "automatic_segmentation" in inputs
         else None
     )
+    technique_rules = _read_json(inputs["technique_rules"]) if "technique_rules" in inputs else None
+    picture_urls: dict[str, str] = {}
+    if args.technique_rule_pictures:
+        for picture in sorted(_resolve(args.technique_rule_pictures).glob("*.png")):
+            picture_urls[picture.stem] = _relative_url(picture, output.parent)
+            inputs[f"technique_rule_picture_{picture.stem}"] = picture
     videos = {
         args.video_a_label: _relative_url(inputs["video_a"], output.parent),
         args.video_b_label: _relative_url(inputs["video_b"], output.parent),
@@ -157,6 +167,8 @@ def main() -> None:
         review_input_hashes={label: record["sha256"] for label, record in input_records.items()},
         fixation_quality_urls={"Kanıt kaybı ve değerlendirme": args.fixation_quality_url,
                                "Bağımsız işaretleme": args.independent_fixation_url},
+        technique_rules_report=technique_rules,
+        technique_rule_picture_urls=picture_urls,
     )
 
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -182,9 +194,12 @@ def main() -> None:
                 "temporary_candidate_count"
             )
         ),
+        "technique_rule_candidate_group_count": (
+            None if technique_rules is None else technique_rules["summary"]["candidate_group_count"]
+        ),
         "source_bound_decision_count": (
             None
-            if decision_evidence_events is None
+            if decision_evidence_events is None or technique_rules is not None
             else decision_evidence_events.get("summary", {}).get("event_count")
         ),
         "categorical_mismatch_candidate_count": (

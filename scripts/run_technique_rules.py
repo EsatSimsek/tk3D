@@ -1,0 +1,100 @@
+"""Evaluate the source-bound Taegeuk 1 technique rules on one analysed recording.
+
+The report lists review candidates and measurements; it never contains points.
+Length rules written in foot lengths need the athlete's foot length measured with a
+ruler (``--foot-length-m 0.265``); without it they only report centimetres.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from src.artifact_contracts import load_run_bound_main_3d_artifact  # noqa: E402
+from src.artifact_io import sha256_file  # noqa: E402
+from src.poomsae_scoring import load_movement_timeline, load_poomsae_spec  # noqa: E402
+from src.poomsae_scoring.rule_events import build_rule_events  # noqa: E402
+from src.poomsae_scoring.technique_rules import evaluate_technique_rules, load_technique_rules  # noqa: E402
+
+CSV_FIELDS = (
+    "movement_id", "rule_id", "state", "measure_label", "value", "uncertainty", "unit", "target", "operator",
+    "limits", "basis_label", "source", "reason", "correct", "error",
+)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Source-bound Taegeuk 1 technique rules (no points).")
+    parser.add_argument("--pose", required=True)
+    parser.add_argument("--poomsae-spec", required=True)
+    parser.add_argument("--timeline", required=True)
+    parser.add_argument("--catalogue", required=True)
+    parser.add_argument("--direction-reference")
+    parser.add_argument("--foot-length-m", type=float, help="Athlete's foot length measured with a ruler, in metres.")
+    parser.add_argument("--output-json", required=True)
+    parser.add_argument("--output-csv", required=True)
+    parser.add_argument("--output-events", help="Also write the video and review events (one per candidate group).")
+    args = parser.parse_args()
+
+    inputs = {
+        "pose": args.pose, "poomsae_spec": args.poomsae_spec, "movement_timeline": args.timeline,
+        "catalogue": args.catalogue,
+    }
+    if args.direction_reference:
+        inputs["direction_reference"] = args.direction_reference
+    paths = {label: _resolve(value) for label, value in inputs.items()}
+    for label, path in paths.items():
+        if not path.is_file():
+            raise SystemExit(f"Input file is missing ({label}): {path}")
+    outputs = [_resolve(args.output_json), _resolve(args.output_csv)]
+    if args.output_events:
+        outputs.append(_resolve(args.output_events))
+    for target in outputs:
+        if target.exists():
+            raise SystemExit(f"Output already exists; refusing to overwrite: {target}")
+
+    pose, _ = load_run_bound_main_3d_artifact(paths["pose"])
+    spec = load_poomsae_spec(paths["poomsae_spec"])
+    direction = (
+        json.loads(paths["direction_reference"].read_text(encoding="utf-8")) if "direction_reference" in paths else None
+    )
+    timeline = load_movement_timeline(paths["movement_timeline"], spec)
+    report = evaluate_technique_rules(
+        pose, spec, timeline, load_technique_rules(paths["catalogue"]),
+        direction_reference=direction, foot_length_m=args.foot_length_m,
+    )
+    report["bindings"] = {label: {"path": str(path), "sha256": sha256_file(path)} for label, path in paths.items()}
+    for target in outputs:
+        target.parent.mkdir(parents=True, exist_ok=True)
+    with outputs[0].open("x", encoding="utf-8", newline="\n") as stream:
+        json.dump(report, stream, ensure_ascii=False, indent=2, allow_nan=False)
+        stream.write("\n")
+    with outputs[1].open("x", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=CSV_FIELDS, extrasaction="ignore")
+        writer.writeheader()
+        for section in report["sections"]:
+            for result in section["results"]:
+                writer.writerow({
+                    **result,
+                    "limits": None if result["limits"] is None else "-".join(f"{item:g}" for item in result["limits"]),
+                })
+    if args.output_events:
+        with outputs[2].open("x", encoding="utf-8", newline="\n") as stream:
+            json.dump(build_rule_events(report, timeline), stream, ensure_ascii=False, indent=2, allow_nan=False)
+            stream.write("\n")
+    for target in outputs:
+        print(target)
+
+
+def _resolve(value: str) -> Path:
+    path = Path(value)
+    return path.resolve() if path.is_absolute() else (ROOT / path).resolve()
+
+
+if __name__ == "__main__":
+    main()

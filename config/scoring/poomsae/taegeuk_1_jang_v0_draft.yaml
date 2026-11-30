@@ -1,6 +1,6 @@
 schema_version: 1
 poomsae_id: taegeuk_1_jang
-version: 0.6.0-draft
+version: 0.7.0-draft
 status: draft
 display_name: Taegeuk 1 Jang
 rule_pack_id: wt_recognized_2024-09-30
@@ -242,7 +242,7 @@ movements:
   - movement_id: M07
     sequence_index: 7
     display_name: Sağ ap-seogi ve sol momtong-an-makki
-    direction: initial_left
+    direction: initial_right
     stance: right_ap_seogi
     techniques:
       - technique_id: momtong_an_makki
@@ -272,7 +272,7 @@ movements:
   - movement_id: M08
     sequence_index: 8
     display_name: Sol ap-seogi ve sağ momtong-jireugi
-    direction: initial_left
+    direction: initial_right
     stance: left_ap_seogi
     techniques:
       - technique_id: momtong_jireugi
@@ -302,7 +302,7 @@ movements:
   - movement_id: M09
     sequence_index: 9
     display_name: Sol ap-seogi ve sağ momtong-an-makki
-    direction: initial_right
+    direction: initial_left
     stance: left_ap_seogi
     techniques:
       - technique_id: momtong_an_makki
@@ -332,7 +332,7 @@ movements:
   - movement_id: M10
     sequence_index: 10
     display_name: Sağ ap-seogi ve sol momtong-jireugi
-    direction: initial_right
+    direction: initial_left
     stance: right_ap_seogi
     techniques:
       - technique_id: momtong_jireugi

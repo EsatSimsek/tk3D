@@ -38,15 +38,14 @@ GROUPS: dict[str, tuple[int, ...]] = {
     "right_hand": COCO_RIGHT_HAND_INDICES,
 }
 
+FOOT_MOVING_PHASES = frozenset({"step", "turn", "weight_transfer", "landing"})
+
 THRESHOLD_KEYS = {
     "torso_lean_p95_deg_max",
     "shoulder_hip_twist_deg_max",
-    "head_torso_yaw_mismatch_deg_max",
     "expected_side_dominance_ratio_min",
     "hikite_hip_distance_body_scale_max",
-    "wrist_forearm_alignment_deg_max",
     "fist_closure_ratio_max",
-    "simultaneity_sec_max",
     "fixation_wrist_jitter_body_scale_max",
     "weight_transfer_body_scale_min",
     "path_efficiency_punch_max",
@@ -181,7 +180,14 @@ def build_wholebody_diagnostics(
     poomsae_spec: dict[str, Any],
     movement_timeline: dict[str, Any],
     diagnostic_profile: dict[str, Any],
+    *,
+    screening: bool = True,
 ) -> dict[str, Any]:
+    """Measure every WholeBody metric; ``screening=False`` reports values without any limit.
+
+    The workflow measures without screening: the technique-rule catalogue is the only
+    rule layer. Coverage still counts the same metrics, so the gate does not change.
+    """
     spec = validate_poomsae_spec(poomsae_spec)
     timeline = validate_movement_timeline(movement_timeline, spec)
     profile = validate_wholebody_diagnostic_profile(diagnostic_profile)
@@ -198,6 +204,12 @@ def build_wholebody_diagnostics(
     measurable = [metric for metric in thresholded if metric["screening_status"] != "not_measurable"]
     candidates = [metric for metric in thresholded if metric["screening_status"] == "review_candidate"]
     not_measurable = [metric for metric in thresholded if metric["screening_status"] == "not_measurable"]
+    if not screening:
+        candidates = []
+        for metric in thresholded:
+            metric.update(screening_rule=None, threshold_margin=None, normalized_threshold_margin=None)
+            if metric["screening_status"] != "not_measurable":
+                metric["screening_status"] = "measured_diagnostic_only"
     coverage = len(measurable) / len(thresholded) if thresholded else 0.0
     coverage_gate = coverage >= profile["score_policy"]["minimum_metric_coverage"]
     return _json_safe(
@@ -376,7 +388,8 @@ def _movement_diagnostics(
         scale,
         profile["quality_gates"],
     )
-    metrics.append(_upper_metric(movement, "gaze", "head_torso_yaw_mismatch_deg", robust_head_direction, t["head_torso_yaw_mismatch_deg_max"], "deg"))
+    # K-02: an opened torso with the head on target makes this difference correct.
+    metrics.append(_diagnostic_metric(movement, "gaze", "head_torso_yaw_mismatch_deg", robust_head_direction, "deg"))
     dominance = _expected_side_dominance(
         arrays,
         prep,
@@ -415,7 +428,9 @@ def _movement_diagnostics(
         scale,
         profile["quality_gates"],
     )
-    metrics.append(_upper_metric(movement, "hand", "wrist_forearm_alignment_deg", alignment, t["wrist_forearm_alignment_deg_max"], "deg"))
+    # The body wrist and the hand model's wrist differ by 2.5-4 cm on an 8-10 cm palm,
+    # so this angle is uncertain by about 15-25 degrees: measurement only.
+    metrics.append(_diagnostic_metric(movement, "hand", "wrist_forearm_alignment_deg", alignment, "deg"))
     closure = _window_pose_fist_closure_ratio(
         arrays,
         fixation,
@@ -429,9 +444,13 @@ def _movement_diagnostics(
     )
     metrics.append(_upper_metric(movement, "hand", "fist_closure_ratio", closure, t["fist_closure_ratio_max"], "ratio"))
     simultaneity = _settle_time_difference(arrays, prep, fixation, executing_side, _stance_side(movement["stance"]), fps)
-    metrics.append(_upper_metric(movement, "timing", "hand_foot_settle_difference_sec", simultaneity, t["simultaneity_sec_max"], "sec"))
+    # Only the front ankle up to the hand's end is read: a rear foot that is still
+    # pivoting, or a foot that lands after the hand, is not seen. Measurement only.
+    metrics.append(_diagnostic_metric(movement, "timing", "hand_foot_settle_difference_sec", simultaneity, "sec"))
     jitter = _fixation_jitter_ratio(arrays, fixation, end, executing_side, scale)
-    metrics.append(_upper_metric(movement, "fixation", "fixation_wrist_jitter_ratio", jitter, t["fixation_wrist_jitter_body_scale_max"], "body_scale"))
+    # Includes the hand's arrival after the fixation anchor; the v3 stability metrics
+    # measure the same thing from the observed hold. Measurement only here.
+    metrics.append(_diagnostic_metric(movement, "fixation", "fixation_wrist_jitter_ratio", jitter, "body_scale"))
     weight_transfer = _weight_transfer_ratio(
         arrays,
         prep,
@@ -443,7 +462,12 @@ def _movement_diagnostics(
         radius,
         minimum_samples,
     )
-    metrics.append(_lower_metric(movement, "weight_transfer", "pelvis_weight_transfer_ratio", weight_transfer, t["weight_transfer_body_scale_min"], "body_scale"))
+    metrics.append(
+        _lower_metric(movement, "weight_transfer", "pelvis_weight_transfer_ratio", weight_transfer, t["weight_transfer_body_scale_min"], "body_scale")
+        if FOOT_MOVING_PHASES & set(movement["phases"])
+        # M06 and M12 keep the previous stance: there is no new front leg to load.
+        else _diagnostic_metric(movement, "weight_transfer", "pelvis_weight_transfer_ratio", weight_transfer, "body_scale")
+    )
     path_efficiency = _path_efficiency(arrays, prep, execution, executing_side)
     path_max = t["path_efficiency_punch_max"] if technique_id == "momtong_jireugi" else t["path_efficiency_block_max"]
     metrics.append(_upper_metric(movement, "trajectory", "executing_wrist_path_efficiency", path_efficiency, path_max, "ratio"))
@@ -656,13 +680,40 @@ def _pose_arrays(payload: dict[str, Any], timeline: dict[str, Any], gates: dict[
     )
     points = keypoints.copy()
     points[~quality] = np.nan
-    return {
+    arrays = {
         "points": points,
         "quality_mask": quality,
         "cameras": cameras,
         "reprojection": reprojection,
         "min_trajectory_valid_ratio": gates["min_segment_group_valid_ratio"],
     }
+    if "hand_palm_length_body_scale_min" in gates:
+        _drop_implausible_hands(
+            arrays, gates["hand_palm_length_body_scale_min"], gates["hand_palm_length_body_scale_max"]
+        )
+    return arrays
+
+
+def _drop_implausible_hands(arrays: dict[str, Any], minimum: float, maximum: float) -> None:
+    """Drop a hand on the frames where its palm has a length no palm can have.
+
+    A hand hidden behind the body can be triangulated as a small blob on the shirt,
+    every point with a good reprojection error (M04 right hand: 0.3-3 cm palm). Its
+    jitter is not hand motion. The hand model's own wrist is read: the body wrist lies
+    centimetres away and hides the collapse.
+    """
+    points, quality = arrays["points"], arrays["quality_mask"]
+    scale = _median_body_scale(arrays, np.arange(len(points)))
+    if scale is None or scale <= 0:
+        return
+    for side, indices in (("left", COCO_LEFT_HAND_INDICES), ("right", COCO_RIGHT_HAND_INDICES)):
+        palm = np.linalg.norm(
+            points[:, coco_hand_joint(side, "middle_mcp")] - points[:, coco_hand_joint(side, "wrist")], axis=1
+        )
+        # A missing palm compares false: its points stay as they were.
+        frames = np.flatnonzero((palm < minimum * scale) | (palm > maximum * scale))
+        points[np.ix_(frames, indices)] = np.nan
+        quality[np.ix_(frames, indices)] = False
 
 
 def _primary_technique(movement: dict[str, Any]) -> tuple[str, str]:

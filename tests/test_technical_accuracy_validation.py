@@ -162,7 +162,10 @@ def test_geometry_scenarios_cover_fail_closed_sensitivity_and_symmetry(validatio
         if rule["status"] == "blocked_missing_reference"
         and (rule["threshold"] is not None or rule["expected_boolean"] is not None)
     ]
-    assert scenarios["valid_direction_binding"]["details"]["evaluated_rule_count"] == len(direction_screens)
+    details = scenarios["valid_direction_binding"]["details"]
+    # Head at exactly 90 degrees and lead foot at 96 degrees: the 90-degree check is withheld.
+    assert details["withheld_facing_disagreement_count"] == 1
+    assert details["evaluated_rule_count"] == len(direction_screens) - 1
     for scenario_id in (
         "missing_face_evidence",
         "missing_hand_evidence",

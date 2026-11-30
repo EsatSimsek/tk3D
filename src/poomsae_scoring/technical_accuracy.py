@@ -37,6 +37,8 @@ from src.poomsae_scoring.technical_accuracy_metrics import (
     POST_FIXATION_HOLD,
     describe_frame_window,
     measure_athlete_forward_vector,
+    measure_ready_forward_vector,
+    planted_ready_frames,
     apply_landmark_quality_gate,
     measure_observable_accuracy_metrics,
     measurement_evaluator_status,
@@ -108,6 +110,10 @@ QUALITY_KEYS = {
     "min_face_eye_separation_shoulder_ratio",
     "max_normalized_frame_jump",
     "anchor_sensitivity_frames",
+    "kick_retraction_min_deg",
+    "kick_landing_floor_tolerance_m",
+    "hand_palm_length_body_scale_min",
+    "hand_palm_length_body_scale_max",
 }
 THRESHOLD_KEYS = {"operator", "value", "uncertainty_band", "unit"}
 OPERATORS = {"max", "abs_max", "min", "range"}
@@ -189,6 +195,12 @@ def validate_technical_accuracy_profile(payload: dict[str, Any]) -> dict[str, An
     gates["anchor_sensitivity_frames"] = _nonnegative_integer(
         gates["anchor_sensitivity_frames"], "anchor_sensitivity_frames"
     )
+    gates["kick_retraction_min_deg"] = _positive(gates["kick_retraction_min_deg"], "kick_retraction_min_deg")
+    gates["kick_landing_floor_tolerance_m"] = _positive(gates["kick_landing_floor_tolerance_m"], "kick_landing_floor_tolerance_m")
+    for key in ("hand_palm_length_body_scale_min", "hand_palm_length_body_scale_max"):
+        gates[key] = _positive(gates[key], key)
+    if gates["hand_palm_length_body_scale_min"] >= gates["hand_palm_length_body_scale_max"]:
+        raise ScoringContractError("hand_palm_length_body_scale_min must be below its maximum")
 
     threshold_policy = data["threshold_policy"]
     _exact_keys(threshold_policy, THRESHOLD_POLICY_KEYS, "threshold_policy")
@@ -413,6 +425,19 @@ DIRECTION_REFERENCE_ANCHOR_PHASE = "preparation"
 WORLD_UP_VECTOR = (0.0, 0.0, 1.0)
 
 
+# Longest part of the planted ready stance read before the opening movement, and the
+# shortest usable one.
+READY_REFERENCE_WINDOW_SEC = 2.0
+READY_REFERENCE_MIN_SEC = 0.5
+
+
+def _ready_stance_frames(arrays: dict[str, Any], first_frame: int, fps: float, profile: dict[str, Any]) -> np.ndarray:
+    return planted_ready_frames(
+        arrays, int(first_frame), fps, float(profile["thresholds"]["foot_fixation_slip_body_ratio"]["value"]),
+        maximum_sec=READY_REFERENCE_WINDOW_SEC, minimum_sec=READY_REFERENCE_MIN_SEC,
+    )
+
+
 def derive_athlete_local_direction_reference(
     pose_payload: dict[str, Any],
     poomsae_spec: dict[str, Any],
@@ -424,9 +449,11 @@ def derive_athlete_local_direction_reference(
 ) -> dict[str, Any]:
     """Derive the session-bound athlete-local direction reference from the ready stance.
 
-    The reference is measured, never assumed: the athlete's facing is taken as the
-    median torso-forward geometry inside the anchor window of the opening movement,
-    projected horizontally against the pipeline's gravity-aligned world up axis. The
+    The reference is measured, never assumed. It is read from the ready stance before
+    the opening movement starts, only while both feet already stand in place, as the
+    median heading of the torso, pelvis and foot bisector; by the start frame the torso
+    may already be turning. When that stance is too short or poorly observed, the median torso-forward geometry of the
+    opening movement's anchor window is used instead. Headings are horizontal. The
     result is a diagnostic reference bound to one session and one pose hash; it is not
     a production calibration and it never claims a world or judging axis.
 
@@ -496,7 +523,23 @@ def derive_athlete_local_direction_reference(
         {"anchor_frame": anchor_frame, "window": [int(start), int(end)], "sample_count": int(len(frames))}
     )
 
-    forward = measure_athlete_forward_vector(arrays, frames, int(gates["min_valid_samples"]))
+    forward = None
+    source = f"{anchor_phase} median torso-forward geometry"
+    first = int(segment["start_frame"])
+    fps = float(timeline["fps"])
+    ready_frames = _ready_stance_frames(arrays, first, fps, profile)
+    if len(ready_frames):
+        ready = measure_ready_forward_vector(arrays, ready_frames, float(gates["min_group_valid_ratio"]))
+        if ready is not None:
+            forward, offsets = ready
+            source = "planted ready stance, median of torso, pelvis and foot headings"
+            envelope["measurement"] = "median_of_ready_torso_pelvis_and_foot_headings"
+            envelope["anchor"].update({
+                "window": [int(ready_frames[0]), int(ready_frames[-1])], "sample_count": int(len(ready_frames)),
+                "cue_offsets_deg": offsets,
+            })
+    if forward is None:
+        forward = measure_athlete_forward_vector(arrays, frames, int(gates["min_valid_samples"]))
     if forward is None:
         envelope["reason"] = "insufficient_valid_samples"
         return envelope
@@ -516,7 +559,7 @@ def derive_athlete_local_direction_reference(
         "initial_forward_vector": [float(value) for value in horizontal],
         "basis_source": "derived_session_bound",
         "provenance": (
-            f"derived from {anchor_movement_id} {anchor_phase} median torso-forward geometry; "
+            f"derived from {anchor_movement_id} {source}; "
             "session-bound diagnostic reference, not production calibration"
         ),
         "quality_status": "validated_diagnostic_reference",
@@ -561,7 +604,15 @@ def build_technical_accuracy_diagnostics(
             "min_used_cameras": gates["min_used_cameras"],
             "max_reprojection_error_px": gates["max_reprojection_error_px"],
             "min_segment_group_valid_ratio": gates["min_group_valid_ratio"],
+            "hand_palm_length_body_scale_min": gates["hand_palm_length_body_scale_min"],
+            "hand_palm_length_body_scale_max": gates["hand_palm_length_body_scale_max"],
         },
+    )
+    opening = next(
+        (item for item in timeline["segments"] if item["movement_id"] == DIRECTION_REFERENCE_ANCHOR_MOVEMENT), None,
+    )
+    arrays["ready_head_pitch_deg"] = None if opening is None else _window_scalar(
+        arrays, _ready_stance_frames(arrays, opening["start_frame"], float(timeline["fps"]), profile), _head_pitch,
     )
     # The same hold detector as the automatic segmentation, run on the reviewed
     # segments: post-fixation stability is measured from the observed hold onset.
@@ -936,7 +987,7 @@ def _movement_measurements(
     # still reported for audit but carry no screening threshold.
     computed = {
         "head_roll_relative_shoulders_deg": (_window_scalar(arrays, frames, lambda a, f: _head_roll(a, f, eye_gate)), fixation_window),
-        "head_pitch_relative_torso_deg": (_window_scalar(arrays, frames, _head_pitch_unsigned), fixation_window),
+        "head_pitch_relative_torso_deg": (_head_pitch_change(arrays, frames), fixation_window),
         "head_fixation_orientation_dispersion_p95_deg": (_orientation_dispersion(arrays, hold, "head"), hold_window),
         "head_post_fixation_drift_deg": (_orientation_drift(arrays, hold, "head"), hold_window),
         "torso_lateral_bend_deg": (_window_scalar(arrays, frames, _torso_lateral_bend), fixation_window),
@@ -1540,18 +1591,38 @@ def _head_roll(arrays: dict[str, Any], frame: int, min_eye_shoulder_ratio: float
     return None if eye_roll is None or shoulder_roll is None else eye_roll - shoulder_roll
 
 
-def _head_pitch_unsigned(arrays: dict[str, Any], frame: int) -> float | None:
+def _head_pitch(arrays: dict[str, Any], frame: int) -> float | None:
+    """Tilt of the chin-to-brow line from the trunk, in the head's own sagittal plane.
+
+    Positive = the head nods forward. The line itself is not parallel to the neck, so
+    only the change from the athlete's ready stance is a head tilt.
+    """
     brow = _face_cluster(arrays, frame, range(17, 27))
     chin = _face_cluster(arrays, frame, [8])
-    ls, rs, lh, rh = (
+    ls, rs, lh, rh, left_ear, right_ear = (
         _point(arrays, frame, name)
-        for name in ("left_shoulder", "right_shoulder", "left_hip", "right_hip")
+        for name in ("left_shoulder", "right_shoulder", "left_hip", "right_hip", "left_ear", "right_ear")
     )
-    if brow is None or chin is None or any(point is None for point in (ls, rs, lh, rh)):
+    if brow is None or chin is None or any(point is None for point in (ls, rs, lh, rh, left_ear, right_ear)):
         return None
-    face_up = brow - chin
-    torso_up = (ls + rs) / 2.0 - (lh + rh) / 2.0
-    return _angle_between(face_up, torso_up)
+    face = brow - chin
+    up = (ls + rs) / 2.0 - (lh + rh) / 2.0
+    forward = np.cross(up, right_ear - left_ear)
+    if min(float(np.linalg.norm(item)) for item in (face, up, forward)) <= 1e-8:
+        return None
+    up, forward = up / np.linalg.norm(up), forward / np.linalg.norm(forward)
+    return float(np.degrees(np.arctan2(np.dot(face, forward), np.dot(face, up))))
+
+
+def _head_pitch_change(arrays: dict[str, Any], frames: np.ndarray) -> float | None:
+    """Head tilt against the athlete's own ready stance; None without that neutral.
+
+    The raw angle reads about 23 degrees on an upright ready stance, which is already
+    above the 20 degree screening limit.
+    """
+    neutral = arrays.get("ready_head_pitch_deg")
+    value = _window_scalar(arrays, frames, _head_pitch)
+    return None if neutral is None or value is None else value - neutral
 
 
 def _face_cluster(arrays: dict[str, Any], frame: int, local_indices: Any) -> np.ndarray | None:

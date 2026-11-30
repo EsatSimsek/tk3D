@@ -452,11 +452,74 @@ def test_direction_reference_fails_closed_without_measurable_ready_stance() -> N
     points[:, [COCO_BODY_JOINTS["left_shoulder"], COCO_BODY_JOINTS["right_shoulder"]], :] = np.nan
     blind["keypoints_3d_world"] = points.tolist()
 
+    # The pelvis and the planted feet still show the ready facing without the shoulders.
+    two_cues = derive_athlete_local_direction_reference(blind, spec, timeline, profile)
+    assert two_cues["status"] == "derived"
+    assert set(two_cues["anchor"]["cue_offsets_deg"]) == {"pelvis", "feet"}
+
+    # One remaining cue is not enough for the ready median, and the fallback needs shoulders.
+    points[:, [COCO_BODY_JOINTS["left_hip"], COCO_BODY_JOINTS["right_hip"]], :] = np.nan
+    blind["keypoints_3d_world"] = points.tolist()
     unmeasurable = derive_athlete_local_direction_reference(blind, spec, timeline, profile)
     assert unmeasurable["status"] == "not_derived"
     assert unmeasurable["reason"] == "insufficient_valid_samples"
     assert unmeasurable["reference"] is None
     assert unmeasurable["reason"] in profile["skip_reason_codes"]
+
+
+def test_direction_reference_ignores_a_torso_that_turns_before_the_first_movement() -> None:
+    """Real recording: the torso had drifted from the planted feet by the M01 start frame."""
+    profile = load_technical_accuracy_profile(PROFILE_PATH)
+    spec = load_poomsae_spec(SPEC_PATH)
+    timeline = load_movement_timeline(TIMELINE_PATH, spec)
+    pose = _synthetic_pose(timeline["frame_count"])
+    points = np.asarray(pose["keypoints_3d_world"], dtype=float)
+    angle = np.radians(20.0)
+    rotation = np.asarray([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
+    shoulders = [COCO_BODY_JOINTS["left_shoulder"], COCO_BODY_JOINTS["right_shoulder"]]
+    points[:, shoulders, :2] = points[:, shoulders, :2] @ rotation.T
+    pose["keypoints_3d_world"] = points.tolist()
+
+    envelope = derive_athlete_local_direction_reference(pose, spec, timeline, profile)
+
+    start = next(item for item in timeline["segments"] if item["movement_id"] == "M01")["start_frame"]
+    assert envelope["measurement"] == "median_of_ready_torso_pelvis_and_foot_headings"
+    assert envelope["anchor"]["window"][1] == start - 1
+    assert envelope["reference"]["initial_forward_vector"] == pytest.approx([0.0, 1.0, 0.0], abs=1e-6)
+    assert envelope["anchor"]["cue_offsets_deg"]["torso"] == pytest.approx(20.0, abs=1e-6)
+
+
+def test_punch_midline_is_measured_across_the_movement_not_across_an_opened_torso() -> None:
+    """Real M02: the fist was 0.3 cm off the midline, but 29 cm off along the shoulder line."""
+    from src.poomsae_scoring.technical_accuracy_metrics import _technique_target_error
+
+    pose = _synthetic_pose(20)
+    points = np.asarray(pose["keypoints_3d_world"], dtype=float)
+    angle = np.radians(30.0)
+    rotation = np.asarray([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
+    trunk = [COCO_BODY_JOINTS[name] for name in ("left_shoulder", "right_shoulder", "left_hip", "right_hip")]
+    points[:, trunk, :2] = points[:, trunk, :2] @ rotation.T
+    points[:, 112:133] = [0.0, 0.6, 1.2]  # right fist straight ahead of the trunk centre
+    pose["keypoints_3d_world"] = points.tolist()
+    contract = {"active_hand_expected_height": "solar_plexus_proxy"}
+    frames = np.arange(5, 15)
+    arrays = _arrays(pose)
+
+    along = _technique_target_error(arrays, frames, contract, "right", "lateral", target=np.asarray([0.0, 1.0, 0.0]))
+    assert along == pytest.approx(0.0, abs=1e-6)
+    assert _technique_target_error(arrays, frames, contract, "right", "lateral") is None
+    assert _technique_target_error(arrays, frames, contract, "right", "height") is not None
+
+
+def test_facing_is_decided_only_when_head_and_lead_foot_agree() -> None:
+    from src.poomsae_scoring.technical_accuracy_metrics import FACING_SECTOR_HALF_WIDTH_DEG, _facing_within
+
+    assert FACING_SECTOR_HALF_WIDTH_DEG == 45.0
+    # Real M05: both cues are near the target while the foot-to-foot line is 36 degrees off.
+    assert _facing_within(45.0, 14.6, 23.3) is True
+    assert _facing_within(45.0, 95.0, 88.0) is False
+    assert _facing_within(45.0, 20.0, 70.0) is None
+    assert _facing_within(45.0, None, 10.0) is None
 
 
 def test_detailed_hand_and_foot_quality_fail_closed_with_specific_evidence_reason() -> None:
@@ -607,7 +670,7 @@ def _synthetic_pose(frame_count: int) -> dict:
         points[:, offset, :] = wrist
         for local_index in range(1, 21):
             finger = min(4, (local_index - 1) // 4)
-            depth = 0.025 * (1 + (local_index - 1) % 4)
+            depth = 0.065 + 0.025 * (1 + (local_index - 1) % 4)  # knuckles 9 cm from the wrist
             points[:, offset + local_index, :] = wrist + [0.008 * (finger - 2), depth, 0.0]
     shape = (frame_count, 133)
     return {
@@ -882,7 +945,8 @@ def test_every_profile_limit_used_by_the_measurement_layer_is_read_from_the_prof
     assert limits["head_settled_deg"] == thresholds["head_fixation_orientation_dispersion_p95_deg"]["value"]
     assert limits["torso_settled_deg"] == thresholds["torso_fixation_orientation_dispersion_p95_deg"]["value"]
     assert limits["pelvis_settled_deg"] == thresholds["pelvis_fixation_orientation_dispersion_p95_deg"]["value"]
-    assert limits["stance_direction_deg"] == thresholds["stance_axis_target_yaw_error_deg"]["value"]
+    # Facing is decided by the spec geometry, not by the line between the feet.
+    assert "stance_direction_deg" not in limits
     # arm_late_correction_body_ratio is a measurement-only duplicate of this rule.
     assert limits["late_correction_ratio"] == thresholds["late_post_fixation_correction"]["value"]
     assert limits["hand_still_ratio"] == thresholds["active_hand_fixation_stability"]["value"]
@@ -1175,6 +1239,10 @@ def test_displacement_comparison_is_unmeasurable_below_the_profile_noise_floor()
     assert _side_displacement_match("left", "left", floor * 0.2, floor * 0.9, noise_floor=floor) is None
     assert _side_displacement_match("left", "left", floor * 3.0, floor * 0.5, noise_floor=floor) is True
     assert _side_displacement_match("left", "left", floor * 0.5, floor * 3.0, noise_floor=floor) is False
+    # Real M01, an in-place turn: 7.7 % and 10.1 % of the leg. Both are above the floor,
+    # but their difference is not, so neither foot is called the moving one.
+    assert _side_displacement_match("left", "left", 0.0774, 0.1007, noise_floor=0.04) is None
+    assert _side_displacement_match("left", "left", 0.0774, 0.1007, noise_floor=0.04, support=True) is None
 
     contract = _m01_contract(profile)
     pose = _synthetic_pose(40)
@@ -1188,7 +1256,7 @@ def test_displacement_comparison_is_unmeasurable_below_the_profile_noise_floor()
     result = measure_observable_accuracy_metrics(_arrays(pose), contract, segment, profile, None, 30.0)
     moving = result["moving_foot_side_match"]
     assert moving["value"] is None
-    assert moving["not_measurable_reason"] == "displacement_below_noise_floor"
+    assert moving["not_measurable_reason"] == "displacement_difference_below_noise_floor"
     applied = moving["evidence"]["noise_floor"]
     assert applied["value"] == floor
     assert applied["unit"] == "leg_length"
@@ -1215,6 +1283,142 @@ def test_wholebody_side_dominance_is_unmeasurable_when_neither_wrist_moved() -> 
     moved = _expected_side_dominance(arrays, 5, 30, "left", "right", 0, 39, 5, 3, scale=0.5, noise_floor=0.05)
     assert moved["value"] > 1.0
     assert moved["noise_floor_applied"] is False
+
+
+def test_a_collapsed_hand_is_dropped_and_a_real_hand_is_kept() -> None:
+    """Real M04: the hidden right hand was a 0.3-3 cm blob on the shirt with good reprojection."""
+    from src.poomsae_scoring.wholebody_diagnostics import _pose_arrays
+
+    gates = {
+        "min_used_cameras": 2, "max_reprojection_error_px": 8.0, "min_segment_group_valid_ratio": 0.75,
+        "hand_palm_length_body_scale_min": 0.04, "hand_palm_length_body_scale_max": 0.25,
+    }
+    pose = _synthetic_pose(20)
+    points = np.asarray(pose["keypoints_3d_world"], dtype=float)
+    wrist = points[:, 112:113].copy()
+    points[10:15, 112:133] = wrist[10:15] + 0.1 * (points[10:15, 112:133] - wrist[10:15])
+    points[15:, 112:133] = wrist[15:] + 4.0 * (points[15:, 112:133] - wrist[15:])
+    pose["keypoints_3d_world"] = points.tolist()
+
+    arrays = _pose_arrays(pose, {"frame_count": 20}, gates)
+    assert arrays["quality_mask"][:10, 112:133].all()
+    assert not arrays["quality_mask"][10:, 112:133].any()
+    assert np.isnan(arrays["points"][10:, 112:133]).all()
+    # The other hand and the body wrist of the same arm are untouched.
+    assert arrays["quality_mask"][:, 91:112].all()
+    assert arrays["quality_mask"][:, COCO_BODY_JOINTS["right_wrist"]].all()
+
+
+def test_a_straight_wrist_reads_zero_radial_deviation_with_slanted_knuckles() -> None:
+    from src.poomsae_scoring.technical_accuracy_metrics import _wrist_components
+
+    def components(degrees: float) -> dict:
+        points = np.full((5, 133, 3), np.nan)
+        points[:, COCO_BODY_JOINTS["right_elbow"]] = [0.0, 0.0, 1.0]
+        wrist = np.array([0.0, 0.25, 1.0])
+        # Index knuckle 9.5 cm and little-finger knuckle 7.8 cm from the wrist, 6 cm apart.
+        hand = {0: [0.0, 0.0, 0.0], 5: [-0.03, 0.095, 0.0], 9: [0.0, 0.09, 0.0], 17: [0.03, 0.078, 0.0]}
+        angle = np.radians(degrees)
+        turn = np.array([[np.cos(angle), -np.sin(angle), 0.0], [np.sin(angle), np.cos(angle), 0.0], [0.0, 0.0, 1.0]])
+        for local, value in hand.items():
+            points[:, 112 + local] = wrist + turn @ np.asarray(value)
+        return _wrist_components({"points": points}, np.arange(5), "right")
+
+    assert components(0.0)["radial"] == pytest.approx(0.0, abs=1e-6)
+    assert abs(components(15.0)["radial"]) == pytest.approx(15.0, abs=1e-6)
+    assert components(15.0)["radial"] == pytest.approx(-components(-15.0)["radial"], abs=1e-6)
+
+
+def test_ready_stance_starts_only_after_both_feet_are_in_place() -> None:
+    """Real recording: in a fixed 2 s window the athlete was still walking in and placing a foot."""
+    from src.poomsae_scoring.technical_accuracy_metrics import planted_ready_frames
+
+    def frames(pose: dict, first: int = 120) -> np.ndarray:
+        return planted_ready_frames(_arrays(pose), first, 60.0, 0.04, maximum_sec=2.0, minimum_sec=0.5)
+
+    pose = _synthetic_pose(140)
+    still = frames(pose)
+    assert (still[0], still[-1]) == (0, 119)
+
+    points = np.asarray(pose["keypoints_3d_world"], dtype=float)
+    ankle = COCO_BODY_JOINTS["left_ankle"]
+    points[:70, ankle, 0] -= np.linspace(0.6, 0.1, 70)
+    pose["keypoints_3d_world"] = points.tolist()
+    stepped = frames(pose)
+    assert stepped[-1] == 119
+    assert 68 <= stepped[0] <= 72
+
+    # Stepping until just before the first movement, or no visible ankle: no ready stance.
+    points[:110, ankle, 0] -= 0.3
+    pose["keypoints_3d_world"] = points.tolist()
+    assert len(frames(pose)) == 0
+    points[:, ankle] = np.nan
+    pose["keypoints_3d_world"] = points.tolist()
+    assert len(frames(pose)) == 0
+    assert len(frames(_synthetic_pose(140), first=20)) == 0
+
+
+def test_head_pitch_is_the_change_from_the_ready_stance() -> None:
+    """Real recording: the raw angle was 23 degrees on an upright ready stance."""
+    from src.poomsae_scoring import technical_accuracy as accuracy
+
+    arrays = _arrays(_synthetic_pose(30))
+    points = arrays["points"]
+    points[:, 23 + 17 : 23 + 27, 1] += 0.06  # a face line that leans forward even when upright
+    frames = np.arange(5, 15)
+    neutral = accuracy._window_scalar(arrays, frames, accuracy._head_pitch)
+    assert neutral > 20.0
+    assert accuracy._head_pitch_change(arrays, frames) is None  # no ready stance, no decision
+
+    arrays["ready_head_pitch_deg"] = neutral
+    assert accuracy._head_pitch_change(arrays, frames) == pytest.approx(0.0, abs=1e-9)
+    head = [COCO_BODY_JOINTS[name] for name in ("nose", "left_eye", "right_eye", "left_ear", "right_ear")]
+    head += list(range(23, 91))
+    _rotate_points(points, head, np.array([0.0, 0.0, 1.60]), np.array([1.0, 0.0, 0.0]), -25.0)
+    assert accuracy._head_pitch_change(arrays, frames) == pytest.approx(25.0, abs=1e-6)
+
+
+def test_leaving_the_pose_early_is_judged_only_from_an_observed_hold(monkeypatch) -> None:
+    """Real M05: at the fixation anchor the block was still arriving and no hold followed."""
+    from src.poomsae_scoring import technical_accuracy_metrics as metrics_module
+
+    profile = load_technical_accuracy_profile(PROFILE_PATH)
+    contract = _m01_contract(profile)
+    pose = _synthetic_pose(60)
+    points = np.asarray(pose["keypoints_3d_world"], dtype=float)
+    offset = 91 if contract["active_arm"] == "left" else 112
+    # The hand still arrives for 10 frames after the anchor, then stays in place.
+    points[20:30, offset:offset + 21, 2] += np.linspace(0.30, 0.0, 10)[:, None]
+    pose["keypoints_3d_world"] = points.tolist()
+    segment = {"start_frame": 0, "end_frame": 59, "anchors": {"preparation": 5, "execution": 15, "fixation": 20}}
+    arrays = {**_arrays(pose), "fixation_signals": {}}
+
+    def measure(**hold) -> dict:
+        record = {"status": "hold_observed", "onset_frame": 35, "end_frame": 50, "duration_sec": 0.25, "reason": None}
+        monkeypatch.setattr(metrics_module, "observe_hold", lambda *_args: {**record, **hold})
+        result = measure_observable_accuracy_metrics(arrays, contract, segment, profile, None, 60.0)
+        return result["premature_next_movement_transition"]
+
+    held = measure()
+    assert held["value"] is False
+    assert held["evidence"]["window"]["start_frame"] == 35
+    assert held["evidence"]["window"]["starts_at"] == "observed_hold_onset"
+
+    flowing = measure(status="components_disagree", onset_frame=None, end_frame=None)
+    assert flowing["value"] is None
+    assert flowing["not_measurable_reason"] == "hold_not_observed"
+    assert flowing["evidence"]["hold_gate"]["withheld_value"] is True
+
+
+def test_measures_that_cannot_support_a_decision_have_no_screening_limit() -> None:
+    profile = load_technical_accuracy_profile(PROFILE_PATH)
+    for metric_id in (
+        "reaction_elbow_position_error_body_ratio", "wrist_forearm_alignment_deg",
+        "wrist_flexion_extension_proxy_deg", "wrist_radial_ulnar_deviation_proxy_deg",
+        "fist_target_direction_error_deg", "active_hand_stance_settle_offset",
+    ):
+        assert metric_id not in profile["thresholds"], metric_id
+        assert profile["measurement_only_reasons"][metric_id], metric_id
 
 
 def test_head_roll_is_not_read_when_the_eyes_have_collapsed_side_on() -> None:

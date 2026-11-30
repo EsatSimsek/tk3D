@@ -21,7 +21,7 @@ __all__ = ["WorkflowError", "main", "run_workflow"]
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Run Poomsae analysis, diagnostics and provisional source-bound decisions. "
+            "Run Poomsae analysis and list review candidates from the technique-rule catalogue (no score). "
             "By default it analyzes the profile's verified 3D pose; --process-video first "
             "re-runs ViTPose/RGBD on the exact bound session. This is not official scoring."
         )
@@ -75,16 +75,19 @@ def _print_summary(summary: dict[str, Any], summary_path: Path) -> None:
         f"{coverage['observed_movement_count']}/{coverage['expected_movement_count']} "
         "(bu çalışma aşamasında hedef değil)"
     )
-    print(f"Tam Accuracy skoru: {_display(results['accuracy_score'])}")
+    catalogue = results["technique_rule_catalogue"]
     print(
-        "Gözlenen kapsam provisional kesintisi: "
-        f"{_display(results['observed_scope_provisional_deduction_total'])}"
+        f"Kural kataloğu {catalogue['version']}: {results['technique_rule_count']} kural, "
+        f"{results['technique_rule_deciding_count']} tanesi hata adayı gösterebilir"
     )
-    if results.get("provisional_deduction_status") == "not_evaluated_unverified_timeline":
-        print("Faz onayı yok: kesinti toplamı değerlendirilmedi; bu sıfır hata anlamına gelmez.")
-    print(f"Kesinti adayı sayısı: {results['confirmed_numeric_minor_count']}")
-    print(f"Ölçülemeyen karar: {results['not_measurable_count']}")
-    print(f"Sınır-belirsiz karar: {results['boundary_uncertain_count']}")
+    print(f"Hata adayı olayı (uzman incelemesi, puan yok): {results['technique_rule_candidate_group_count']}")
+    print(
+        f"Sınırda: {results['technique_rule_boundary_count']} · "
+        f"uygun: {results['technique_rule_conforms_count']} · "
+        f"yalnız ölçüm: {results['technique_rule_measured_only_count']} · "
+        f"ölçülemedi: {results['technique_rule_not_measurable_count']}"
+    )
+    print("Puan veya kesinti üretilmez.")
     print(
         "Otomatik hareket/faz önerisi: "
         f"{results['automatic_segmentation_selected_count']}/"
@@ -100,23 +103,6 @@ def _print_summary(summary: dict[str, Any], summary_path: Path) -> None:
         f"{results.get('automatic_fixation_observed_count', 0)} gözlenen kararlı aralık · "
         f"{results.get('automatic_fixation_unresolved_count', 0)} çözümlenmemiş aday. "
         "Elle etiketler dedektörün doğrusu kabul edilmez."
-    )
-    print(f"WholeBody teşhis adayı (puan yok): {results['diagnostic_review_candidate_count']}")
-    print(
-        "Kapsamlı teknik-doğruluk envanteri/adayı (puan yok): "
-        f"{results['technical_accuracy_rule_count']} kural / "
-        f"{results['technical_accuracy_temporary_candidate_count']} aday / "
-        f"{results['technical_accuracy_score_effect_count']} skor etkisi"
-    )
-    print(
-        "Otomatik duraklama gözlemi (puan yetkisi yok): "
-        f"{results['categorical_pause_observation_count']}"
-    )
-    print(f"Yanlış hareket/duruş inceleme adayı (puan yok): {results['categorical_mismatch_candidate_count']}")
-    print(
-        "Teknik uygunluk hareket incelemesi (puan yok): "
-        f"{results['technical_conformance_review_required_count']}/"
-        f"{results['technical_conformance_movement_count']}"
     )
     print(
         "Presentation ölçülebilir proxy: "

@@ -1,0 +1,669 @@
+"""Label-free movement boundaries, phase onsets and sequence identity.
+
+Every phase anchor is the onset of a named physical event, measured on the
+quality-gated speed signals of ``prepare_fixation_signals``:
+
+* preparation / movement start: the whole-body motion leaves its valley between
+  two techniques (first frame of the final rise to the movement's motion peak);
+* turn: the pelvis yaw rotation burst begins;
+* step: the speed burst of the foot that changes position begins;
+* weight transfer: the hip-midpoint translation burst after the turn has ended begins
+  (the midpoint does not move when the pelvis only rotates);
+* execution: the active hand's final strike/block is at its fastest (pelvis-relative
+  speed peak of its final acceleration). The rules read the technique here, while it
+  is being executed; the start of that acceleration is kept as evidence;
+* fixation: the technique completion (see ``fixation.technique_completion``).
+
+"Onset" is found in two steps: the burst is located where it crosses
+``ONSET_RISE_FRACTION`` of the rise from the preceding minimum to its peak (robust
+to noise), then followed back down its monotonic rise to where it leaves the
+baseline (``BASELINE_FRACTION`` of the rise). A small preparatory motion that
+flows into a large one therefore starts the phase, instead of the moment the
+large motion becomes dominant. Both fractions are engineering defaults fixed
+before comparing with any label; they are not fitted to the reference timeline.
+
+The movement identity is checked without labels: the heading at each technique
+completion, relative to the ready stance before the first movement, must match the
+PoomsaeSpec direction. Relative to the ready stance, not to the previous movement:
+blocks and punches twist the torso in opposite directions (about 15-30 degrees),
+which a movement-to-movement change would add up.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+
+ONSET_RISE_FRACTION = 0.25
+BASELINE_FRACTION = 0.05
+# Search this far before the first movement's motion peak for its start valley.
+FIRST_MOVEMENT_SEARCH_SEC = 1.5
+# A heading change within this many degrees of the spec change matches; the spec
+# changes are multiples of 90 degrees, so a match is unambiguous.
+DIRECTION_MATCH_TOLERANCE_DEG = 45.0
+HEADING_WINDOW_FRAMES = 3
+_DIRECTION_ANGLES = {"initial_forward": 0.0, "initial_left": 90.0, "initial_backward": 180.0, "initial_right": -90.0}
+
+
+def rise_onset(values: np.ndarray, low: int, high: int, fraction: float = ONSET_RISE_FRACTION) -> dict[str, Any] | None:
+    """Onset of the largest burst in ``values[low..high]``.
+
+    The burst is located where it crosses ``fraction`` of its rise; its onset is the
+    first frame of the contiguous run, ending at that crossing, that stays above the
+    baseline floor (``BASELINE_FRACTION`` of the rise or ``NOISE_MULTIPLIER`` times
+    the baseline noise, whichever is larger). An unsupported (NaN) sample ends the
+    run, so a gap never extends a burst.
+    """
+    low, high = max(0, int(low)), min(len(values) - 1, int(high))
+    if high <= low:
+        return None
+    window = values[low:high + 1]
+    if not np.any(np.isfinite(window)):
+        return None
+    peak = low + int(np.nanargmax(window))
+    floor_info = _baseline(values, low, peak, fraction)
+    if floor_info is None:
+        return None
+    base, rise, threshold, floor = floor_info
+    crossing = peak
+    while crossing - 1 >= low and np.isfinite(values[crossing - 1]) and values[crossing - 1] >= threshold:
+        crossing -= 1
+    onset = crossing
+    while onset - 1 >= low and np.isfinite(values[onset - 1]) and values[onset - 1] > floor:
+        onset -= 1
+    return {"onset_frame": int(onset), "crossing_frame": int(crossing), "peak_frame": int(peak), "base": base,
+            "peak": float(values[peak]), "threshold": float(threshold), "floor": float(floor)}
+
+
+NOISE_MULTIPLIER = 3.0
+SUSTAINED_FRAMES = 3
+
+
+def _baseline(values: np.ndarray, low: int, peak: int, fraction: float) -> tuple[float, float, float, float] | None:
+    before = values[low:peak + 1]
+    if not np.any(np.isfinite(before)):
+        return None
+    base = float(np.nanmin(before))
+    rise = float(values[peak]) - base
+    if not np.isfinite(rise) or rise <= 1e-9:
+        return None
+    threshold = base + fraction * rise
+    # The floor is measured from the typical quiet level (median), not from the
+    # single lowest sample, which noise pushes below the baseline.
+    quiet = before[np.isfinite(before) & (before <= threshold)]
+    level = float(np.median(quiet)) if quiet.size >= 5 else base
+    noise = 1.4826 * float(np.median(np.abs(quiet - level))) if quiet.size >= 5 else 0.0
+    floor = min(level + max(BASELINE_FRACTION * rise, NOISE_MULTIPLIER * noise), base + 0.5 * (threshold - base))
+    return base, rise, threshold, max(floor, base + BASELINE_FRACTION * rise)
+
+
+def acceleration_onset(values: np.ndarray, low: int, high: int) -> dict[str, Any] | None:
+    """Start of the final acceleration to the peak in ``values[low..high]``.
+
+    The last local minimum before the peak: walk back from the peak while the value
+    keeps falling. Used for the strike or block, which starts from a chambered
+    (slow) hand rather than from rest.
+    """
+    low, high = max(0, int(low)), min(len(values) - 1, int(high))
+    if high <= low:
+        return None
+    window = values[low:high + 1]
+    if not np.any(np.isfinite(window)):
+        return None
+    peak = low + int(np.nanargmax(window))
+    onset = peak
+    while onset - 1 >= low and np.isfinite(values[onset - 1]) and values[onset - 1] < values[onset]:
+        onset -= 1
+    return {"onset_frame": int(onset), "peak_frame": int(peak), "onset_value": float(values[onset]),
+            "peak": float(values[peak])}
+
+
+FINAL_PEAK_FRACTION = 0.5
+
+
+def final_strike(values: np.ndarray, low: int, high: int) -> dict[str, Any] | None:
+    """The last significant speed peak before ``high`` and the acceleration into it.
+
+    A technique ends with its strike or block; the chambering before it can be as
+    fast or faster (a block chambered at the opposite shoulder), so the largest peak
+    is not the strike. The strike is the last local maximum reaching
+    ``FINAL_PEAK_FRACTION`` of the window maximum.
+    """
+    low, high = max(0, int(low)), min(len(values) - 1, int(high))
+    if high <= low or not np.any(np.isfinite(values[low:high + 1])):
+        return None
+    top = float(np.nanmax(values[low:high + 1]))
+    peak = None
+    for frame in range(high, low - 1, -1):
+        value = values[frame]
+        if not np.isfinite(value) or value < FINAL_PEAK_FRACTION * top:
+            continue
+        left = values[frame - 1] if frame - 1 >= low else -np.inf
+        right = values[frame + 1] if frame + 1 <= high else -np.inf
+        if (not np.isfinite(left) or value >= left) and (not np.isfinite(right) or value >= right):
+            peak = frame
+            break
+    if peak is None:
+        return None
+    # A ripple on the decay can be a local maximum: climb to the burst's summit.
+    while peak - 1 >= low and np.isfinite(values[peak - 1]) and values[peak - 1] >= values[peak]:
+        peak -= 1
+    onset = peak
+    while onset - 1 >= low and np.isfinite(values[onset - 1]) and values[onset - 1] < values[onset]:
+        onset -= 1
+    return {"onset_frame": int(onset), "peak_frame": int(peak), "onset_value": float(values[onset]),
+            "peak": float(values[peak])}
+
+
+def centered_median(values: np.ndarray, window: int) -> np.ndarray:
+    """Centred running median over supported samples only (no lag)."""
+    half = window // 2
+    result = np.full(len(values), np.nan)
+    for index in range(len(values)):
+        block = values[max(0, index - half):index + half + 1]
+        block = block[np.isfinite(block)]
+        if block.size and np.isfinite(values[index]):
+            result[index] = float(np.median(block))
+    return result
+
+
+def heading_deg(points: np.ndarray, frame: int) -> float | None:
+    """Body facing (yaw, degrees, counter-clockwise from +y) around ``frame``.
+
+    Facing = up x (right - left) of the shoulders, from the anatomical labels only,
+    or of the hips when the shoulders are not supported; the median over a few
+    frames resists a single bad frame.
+    """
+    for left_joint, right_joint in ((5, 6), (11, 12)):
+        value = _line_heading(points, frame, left_joint, right_joint)
+        if value is not None:
+            return value
+    return None
+
+
+def _line_heading(points: np.ndarray, frame: int, left_joint: int, right_joint: int) -> float | None:
+    rows = []
+    for index in range(max(0, frame - HEADING_WINDOW_FRAMES), min(len(points), frame + HEADING_WINDOW_FRAMES + 1)):
+        left, right = points[index, left_joint], points[index, right_joint]
+        if not (np.all(np.isfinite(left)) and np.all(np.isfinite(right))):
+            continue
+        lateral = right - left
+        facing = np.cross(np.asarray([0.0, 0.0, 1.0]), lateral)
+        if np.hypot(facing[0], facing[1]) > 1e-6:
+            rows.append(np.degrees(np.arctan2(-facing[0], facing[1])))
+    if len(rows) < 2:
+        return None
+    radians = np.radians(rows)
+    return float(np.degrees(np.arctan2(np.median(np.sin(radians)), np.median(np.cos(radians)))))
+
+
+def signed_turn(first: float | None, second: float | None) -> float | None:
+    if first is None or second is None:
+        return None
+    return float((second - first + 180.0) % 360.0 - 180.0)
+
+
+def direction_check(measured: float | None, expected: float | None) -> dict[str, Any]:
+    if measured is None or expected is None:
+        return {"status": "not_measurable", "measured_heading_from_ready_deg": measured, "expected_heading_from_ready_deg": expected, "error_deg": None}
+    error = abs((measured - expected + 180.0) % 360.0 - 180.0)
+    return {
+        "status": "match" if error <= DIRECTION_MATCH_TOLERANCE_DEG else "mismatch",
+        "measured_heading_from_ready_deg": round(measured, 3), "expected_heading_from_ready_deg": expected, "error_deg": round(error, 3),
+    }
+
+
+def movement_start(energy: np.ndarray, low: int, peak: int) -> dict[str, Any] | None:
+    """First sustained departure from the stillest frame in ``[low, peak]``.
+
+    A movement often begins with a small chambering motion that pauses before the
+    main technique; the start is the first time the whole-body motion leaves the
+    valley's baseline for ``SUSTAINED_FRAMES`` frames, not the rise of the largest
+    burst.
+    """
+    low, peak = max(0, int(low)), int(peak)
+    if peak <= low or not np.any(np.isfinite(energy[low:peak + 1])):
+        return None
+    valley = low + int(np.nanargmin(energy[low:peak + 1]))
+    floor_info = _baseline(energy, valley, peak, ONSET_RISE_FRACTION)
+    if floor_info is None:
+        return None
+    base, rise, threshold, floor = floor_info
+    for frame in range(valley, peak + 1):
+        block = energy[frame:frame + SUSTAINED_FRAMES]
+        if len(block) == SUSTAINED_FRAMES and np.all(np.isfinite(block)) and np.all(block > floor):
+            return {"onset_frame": int(frame), "peak_frame": int(peak), "valley_frame": valley, "base": base,
+                    "floor": float(floor), "method": "whole_body_first_sustained_departure_from_valley"}
+    return None
+
+
+def phase_anchors(
+    signals: dict[str, Any],
+    points: np.ndarray,
+    movement: dict[str, Any],
+    *,
+    start: int,
+    fixation: int,
+    end: int | None = None,
+) -> tuple[dict[str, int], dict[str, dict[str, Any]]]:
+    """Frame of every spec phase of one movement, in spec order, fixation included.
+
+    ``fixation`` is the episode's technique completion. When the final hand technique
+    is found after it (a punch after a kick, or a completion caught on an earlier
+    deceleration), the completion is measured again after that technique.
+    """
+    end = fixation if end is None else int(end)
+    phases = list(movement["phases"])
+    window = max(3, int(signals["signal_window_frames"]) * 2 + 1)
+    # Every phase lies before the technique completion; motion after it belongs to
+    # the hold or to the next movement.
+    bound = fixation
+    found_rows: dict[str, dict[str, Any] | None] = {}
+    turn_end = None
+    for phase in phases:
+        found: dict[str, Any] | None = None
+        if phase == "preparation":
+            found = {"onset_frame": start, "method": "movement_start"}
+        elif phase == "turn":
+            rotation = centered_median(signals["channels"]["pelvis_rotation"], window)
+            found = rise_onset(rotation, start, bound)
+            if found is not None:
+                turn_end = int(found["peak_frame"])
+                while turn_end < bound and np.isfinite(rotation[turn_end]) and rotation[turn_end] > found["threshold"]:
+                    turn_end += 1
+                found.update(method="pelvis_yaw_rotation_onset", turn_end_frame=turn_end)
+        elif phase == "step":
+            foot = _moving_foot(points, start, bound)
+            found = None if foot is None else rise_onset(
+                centered_median(signals["foot_observations"][f"{foot}_foot"], window), start, bound)
+            if found is not None:
+                found.update(method="moving_foot_speed_onset", foot=foot)
+        elif phase == "weight_transfer":
+            # The weight moves onto the new front leg once the stepping foot has landed
+            # (and the turn has ended): the pelvis keeps travelling over the planted
+            # foot. Without a step, the onset of the hip-midpoint translation.
+            low = turn_end if turn_end is not None else start
+            foot = _moving_foot(points, start, bound)
+            landing = None if foot is None else _burst_end(
+                centered_median(signals["foot_observations"][f"{foot}_foot"], window), start, bound)
+            if landing is not None:
+                found = {"onset_frame": max(int(landing), low), "peak_frame": int(landing),
+                         "method": "stepping_foot_landed_after_turn", "foot": foot}
+            else:
+                found = rise_onset(centered_median(signals["foot_observations"]["pelvis_centre"], window), low, bound)
+                if found is not None:
+                    found["method"] = "hip_midpoint_translation_onset_after_turn"
+        elif phase in {"kick_execution", "kick_apex", "rechamber", "landing"}:
+            found = _kick_phase(phase, signals, points, movement, found_rows, start=start, end=end, window=window)
+        elif phase in {"execution", "punch_execution"}:
+            side = _technique_side(movement, final=True)
+            low = max([row["frame"] for key, row in found_rows.items()
+                       if not key.startswith("_") and row is not None and "frame" in row] + [start])
+            found = None if side is None else final_strike(
+                centered_median(signals["hand_observations"][f"{side}_hand"]["body_frame"], window), low, bound)
+            if found is not None:
+                found.update(method="active_hand_final_acceleration_peak", side=side,
+                             acceleration_onset_frame=found["onset_frame"], onset_frame=found["peak_frame"])
+        elif phase == "fixation":
+            continue
+        if found is not None:
+            found["frame"] = int(found["onset_frame"])
+        found_rows[phase] = found
+
+    # The technique ends after its final strike: measure the completion again when the
+    # strike was found after the episode's completion estimate.
+    final = next((found_rows[name] for name in ("punch_execution", "execution") if found_rows.get(name)), None)
+    fixation_row: dict[str, Any] = {"onset_frame": int(fixation), "method": "both_hands_decelerated_below_peak_fraction"}
+    if final is not None and int(final["peak_frame"]) >= int(fixation):
+        completion = _completion_after(signals, int(final["acceleration_onset_frame"]), int(final["peak_frame"]), end)
+        if completion is not None:
+            fixation_row = {"onset_frame": completion, "method": "technique_completion_after_final_strike"}
+    fixation_frame = int(min(max(fixation_row["onset_frame"], start), end))
+    found_rows["fixation"] = {**fixation_row, "frame": fixation_frame}
+
+    anchors: dict[str, int] = {}
+    evidence: dict[str, dict[str, Any]] = {}
+    previous = start
+    for phase in phases:
+        found = found_rows.get(phase)
+        if found is None:
+            evidence[phase] = {"status": "not_observed", "method": None}
+            continue
+        frame = int(found["frame"])
+        status = "observed"
+        upper = fixation_frame if phase != "fixation" else end
+        if frame < previous or frame > upper:
+            frame = int(min(max(frame, previous), upper))
+            status = "clamped_to_phase_order"
+        anchors[phase] = frame
+        previous = frame
+        evidence[phase] = {**{key: _plain(value) for key, value in found.items()}, "status": status, "frame": frame}
+    return anchors, evidence
+
+
+def _completion_after(signals: dict[str, Any], onset: int, peak: int, end: int) -> int | None:
+    from src.poomsae_scoring.fixation import FixationParameters, technique_completion
+
+    params = FixationParameters(**signals["parameters"])
+    row = technique_completion(signals, int(onset), int(max(peak, onset + 1)), int(end), params)
+    return None if row["frame"] is None else int(row["frame"])
+
+
+LANDING_HEIGHT_TOLERANCE_M = 0.03
+
+
+def _kick_phase(
+    phase: str,
+    signals: dict[str, Any],
+    points: np.ndarray,
+    movement: dict[str, Any],
+    found_rows: dict[str, dict[str, Any] | None],
+    *,
+    start: int,
+    end: int,
+    window: int,
+) -> dict[str, Any] | None:
+    """Kick events from the kicking ankle's height above its standing height.
+
+    kick_execution: the ankle leaves the floor on the rise to its highest point;
+    kick_apex: the highest point; rechamber: the ankle has come down
+    ``KICK_RECHAMBER_FRACTION`` of the way from the apex (the leg is pulled back);
+    landing: the ankle is back within ``LANDING_HEIGHT_TOLERANCE_M`` of the floor.
+    """
+    side = next((item.get("side") for item in movement.get("techniques") or [] if item.get("technique_id") == "ap_chagi"), None)
+    if side not in {"left", "right"}:
+        return None
+    events = found_rows.get("_kick_events")
+    if events is None:
+        events = _kick_events(points, 15 if side == "left" else 16, start, end, window)
+        found_rows["_kick_events"] = events
+    row = events.get(phase)
+    return None if row is None else {**row, "side": side}
+
+
+KICK_RECHAMBER_FRACTION = 0.10
+
+
+def _kick_events(points: np.ndarray, joint: int, start: int, end: int, window: int) -> dict[str, Any]:
+    height = centered_median(points[:, joint, 2], window)
+    span = height[start:end + 1]
+    before = height[max(0, start - 3):start + 4]
+    if not np.any(np.isfinite(span)) or not np.any(np.isfinite(before)):
+        return {}
+    standing = float(np.nanmedian(before))
+    apex = start + int(np.nanargmax(span))
+    lifted = standing + LANDING_HEIGHT_TOLERANCE_M
+    if not height[apex] > lifted + 0.05:
+        return {}
+    lift = apex
+    while lift - 1 >= start and np.isfinite(height[lift - 1]) and height[lift - 1] > lifted:
+        lift -= 1
+    drop = height[apex] - KICK_RECHAMBER_FRACTION * (height[apex] - standing)
+    rechamber = next((frame for frame in range(apex, end + 1) if np.isfinite(height[frame]) and height[frame] <= drop), None)
+    landing = next((frame for frame in range(apex, end - 2)
+                    if np.all(np.isfinite(height[frame:frame + 4])) and np.all(height[frame:frame + 4] <= lifted)), None)
+    common = {"standing_height_m": standing, "apex_height_m": float(height[apex])}
+    events: dict[str, Any] = {
+        "kick_execution": {"onset_frame": lift, "peak_frame": apex, "method": "kicking_ankle_leaves_floor", **common},
+        "kick_apex": {"onset_frame": apex, "peak_frame": apex, "method": "kicking_ankle_highest_point", **common},
+    }
+    if rechamber is not None:
+        events["rechamber"] = {"onset_frame": rechamber, "peak_frame": apex, "method": "kicking_ankle_starts_down", **common}
+    if landing is not None:
+        events["landing"] = {"onset_frame": landing, "peak_frame": landing, "method": "kicking_ankle_back_on_floor", **common}
+    return events
+
+
+def _burst_end(values: np.ndarray, low: int, high: int) -> int | None:
+    """First frame after the largest burst's peak where it falls back below its onset threshold."""
+    found = rise_onset(values, low, high)
+    if found is None:
+        return None
+    for frame in range(int(found["peak_frame"]), int(high) + 1):
+        if np.isfinite(values[frame]) and values[frame] < found["threshold"]:
+            return frame
+    return None
+
+
+def _moving_foot(points: np.ndarray, start: int, end: int) -> str | None:
+    """The foot whose ankle moved further horizontally between start and end."""
+    moved = {}
+    for side, joint in (("left", 15), ("right", 16)):
+        first = _median_point(points, joint, start)
+        last = _median_point(points, joint, end)
+        if first is not None and last is not None:
+            moved[side] = float(np.hypot(*(last - first)[:2]))
+    return max(moved, key=moved.get) if moved else None
+
+
+def _median_point(points: np.ndarray, joint: int, frame: int) -> np.ndarray | None:
+    block = points[max(0, frame - HEADING_WINDOW_FRAMES):frame + HEADING_WINDOW_FRAMES + 1, joint]
+    block = block[np.all(np.isfinite(block), axis=1)]
+    return None if len(block) < 2 else np.median(block, axis=0)
+
+
+def _technique_side(movement: dict[str, Any], *, final: bool = False) -> str | None:
+    """Side of the hand technique (the last one when ``final``); kicks and kihap excluded."""
+    techniques = [item for item in movement.get("techniques") or []
+                  if item.get("technique_id") not in {"ap_chagi", "kihap"} and item.get("side") in {"left", "right"}]
+    if not techniques:
+        return None
+    return (techniques[-1] if final else techniques[0])["side"]
+
+
+def _plain(value: Any) -> Any:
+    if isinstance(value, (np.integer,)):
+        return int(value)
+    if isinstance(value, (np.floating, float)):
+        return round(float(value), 6)
+    return value
+
+
+# --- Sequence alignment ---------------------------------------------------------
+# Each detected motion atom is scored against a spec movement by three label-free
+# cues read at the atom's technique completion: the heading (relative to the ready
+# stance), which foot is in front, and which hand finished the technique (the
+# reaction hand ends at the hip, the active hand away from it). Scores are fixed
+# engineering weights; the heading dominates because a wrong heading is decisive.
+HEADING_SCORE = (3.0, -4.0)
+CUE_SCORE = (1.0, -1.5)
+ASSIGN_BONUS = 0.5
+SKIP_PENALTY = 2.0
+MERGE_PENALTY = 0.5
+MAX_MERGED_ATOMS = 4
+# The last atom of a movement must carry its final strike: the active hand's peak
+# there reaches this share of its peak over the whole group.
+STRIKE_SHARE = 0.5
+STRIKE_PENALTY = 2.0
+MAX_SKIPPED_ATOMS = 3
+AMBIGUITY_MARGIN = 1.0
+LEAD_FOOT_MARGIN_M = 0.08
+ACTIVE_HAND_MARGIN_M = 0.08
+SPLIT_VALLEY_RATIO = 0.6
+SPLIT_MIN_PART_SEC = 0.25
+HAND_SPLIT_RATIO = 0.35
+# Both hand peaks around a split must be real techniques (leg lengths per second).
+HAND_SPLIT_MIN_PEAK = 0.5
+
+
+def split_atoms(
+    energy: np.ndarray, episodes: list[tuple[int, int]], fps: float, hands: np.ndarray | None = None,
+) -> list[tuple[int, int]]:
+    """Split motion episodes at deep internal valleys.
+
+    Two movements performed without a hold can stay above the episode threshold
+    throughout. A whole-body valley deeper than ``SPLIT_VALLEY_RATIO`` of both
+    neighbouring peaks separates them; so does a hand valley deeper than
+    ``HAND_SPLIT_RATIO`` (both hands slow down when a technique ends, even when the
+    body keeps moving into the next one). Splitting too often is harmless: the
+    alignment can merge atoms back into one movement.
+    """
+    minimum = max(2, int(round(SPLIT_MIN_PART_SEC * fps)))
+    atoms: list[tuple[int, int]] = []
+    for start, end in episodes:
+        pending = [(int(start), int(end))]
+        while pending:
+            low, high = pending.pop(0)
+            cut = _deepest_valley(energy, low, high, minimum)
+            if cut is None and hands is not None:
+                cut = _deepest_valley(hands, low, high, minimum, HAND_SPLIT_RATIO, HAND_SPLIT_MIN_PEAK)
+            if cut is None:
+                atoms.append((low, high))
+            else:
+                pending[:0] = [(low, cut - 1), (cut + 1, high)]
+    return atoms
+
+
+def _deepest_valley(
+    energy: np.ndarray, low: int, high: int, minimum: int, ratio_limit: float = SPLIT_VALLEY_RATIO, min_peak: float = 0.0,
+) -> int | None:
+    best, best_ratio = None, ratio_limit
+    for frame in range(low + minimum, high - minimum + 1):
+        value = energy[frame]
+        if not np.isfinite(value):
+            continue
+        left, right = energy[low:frame], energy[frame + 1:high + 1]
+        if not (np.any(np.isfinite(left)) and np.any(np.isfinite(right))):
+            continue
+        smaller_peak = min(float(np.nanmax(left)), float(np.nanmax(right)))
+        if smaller_peak <= min_peak:
+            continue
+        ratio = value / max(smaller_peak, 1e-9)
+        if ratio < best_ratio:
+            best, best_ratio = frame, ratio
+    return best
+
+
+def atom_cues(
+    points: np.ndarray, completion_frame: int, ready_frame: int, hand_peaks: dict[str, float | None] | None = None,
+) -> dict[str, Any]:
+    """Heading, front foot and finishing hand at a technique completion."""
+    heading = heading_deg(points, completion_frame)
+    ready = heading_deg(points, ready_frame)
+    lead = None
+    left, right = _median_point(points, 15, completion_frame), _median_point(points, 16, completion_frame)
+    if heading is not None and left is not None and right is not None:
+        facing = np.asarray([-np.sin(np.radians(heading)), np.cos(np.radians(heading))])
+        ahead = float(np.dot((left - right)[:2], facing))
+        lead = "left" if ahead > LEAD_FOOT_MARGIN_M else "right" if ahead < -LEAD_FOOT_MARGIN_M else None
+    # The finishing hand is the one further forward along the heading: the reaction
+    # hand is pulled back to the hip, the striking or blocking hand ends in front
+    # (low over the knee, at chest or head height). Distance from the hip alone does
+    # not separate a low block, whose fist ends near the thigh.
+    active = None
+    reach = {}
+    left_hip, right_hip = _median_point(points, 11, completion_frame), _median_point(points, 12, completion_frame)
+    if heading is not None and left_hip is not None and right_hip is not None:
+        facing = np.asarray([-np.sin(np.radians(heading)), np.cos(np.radians(heading))])
+        pelvis = (left_hip + right_hip) / 2.0
+        for side, wrist in (("left", 9), ("right", 10)):
+            hand = _median_point(points, wrist, completion_frame)
+            if hand is not None:
+                reach[side] = float(np.dot((hand - pelvis)[:2], facing))
+    if len(reach) == 2 and abs(reach["left"] - reach["right"]) > ACTIVE_HAND_MARGIN_M:
+        active = max(reach, key=reach.get)
+    return {"heading_deg": heading, "ready_heading_deg": ready, "lead_foot": lead, "active_hand": active,
+            "completion_frame": int(completion_frame), "hand_peaks": dict(hand_peaks or {})}
+
+
+def expected_cues(movement: dict[str, Any]) -> dict[str, Any]:
+    stance = str(movement.get("stance") or "")
+    prefix = stance.split("_", 1)[0]
+    return {"heading_deg": _DIRECTION_ANGLES.get(movement.get("direction")),
+            "lead_foot": prefix if prefix in {"left", "right"} else None,
+            "active_hand": _technique_side(movement, final=True)}
+
+
+def score_assignment(cues: dict[str, Any], expected: dict[str, Any], ready_heading: float | None) -> tuple[float, dict[str, Any]]:
+    heading = direction_check(signed_turn(ready_heading, cues["heading_deg"]), expected["heading_deg"])
+    score = ASSIGN_BONUS
+    if heading["status"] == "match":
+        score += HEADING_SCORE[0]
+    elif heading["status"] == "mismatch":
+        score += HEADING_SCORE[1]
+    checks: dict[str, Any] = {"heading": heading}
+    for key in ("lead_foot", "active_hand"):
+        measured, wanted = cues[key], expected[key]
+        status = "not_measurable" if measured is None or wanted is None else "match" if measured == wanted else "mismatch"
+        score += CUE_SCORE[0] if status == "match" else CUE_SCORE[1] if status == "mismatch" else 0.0
+        checks[key] = {"status": status, "measured": measured, "expected": wanted}
+    return score, checks
+
+
+def spec_has_identity_cues(movements: list[dict[str, Any]]) -> bool:
+    """Whether any movement states a direction, stance or technique side to check."""
+    return any(value is not None for movement in movements for value in expected_cues(movement).values())
+
+
+def align_sequence(cues: list[dict[str, Any]], movements: list[dict[str, Any]]) -> tuple[list[tuple[int, int]], dict[str, Any]]:
+    """Map a prefix of the spec movements onto atom groups by dynamic programming.
+
+    Each movement takes one to ``MAX_MERGED_ATOMS`` consecutive atoms (a kick and its
+    punch can show as two motion bursts); up to ``MAX_SKIPPED_ATOMS`` stray atoms may
+    be skipped between movements at a cost; motion before the first and after the
+    last movement is free. The best total score wins; a different start or movement
+    count within ``AMBIGUITY_MARGIN`` marks the result ambiguous.
+    """
+    n, count = len(cues), len(movements)
+    expected = [expected_cues(movement) for movement in movements]
+    endings: list[tuple[float, int, int, list[tuple[int, int]], list[dict[str, Any]]]] = []
+    for first in range(n):
+        ready = cues[first]["ready_heading_deg"]
+        states: dict[int, tuple[float, list[tuple[int, int]], list[dict[str, Any]]]] = {first: (0.0, [], [])}
+        for position in range(count):
+            following: dict[int, tuple[float, list[tuple[int, int]], list[dict[str, Any]]]] = {}
+            for atom, (score, groups, checks) in states.items():
+                for skip in range(0, MAX_SKIPPED_ATOMS + 1 if position else 1):
+                    low = atom + skip
+                    for merge in range(MAX_MERGED_ATOMS):
+                        high = low + merge
+                        if high >= n:
+                            break
+                        gain, check = score_assignment(cues[high], expected[position], ready)
+                        side = expected[position]["active_hand"]
+                        if side is not None and merge:
+                            peaks = [cues[atom]["hand_peaks"].get(side) for atom in range(low, high + 1)]
+                            known = [value for value in peaks if value is not None]
+                            if known and (peaks[-1] is None or peaks[-1] < STRIKE_SHARE * max(known)):
+                                gain -= STRIKE_PENALTY
+                        total = score + gain - skip * SKIP_PENALTY - merge * MERGE_PENALTY
+                        if high + 1 not in following or total > following[high + 1][0]:
+                            following[high + 1] = (total, [*groups, (low, high)], [*checks, check])
+            if not following:
+                break
+            states = following
+            for score, groups, checks in states.values():
+                # Motion after the last movement is free only after a pause: an atom
+                # that continues straight on is part of that movement (or the next).
+                last = groups[-1][1]
+                if cues[last].get("continues_into_next"):
+                    score -= SKIP_PENALTY
+                endings.append((score, first, position + 1, groups, checks))
+    if not endings:
+        return [], {"status": "no_motion_episode", "method": "dynamic_programming_alignment"}
+    endings.sort(key=lambda row: row[0], reverse=True)
+    best = endings[0]
+    # A rival is a different reading of the recording: another movement count or
+    # other atoms completing the movements. Absorbing a stray atom into the first
+    # movement is the same reading.
+    signature = (best[2], tuple(group[1] for group in best[3]))
+    rival = next((row for row in endings[1:] if (row[2], tuple(group[1] for group in row[3])) != signature), None)
+    margin = None if rival is None else round(best[0] - rival[0], 3)
+    mismatches = sum(check[key]["status"] == "mismatch" for check in best[4] for key in ("heading", "lead_foot", "active_hand"))
+    status = ("ambiguous_alignment" if margin is not None and margin < AMBIGUITY_MARGIN
+              else "cue_consistent_sequence" if mismatches == 0 else "sequence_with_cue_mismatch")
+    return list(best[3]), {
+        "method": "dynamic_programming_alignment",
+        "status": status,
+        "score": round(best[0], 3),
+        "margin_to_best_alternative": margin,
+        "alternative": None if rival is None else {"first_atom": rival[1], "movement_count": rival[2], "score": round(rival[0], 3)},
+        "first_atom": best[1],
+        "movement_count": best[2],
+        "atom_groups": [list(group) for group in best[3]],
+        "cue_mismatches": mismatches,
+        "cue_checks": best[4],
+        "weights": {"heading": HEADING_SCORE, "cue": CUE_SCORE, "assign_bonus": ASSIGN_BONUS,
+                    "skip_penalty": SKIP_PENALTY, "merge_penalty": MERGE_PENALTY},
+    }

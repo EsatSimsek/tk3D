@@ -248,7 +248,7 @@ def build_synthetic_wholebody_pose(frame_count: int) -> dict[str, Any]:
         points[:, offset, :] = wrist
         for local_index in range(1, 21):
             finger = min(4, (local_index - 1) // 4)
-            depth = 0.025 * (1 + (local_index - 1) % 4)
+            depth = 0.065 + 0.025 * (1 + (local_index - 1) % 4)  # knuckles 9 cm from the wrist
             points[:, offset + local_index, :] = wrist + [0.008 * (finger - 2), depth, 0.0]
     phase = 0.002 * np.sin(np.linspace(0.0, 12.0 * np.pi, frame_count))
     points[:, 23 + 36 : 23 + 42, 2] += phase[:, None]
@@ -708,7 +708,9 @@ def _evaluate_geometry_expectation(
         passed = bool(direction_rows) and not any(
             row["blocking_reason"] == "missing_athlete_local_direction_binding" for row in direction_rows
         ) and all(
-            row["measured"] and row["evaluated"] == (
+            # The fixture faces exactly 90 degrees off, where head and foot may disagree.
+            row["blocking_reason"] == "facing_estimates_disagree"
+            or row["measured"] and row["evaluated"] == (
                 configured[row["metric_id"]]["threshold"] is not None
                 or configured[row["metric_id"]].get("expected_boolean") is not None
             ) for row in direction_rows
@@ -716,6 +718,9 @@ def _evaluate_geometry_expectation(
         return passed, {
             "checked_rule_count": len(direction_rows),
             "evaluated_rule_count": sum(row["measured"] and row["evaluated"] for row in direction_rows),
+            "withheld_facing_disagreement_count": sum(
+                row["blocking_reason"] == "facing_estimates_disagree" for row in direction_rows
+            ),
         }
     return False, {"error": "expected ScoringContractError was not raised"}
 

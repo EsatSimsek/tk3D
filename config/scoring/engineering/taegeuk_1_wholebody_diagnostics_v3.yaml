@@ -1,6 +1,6 @@
 schema_version: 3
 profile_id: taegeuk1-wholebody-accuracy-diagnostics-v3
-version: 3.5.0
+version: 3.8.0
 status: diagnostic_only_unvalidated
 poomsae_id: taegeuk_1_jang
 required_keypoint_count: 133
@@ -34,6 +34,15 @@ quality_gates:
   # many frames (60 fps: 67 ms) is boundary-uncertain, not a candidate. The
   # automatic technique-end anchor was within 3.3 frames (max 7) of the labels.
   anchor_sensitivity_frames: 4
+  # 3.6.0: kick retraction = the knee folds again by at least this many degrees
+  # between the apex and the landing; landing = both ankles at floor level within
+  # this many metres. Engineering defaults, not referee-validated.
+  kick_retraction_min_deg: 30
+  kick_landing_floor_tolerance_m: 0.05
+  # 3.8.0: a hand whose own wrist-to-middle-knuckle length is outside this share of
+  # the body scale (leg length) is dropped on that frame; same bounds as the v2 gate.
+  hand_palm_length_body_scale_min: 0.04
+  hand_palm_length_body_scale_max: 0.25
   max_normalized_frame_jump: 0.50
 threshold_policy:
   origin: self_authored_temporary_accuracy_rule
@@ -63,14 +72,10 @@ boolean_expectations:
   fixation_pose_stability: true
 thresholds:
   head_target_yaw_error_deg: {operator: max, value: 25.0, uncertainty_band: 2.0, unit: deg}
-  head_torso_relative_yaw_deg: {operator: max, value: 25.0, uncertainty_band: 2.0, unit: deg}
   head_roll_relative_shoulders_deg: {operator: abs_max, value: 15.0, uncertainty_band: 2.0, unit: deg}
   head_pitch_relative_torso_deg: {operator: abs_max, value: 20.0, uncertainty_band: 2.0, unit: deg}
   head_fixation_orientation_dispersion_p95_deg: {operator: max, value: 10.0, uncertainty_band: 2.0, unit: deg}
   head_post_fixation_drift_deg: {operator: max, value: 10.0, uncertainty_band: 2.0, unit: deg}
-  torso_target_yaw_error_deg: {operator: max, value: 25.0, uncertainty_band: 2.0, unit: deg}
-  pelvis_target_yaw_error_deg: {operator: max, value: 30.0, uncertainty_band: 2.0, unit: deg}
-  stance_axis_target_yaw_error_deg: {operator: max, value: 25.0, uncertainty_band: 2.0, unit: deg}
   torso_pelvis_relative_yaw_deg: {operator: max, value: 20.0, uncertainty_band: 2.0, unit: deg}
   torso_lean_p95_deg: {operator: max, value: 15.0, uncertainty_band: 2.0, unit: deg}
   torso_lateral_bend_deg: {operator: abs_max, value: 12.0, uncertainty_band: 2.0, unit: deg}
@@ -83,11 +88,8 @@ thresholds:
   foot_fixation_slip_body_ratio: {operator: max, value: 0.04, uncertainty_band: 0.01, unit: leg_length}
   foot_landing_position_error_body_ratio: {operator: max, value: 0.15, uncertainty_band: 0.03, unit: leg_length}
   shoulder_elbow_wrist_plane_deviation_ratio: {operator: max, value: 0.15, uncertainty_band: 0.03, unit: arm_length}
-  wrist_forearm_alignment_deg: {operator: max, value: 20.0, uncertainty_band: 2.0, unit: deg}
-  fist_target_direction_error_deg: {operator: max, value: 25.0, uncertainty_band: 2.0, unit: deg}
   active_hand_fixation_stability: {operator: max, value: 0.05, uncertainty_band: 0.01, unit: arm_length}
   reaction_hand_fixation_stability: {operator: max, value: 0.05, uncertainty_band: 0.01, unit: arm_length}
-  active_hand_stance_settle_offset: {operator: abs_max, value: 0.20, uncertainty_band: 0.02, unit: sec}
   head_torso_settle_offset: {operator: abs_max, value: 0.20, uncertainty_band: 0.02, unit: sec}
   torso_forward_backward_lean_deg: {operator: abs_max, value: 15, uncertainty_band: 2, unit: deg}
   shoulder_pelvis_roll_difference_deg: {operator: abs_max, value: 12, uncertainty_band: 2, unit: deg}
@@ -105,10 +107,7 @@ thresholds:
   kick_extension_deg: {operator: min, value: 150, uncertainty_band: 5, unit: deg}
   shoulder_elevation_body_ratio: {operator: abs_max, value: 0.15, uncertainty_band: 0.03, unit: torso_length}
   reaction_hand_target_distance_body_ratio: {operator: max, value: 0.45, uncertainty_band: 0.05, unit: torso_length}
-  reaction_elbow_position_error_body_ratio: {operator: max, value: 0.65, uncertainty_band: 0.05, unit: arm_length}
   arm_target_overshoot_body_ratio: {operator: max, value: 0.1, uncertainty_band: 0.02, unit: arm_length}
-  wrist_flexion_extension_proxy_deg: {operator: abs_max, value: 20, uncertainty_band: 2, unit: deg}
-  wrist_radial_ulnar_deviation_proxy_deg: {operator: abs_max, value: 15, uncertainty_band: 2, unit: deg}
   fist_target_height_error_body_ratio: {operator: max, value: 0.35, uncertainty_band: 0.05, unit: torso_length}
   fist_target_lateral_error_body_ratio: {operator: max, value: 0.5, uncertainty_band: 0.05, unit: shoulder_width}
   late_post_fixation_correction: {operator: max, value: 0.08, uncertainty_band: 0.02, unit: arm_length}
@@ -117,12 +116,13 @@ thresholds:
   stance_width_after_fixation_change: {operator: max, value: 0.06, uncertainty_band: 0.02, unit: shoulder_width}
   stance_length_after_fixation_change: {operator: max, value: 0.06, uncertainty_band: 0.02, unit: leg_length}
   front_foot_target_yaw_error_deg: {operator: max, value: 40, uncertainty_band: 5, unit: deg}
-  rear_foot_target_yaw_error_deg: {operator: max, value: 40, uncertainty_band: 5, unit: deg}
+  # K-03: the sources say at most 30 deg; the band is the measurement allowance.
+  rear_foot_target_yaw_error_deg: {operator: max, value: 30, uncertainty_band: 10, unit: deg}
 technique_screening_thresholds:
   elbow_flexion_deg:
     arae_makki: {operator: range, value: [150, 180], uncertainty_band: 3, unit: deg}
     momtong_jireugi: {operator: range, value: [155, 180], uncertainty_band: 3, unit: deg}
-    momtong_an_makki: {operator: range, value: [60, 120], uncertainty_band: 3, unit: deg}
+    momtong_an_makki: {operator: range, value: [90, 120], uncertainty_band: 3, unit: deg}
     eolgul_makki: {operator: range, value: [70, 130], uncertainty_band: 3, unit: deg}
   active_arm_extension_ratio:
     arae_makki: {operator: range, value: [0.80, 1.00], uncertainty_band: 0.03, unit: arm_length}
@@ -130,6 +130,16 @@ technique_screening_thresholds:
     momtong_an_makki: {operator: range, value: [0.40, 0.85], uncertainty_band: 0.03, unit: arm_length}
     eolgul_makki: {operator: range, value: [0.45, 0.90], uncertainty_band: 0.03, unit: arm_length}
 measurement_only_reasons:
+  reaction_elbow_position_error_body_ratio: 'Dirsek–kalça mesafesi dirsek geriye çekildikçe büyür; doğru hareketi cezalandırır. Çekilen yumruğun yeri ayrıca ölçülür.'
+  wrist_forearm_alignment_deg: 'Vücut ve el modelinin bilek noktaları 2,5-4 cm ayrışıyor; 8-10 cm''lik avuçta bu yaklaşık 15-25 derece belirsizliktir.'
+  wrist_flexion_extension_proxy_deg: 'Bilek açısının belirsizliği yaklaşık 15-25 derecedir (iki bilek noktası 2,5-4 cm ayrışıyor); sınır bu belirsizliğin içindedir.'
+  wrist_radial_ulnar_deviation_proxy_deg: 'Bilek açısının belirsizliği yaklaşık 15-25 derecedir (iki bilek noktası 2,5-4 cm ayrışıyor); sınır bu belirsizliğin içindedir.'
+  fist_target_direction_error_deg: 'Bloklarda elin hareket yönünü göstermesi gerekmez; yumrukta ise el ekseninin belirsizliği yaklaşık 15-25 derecedir.'
+  active_hand_stance_settle_offset: '0,20 sn''nin kaynağı yok ve yalnız öndeki ayak bileği okunur: dönen arka ayağı ve elden sonra basan ayağı göremez.'
+  torso_target_yaw_error_deg: 'K-02: kaynaklar gövdenin yaklaşık 30-45 derece açık olmasını ister ve tolerans vermez; uzman karar verene kadar yalnız ölçülür.'
+  pelvis_target_yaw_error_deg: 'K-02: kaynaklar gövdenin yaklaşık 30-45 derece açık olmasını ister ve tolerans vermez; uzman karar verene kadar yalnız ölçülür.'
+  head_torso_relative_yaw_deg: 'K-02: gövde açıkken başın hareket yönüne bakması bu farkı zaten oluşturur; tek başına hata değildir.'
+  stance_axis_target_yaw_error_deg: 'İki ayağı birleştiren çizgi bakış yönü değildir; duruş genişliği bu açıyı tek başına değiştirir.'
   head_turn_completion_state: 'Aynı kanıtın tekrar aday üretmemesi için karar şu kontrolde: head_fixation_orientation_dispersion_p95_deg'
   head_late_turn_state: 'Aynı kanıtın tekrar aday üretmemesi için karar şu kontrolde: head_fixation_orientation_dispersion_p95_deg'
   head_orientation_unmeasurable_reason: 'Kanıt kalitesi veya ölçülememe açıklamasıdır; sporcuya teknik hata yazmaz.'
@@ -156,8 +166,8 @@ measurement_only_reasons:
   chamber_hip_flexion_deg: 'Tekniğe özgü sayısal hedef veya uygun geometri referansı henüz tanımlı değil; ham ölçüm gösterilir.'
   kick_target_height_body_ratio: 'Tekniğe özgü sayısal hedef veya uygun geometri referansı henüz tanımlı değil; ham ölçüm gösterilir.'
   kick_direction_error_deg: 'Tekniğe özgü sayısal hedef veya uygun geometri referansı henüz tanımlı değil; ham ölçüm gösterilir.'
-  kick_retraction_state: 'Mevcut uygulama yalnız ölçümün varlığını bildirir; hedef uygunluğunu kanıtlamaz.'
-  kick_landing_stance_restoration: 'Mevcut uygulama yalnız ölçümün varlığını bildirir; hedef uygunluğunu kanıtlamaz.'
+  kick_retraction_state: 'Tepe ile iniş arasında diz en az 30° yeniden bükülüyor mu; mühendislik varsayılanı, hakem doğrulaması yok.'
+  kick_landing_stance_restoration: 'İnişten sonra iki ayak bileği zemin seviyesinde (5 cm) mi; mühendislik varsayılanı, hakem doğrulaması yok.'
   reaction_or_chamber_arm_side_match: 'Bildirilen taraf/kontrat kimliğidir; bağımsız görüntüden doğru taraf tespiti değildir.'
   shoulder_abduction_deg: 'Tekniğe özgü sayısal hedef veya uygun geometri referansı henüz tanımlı değil; ham ölçüm gösterilir.'
   shoulder_flexion_deg: 'Tekniğe özgü sayısal hedef veya uygun geometri referansı henüz tanımlı değil; ham ölçüm gösterilir.'
@@ -479,7 +489,6 @@ metric_catalog:
     - impact_power
     - muscle_tension
 active_rules:
-  - head_torso_relative_yaw_deg
   - head_roll_relative_shoulders_deg
   - head_pitch_relative_torso_deg
   - head_fixation_orientation_dispersion_p95_deg
@@ -495,10 +504,8 @@ active_rules:
   - pelvis_post_fixation_drift_deg
   - foot_fixation_slip_body_ratio
   - shoulder_elbow_wrist_plane_deviation_ratio
-  - wrist_forearm_alignment_deg
   - active_hand_fixation_stability
   - reaction_hand_fixation_stability
-  - active_hand_stance_settle_offset
   - head_torso_settle_offset
   - required_phase_coverage
   - movement_contract_exists
@@ -532,12 +539,8 @@ active_rules:
   - elbow_flexion_deg
   - active_arm_extension_ratio
   - reaction_hand_target_distance_body_ratio
-  - reaction_elbow_position_error_body_ratio
   - arm_target_overshoot_body_ratio
-  - wrist_flexion_extension_proxy_deg
-  - wrist_radial_ulnar_deviation_proxy_deg
   - fist_target_height_error_body_ratio
-  - fist_target_lateral_error_body_ratio
   - chamber_precedes_execution
   - late_post_fixation_correction
   - premature_next_movement_transition
@@ -547,18 +550,15 @@ active_rules:
   - stance_width_after_fixation_change
   - stance_length_after_fixation_change
 direction_bound_rules:
+  - fist_target_lateral_error_body_ratio
   - head_target_yaw_error_deg
   - head_wrong_direction_stable_state
-  - torso_target_yaw_error_deg
-  - pelvis_target_yaw_error_deg
-  - stance_axis_target_yaw_error_deg
   - front_foot_target_yaw_error_deg
   - rear_foot_target_yaw_error_deg
   - foot_progression_axis_error_deg
   - front_back_foot_order_match
   - knee_target_direction_error_deg
   - active_arm_target_direction_error_deg
-  - fist_target_direction_error_deg
   - expected_direction_change_match
   - rotation_direction_sign_match
   - step_direction_error_deg

@@ -1,7 +1,7 @@
 schema_version: 2
 timeline_id: poomsae1-zed2i-rgbd-rerun-20260802-draft
 poomsae_id: taegeuk_1_jang
-poomsae_version: 0.6.0-draft
+poomsae_version: 0.7.0-draft
 status: draft
 label_source: manual
 frame_index_space: sample_index

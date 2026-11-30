@@ -273,7 +273,7 @@ def test_mirroring_left_right_flips_signed_metrics_and_keeps_unsigned_ones(profi
                    lambda a, f: accuracy._line_roll(a, f, "shoulder"), lambda a, f: accuracy._line_roll(a, f, "hip")):
         assert abs(signed(arrays, 20)) > 1e-6
         assert signed(mirror_arrays, 20) == pytest.approx(-signed(arrays, 20), abs=1e-9)
-    for unsigned in (accuracy._head_pitch_unsigned, metrics._torso_forward_lean):
+    for unsigned in (accuracy._head_pitch, metrics._torso_forward_lean):
         assert unsigned(mirror_arrays, 20) == pytest.approx(unsigned(arrays, 20), abs=1e-9)
 
 

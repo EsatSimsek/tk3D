@@ -1,6 +1,6 @@
 schema_version: 1
 profile_id: taegeuk1-wholebody-diagnostics-v2
-version: 2.4.0
+version: 2.6.0
 status: diagnostic_only_unvalidated
 poomsae_id: taegeuk_1_jang
 required_keypoint_count: 133
@@ -23,12 +23,10 @@ quality_gates:
 thresholds:
   torso_lean_p95_deg_max: 15.0
   shoulder_hip_twist_deg_max: 20.0
-  head_torso_yaw_mismatch_deg_max: 25.0
   expected_side_dominance_ratio_min: 1.10
   hikite_hip_distance_body_scale_max: 0.45
-  wrist_forearm_alignment_deg_max: 30.0
   fist_closure_ratio_max: 0.90
-  simultaneity_sec_max: 0.20
+  # 2.6.0: only the side-dominance noise floor; the jitter itself is measurement only.
   fixation_wrist_jitter_body_scale_max: 0.05
   weight_transfer_body_scale_min: 0.03
   path_efficiency_punch_max: 1.80

@@ -1,10 +1,11 @@
 """Pose-driven movement and phase boundary diagnostics.
 
-The detector in this module is deliberately diagnostic-only.  It proposes
-movement windows from the BODY-17 motion signal, maps them to the already
-selected recording scope in sequence order, and compares the proposal with a
-source-bound reference timeline.  It never replaces a confirmed timeline and
-never authorizes a score or an automatic deduction.
+The detector is stand-alone: it finds motion episodes in the BODY-17 signal,
+chooses the run of episodes whose headings match the PoomsaeSpec directions (so
+the number of movements is detected, not given), times every phase from a named
+physical event (``movement_phases``), and can write an automatic, provisional
+MovementTimeline for the rules. A labelled timeline, when given, is used only for
+the comparison report. Nothing here authorizes a score or an automatic deduction.
 """
 from __future__ import annotations
 
@@ -22,9 +23,15 @@ from src.poomsae_scoring.fixation import (
     SEGMENTATION_ENERGY_JOINTS, SEGMENTATION_ENERGY_SIGNAL, SEGMENTATION_MINIMUM_FINITE_JOINTS,
     FixationParameters, build_fixation_timing_diagnostics, evaluate_fixation_candidates, prepare_fixation_signals,
 )
+from src.poomsae_scoring.movement_phases import (
+    FIRST_MOVEMENT_SEARCH_SEC, align_sequence, atom_cues, centered_median, movement_start, phase_anchors,
+    spec_has_identity_cues, split_atoms,
+)
 from src.scoring_readiness import adaptive_motion_threshold
 
 
+# Atoms closer than this belong to one continuous motion (no pause between them).
+CONTINUATION_GAP_SEC = 0.3
 AUTOMATIC_SEGMENTATION_STATUS = "automatic_segmentation_diagnostic_only"
 
 
@@ -45,10 +52,10 @@ def build_automatic_segmentation_diagnostics(
     if not np.isfinite(fps) or fps <= 0 or (timeline is not None and not np.isclose(fps, float(timeline["fps"]), atol=1e-9)):
         raise ScoringContractError("pose FPS does not match the reference timeline")
 
-    observed_ids = list(timeline["coverage"]["observed_movement_ids"]) if timeline else [item["movement_id"] for item in spec["movements"]]
-    movement_by_id = {movement["movement_id"]: movement for movement in spec["movements"]}
-    movement_definitions = [movement_by_id[movement_id] for movement_id in observed_ids]
-    detection = detect_automatic_segments(points, fps=fps, movements=movement_definitions, quality=pose_payload)
+    # Stand-alone: the whole spec is the scope; how many movements the recording holds
+    # is detected, never read from the reference timeline.
+    detection = detect_automatic_segments(points, fps=fps, movements=list(spec["movements"]), quality=pose_payload)
+    observed_ids = [segment["movement_id"] for segment in detection["segments"]]
     comparison = compare_segments_to_reference(detection["segments"], timeline["segments"] if timeline else [], fps=fps)
     reference_review = timeline_review_status(timeline) if timeline else {"status": "not_supplied", "reason": "unlabelled_recording"}
     comparison["reference_review_status"] = reference_review
@@ -174,52 +181,89 @@ def detect_automatic_segments(
         max_gap_frames=merge_gap_frames,
         valid=np.isfinite(smoothed),
     )
-    episode_rows = [_episode_row(index, start, end, smoothed, fps) for index, (start, end) in enumerate(episodes)]
+    # Over-segment at deep internal valleys; the alignment merges atoms back.
+    side_speeds = {side: centered_median(signals["hand_observations"][f"{side}_hand"]["body_frame"], smoothing_frames)
+                   for side in ("left", "right")}
+    hand_speed = np.fmax(side_speeds["left"], side_speeds["right"])
+    # Split only when the alignment can merge atoms back by identity; the gap-cluster
+    # fallback counts whole episodes.
+    atoms = split_atoms(smoothed, episodes, fps, hands=hand_speed) if spec_has_identity_cues(movements) else list(episodes)
+    episode_rows = [_episode_row(index, start, end, smoothed, fps) for index, (start, end) in enumerate(atoms)]
     fixation_candidates = evaluate_fixation_candidates(signals, episode_rows)
     evidence_by_id = {row["candidate_episode_id"]: row for row in fixation_candidates}
-    selected_indices, selection = _select_episode_sequence(episode_rows, len(movements), fps)
-    selected = [episode_rows[index] for index in selected_indices]
+    # Cues are read on quality-gated points only.
+    observed = _quality_masked(points, quality)
+    ready_offset = int(round(0.25 * fps))
+    cues = []
+    for row in episode_rows:
+        evidence = evidence_by_id[row["candidate_episode_id"]]
+        completion_frame = evidence["technique_completion"]["frame"]
+        if completion_frame is None:
+            completion_frame = evidence["fixation_frame"] if evidence["fixation_frame"] is not None else row["end_frame"]
+        hand_peaks = {}
+        for side in ("left", "right"):
+            block = side_speeds[side][int(row["start_frame"]):int(row["end_frame"]) + 1]
+            hand_peaks[side] = float(np.nanmax(block)) if np.any(np.isfinite(block)) else None
+        cue = atom_cues(observed, int(completion_frame), max(0, int(row["start_frame"]) - ready_offset), hand_peaks)
+        following = next((other for other in episode_rows if other["start_frame"] > row["end_frame"]), None)
+        cue["continues_into_next"] = following is not None and (
+            int(following["start_frame"]) - int(row["end_frame"]) <= int(round(CONTINUATION_GAP_SEC * fps)))
+        cues.append(cue)
+    if not episode_rows:
+        groups, selection = [], {"status": "no_motion_episode"}
+    elif spec_has_identity_cues(movements):
+        groups, selection = align_sequence(cues, movements)
+    else:
+        groups, selection = [], {"status": "spec_without_identity_cues"}
+    if not groups:
+        # No motion or no identity evidence to align with: the gap-cluster rule.
+        fallback_indices, fallback = _select_episode_sequence(episode_rows, len(movements), fps)
+        selection = {**fallback, "alignment": selection}
+        groups = [(index, index) for index in fallback_indices]
+    selection["selected_candidate_episode_ids"] = [index for low, high in groups for index in range(low, high + 1)]
+
+    # Movement starts: the onset of the rise out of the stillest frame after the
+    # previous technique completion (first movement: a bounded search before its peak).
+    def completion_of(atom: int) -> int:
+        return int(cues[atom]["completion_frame"])
+
+    starts: list[dict[str, Any]] = []
+    for position, (low_atom, _high_atom) in enumerate(groups):
+        peak_frame = int(episode_rows[low_atom]["peak_frame"])
+        if position == 0:
+            # Not bounded by the previous atom: a chambering atom that the alignment
+            # left outside the first movement still starts it. The stillest frame of
+            # the search window (the ready stance) separates it from stray motion.
+            low = max(0, peak_frame - int(round(FIRST_MOVEMENT_SEARCH_SEC * fps)))
+        else:
+            low = completion_of(groups[position - 1][1])
+        found = movement_start(smoothed, min(low, peak_frame - 1), peak_frame)
+        if found is None:
+            found = {"onset_frame": int(episode_rows[low_atom]["start_frame"]), "method": "motion_episode_start_fallback"}
+        if position > 0:
+            # Never start before the previous technique has completed.
+            found["onset_frame"] = max(int(found["onset_frame"]), completion_of(groups[position - 1][1]) + 1)
+        starts.append(found)
 
     segments: list[dict[str, Any]] = []
-    high_active = np.isfinite(smoothed) & (smoothed >= high_threshold) if high_threshold is not None else active
     valid_signal_ratio = float(np.mean(np.isfinite(smoothed)))
-    for index, (movement, episode) in enumerate(zip(movements, selected, strict=False)):
-        start = int(episode["start_frame"])
-        end = int(selected[index + 1]["start_frame"] - 1) if index + 1 < len(selected) else points.shape[0] - 1
-        fixation = min(max(int(episode["end_frame"]) + 1, start), end)
-        high_runs = [
-            run
-            for run in _contiguous_runs(high_active, min_active_frames)
-            if run[0] <= int(episode["end_frame"]) and run[1] >= start
-        ]
-        if high_runs:
-            last_high_end = min(high_runs[-1][1], fixation)
-        else:
-            window = smoothed[start : int(episode["end_frame"]) + 1]
-            last_high_end = start + int(np.nanargmax(window)) if np.any(np.isfinite(window)) else start
-        execution = int(round(last_high_end + 0.4 * max(0, fixation - last_high_end)))
-        execution = min(max(execution, start), fixation)
-        anchors, anchor_methods = _phase_anchors(
-            movement["phases"],
-            start_frame=start,
-            execution_frame=execution,
-            fixation_frame=fixation,
-        )
-        peak = float(episode["peak_motion_energy_mps"])
+    cue_checks = selection.get("cue_checks") or []
+    for index, (movement, (low_atom, high_atom)) in enumerate(zip(movements, groups, strict=False)):
+        start = int(starts[index]["onset_frame"])
+        end = int(starts[index + 1]["onset_frame"]) - 1 if index + 1 < len(groups) else points.shape[0] - 1
+        first_episode, episode = episode_rows[low_atom], episode_rows[high_atom]
         evidence = evidence_by_id[episode["candidate_episode_id"]]
         completion = evidence["technique_completion"]
-        # The fixation anchor is where the technique ends (the pose rules read). A
-        # multi-component hold is reported separately; without a completion estimate
-        # the observed hold onset is the only fallback, otherwise no anchor.
-        if completion["frame"] is not None:
-            anchors["fixation"] = completion["frame"]
-            anchor_methods["fixation"] = completion["method"]
-        else:
-            anchors["fixation"] = evidence["fixation_frame"]
-            anchor_methods["fixation"] = evidence["reason"]
+        fixation = min(max(completion_of(high_atom), start), end)
+        anchors, phase_evidence = phase_anchors(signals, observed, movement, start=start, fixation=fixation, end=end)
+        anchor_methods = {phase: row.get("method") for phase, row in phase_evidence.items() if phase in anchors}
+        phase_evidence["preparation"] = {**phase_evidence.get("preparation", {}), **{
+            key: value for key, value in starts[index].items() if key != "onset_frame"}}
+        peak = max(float(row["peak_motion_energy_mps"]) for row in episode_rows[low_atom:high_atom + 1])
         strength = min(max(peak / high_threshold - 1.0, 0.0), 1.0) if high_threshold > 0 else 0.0
-        selection_bonus = 1.0 if selection["status"] == "exact_cluster_match" else 0.5
+        selection_bonus = 1.0 if selection["status"] in {"exact_cluster_match", "cue_consistent_sequence"} else 0.5
         confidence = round(min(0.95, 0.55 + 0.15 * strength + 0.15 * valid_signal_ratio + 0.10 * selection_bonus), 4)
+        checks = cue_checks[index] if index < len(cue_checks) else None
         segments.append(
             {
                 "sequence_index": index + 1,
@@ -230,6 +274,10 @@ def detect_automatic_segments(
                 "end_time_sec": round(end / fps, 6),
                 "anchors": anchors,
                 "anchor_methods": anchor_methods,
+                "phase_evidence": phase_evidence,
+                "identity_checks": checks,
+                "direction_check": None if checks is None else checks["heading"],
+                "alignment_status": selection["status"],
                 "confidence": confidence,
                 "confidence_kind": "uncalibrated_motion_heuristic_not_probability",
                 "fixation_status": evidence["status"],
@@ -247,10 +295,10 @@ def detect_automatic_segments(
                 },
                 "label_status": "automatic_diagnostic",
                 "motion_episode": {
+                    "candidate_episode_ids": list(range(low_atom, high_atom + 1)),
                     "candidate_episode_id": episode["candidate_episode_id"],
-                    "active_start_frame": int(episode["start_frame"]),
+                    "active_start_frame": int(first_episode["start_frame"]),
                     "active_end_frame": int(episode["end_frame"]),
-                    "last_high_motion_frame": int(last_high_end),
                     "peak_motion_energy_mps": peak,
                 },
             }
@@ -281,9 +329,21 @@ def detect_automatic_segments(
             "parameter_origin": "engineering_defaults_not_expert_validated",
             "timing_support_is_statistical_confidence_interval": False,
             **{key: value for key, value in signals.items()
-               if key not in {"channels", "raw_channels", "hand_observations", "segmentation_motion_energy", "times"}},
+               if key not in {"channels", "raw_channels", "hand_observations", "foot_observations", "segmentation_motion_energy", "times"}},
         },
     }
+
+
+
+def _quality_masked(points: np.ndarray, quality: dict[str, Any] | None) -> np.ndarray:
+    """Points with unsupported samples removed (reliability mask, when supplied)."""
+    mask = None if quality is None else quality.get("reliability_valid_mask")
+    if mask is None:
+        return points
+    mask = np.asarray(mask, dtype=bool)
+    if mask.shape != points.shape[:2]:
+        raise ScoringContractError("reliability_valid_mask shape does not match keypoints_3d")
+    return np.where(mask[:, :, None], points, np.nan)
 
 
 def compare_segments_to_reference(
@@ -473,37 +533,6 @@ def _select_episode_sequence(
     }
 
 
-def _phase_anchors(
-    phases: list[str],
-    *,
-    start_frame: int,
-    execution_frame: int,
-    fixation_frame: int,
-) -> tuple[dict[str, int], dict[str, str]]:
-    anchors: dict[str, int] = {}
-    methods: dict[str, str] = {}
-    execution_index = phases.index("execution") if "execution" in phases else max(0, len(phases) - 2)
-    fixation_index = phases.index("fixation") if "fixation" in phases else len(phases) - 1
-    for index, phase in enumerate(phases):
-        if phase == "preparation" or index == 0:
-            value, method = start_frame, "movement_onset"
-        elif phase == "execution":
-            value, method = execution_frame, "last_high_motion_deceleration"
-        elif phase == "fixation":
-            value, method = fixation_frame, "sustained_low_motion_entry"
-        elif index < execution_index:
-            fraction = index / max(execution_index, 1)
-            value = int(round(start_frame + fraction * (execution_frame - start_frame)))
-            method = "ordered_interpolation_before_execution"
-        else:
-            fraction = (index - execution_index) / max(fixation_index - execution_index, 1)
-            value = int(round(execution_frame + fraction * (fixation_frame - execution_frame)))
-            method = "ordered_interpolation_after_execution"
-        anchors[phase] = int(min(max(value, start_frame), fixation_frame))
-        methods[phase] = method
-    return anchors, methods
-
-
 def _frame_rows(
     energy: np.ndarray,
     smoothed: np.ndarray,
@@ -568,3 +597,62 @@ def _finite_or_none(value: float | None) -> float | None:
 def _odd_frames(value: float, *, minimum: int) -> int:
     frames = max(minimum, int(round(value)))
     return frames if frames % 2 else frames + 1
+
+
+def build_segmentation_timeline(
+    report: dict[str, Any],
+    poomsae_spec: dict[str, Any],
+    *,
+    source_binding: dict[str, Any],
+    timeline_id: str,
+) -> dict[str, Any]:
+    """MovementTimeline from the stand-alone detector, for the rules to read.
+
+    Labels are ``automatic`` and every segment is ``provisional`` (``ambiguous`` when
+    its heading contradicts the spec), so the timeline stays unreviewed: rule results
+    remain review candidates and no deduction is authorised.
+    """
+    spec = validate_poomsae_spec(poomsae_spec)
+    detected = report["segments"]
+    if not detected:
+        raise ScoringContractError("automatic segmentation selected no movement; no timeline can be built")
+    expected = [movement["movement_id"] for movement in spec["movements"]]
+    observed = [segment["movement_id"] for segment in detected]
+    if observed != expected[: len(observed)]:
+        raise ScoringContractError("automatic movements must be a prefix of the PoomsaeSpec order")
+    missing = expected[len(observed):]
+    segments = []
+    for segment in detected:
+        check = (segment.get("direction_check") or {}).get("status")
+        segments.append({
+            "sequence_index": int(segment["sequence_index"]),
+            "movement_id": segment["movement_id"],
+            "start_frame": int(segment["start_frame"]),
+            "end_frame": int(segment["end_frame"]),
+            "anchors": {phase: int(frame) for phase, frame in segment["anchors"].items() if frame is not None},
+            "confidence": float(segment["confidence"]),
+            "label_status": "ambiguous" if check == "mismatch" else "provisional",
+        })
+    timeline = {
+        "schema_version": 2,
+        "timeline_id": timeline_id,
+        "poomsae_id": spec["poomsae_id"],
+        "poomsae_version": spec["version"],
+        "status": "draft",
+        "label_source": "automatic",
+        "frame_index_space": "sample_index",
+        "frame_count": int(report["frame_count"]),
+        "fps": float(report["fps"]),
+        "source_binding": dict(source_binding),
+        "coverage": {
+            "recording_scope": "partial_sequence" if missing else "complete_performance",
+            "observed_movement_ids": observed,
+            "missing_movement_ids": missing,
+            "source_end_reason": (
+                f"Automatic segmentation found {len(observed)} of {len(expected)} movements; "
+                f"the recording ends after {observed[-1]}." if missing else None
+            ),
+        },
+        "segments": segments,
+    }
+    return validate_movement_timeline(timeline, spec)

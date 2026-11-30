@@ -1,6 +1,6 @@
 schema_version: 1
 profile_id: taegeuk1-source-bound-accuracy-v1
-version: 1.1.0
+version: 1.2.0
 status: provisional_historical_geometry
 poomsae_id: taegeuk_1_jang
 decision_policy:
@@ -13,6 +13,7 @@ decision_policy:
   partial_timeline_score_enabled: false
 numeric_rules:
   - rule_id: HIST-2014-AP-SEOGI-BACK-FOOT-30
+    measurement_block_reason: 'Ölçüm açıyı iki ayağı birleştiren çizgiye göre alır; kaynak hareket yönünü esas alır. Doğru çerçeveli ölçüm kural kataloğunda AS-03 ve AG-03.'
     error_unit: stance_geometry
     stances: [left_ap_seogi, right_ap_seogi]
     technique_ids: []
@@ -30,6 +31,7 @@ numeric_rules:
       authority_status: historical_official_not_current_attachment
     description: Ap-seogi arka ayak doğrultusu 30 dereceyi aşmamalıdır.
   - rule_id: HIST-2014-APKUBI-BACK-FOOT-30
+    measurement_block_reason: 'Ölçüm açıyı iki ayağı birleştiren çizgiye göre alır; kaynak hareket yönünü esas alır. Doğru çerçeveli ölçüm kural kataloğunda AS-03 ve AG-03.'
     error_unit: stance_geometry
     stances: [left_ap_gubi, right_ap_gubi]
     technique_ids: []
@@ -47,6 +49,7 @@ numeric_rules:
       authority_status: historical_official_not_current_attachment
     description: Apkubi arka ayak doğrultusu 30 dereceyi aşmamalıdır.
   - rule_id: HIST-2014-ARAE-FIST-THIGH-ONE-TO-TWO
+    measurement_block_reason: 'Kaynak yüzeyden boşluğu yumruk genişliğiyle ölçer; iskelet yalnız eklem merkezlerini ve boğum aralığını verir (K-13).'
     error_unit: technique_target_position
     stances: []
     technique_ids: [arae_makki]
@@ -81,6 +84,7 @@ numeric_rules:
       authority_status: historical_official_not_current_attachment
     description: Momtong-an-makki dirsek açısı 90 ile 120 derece arasında olmalıdır.
   - rule_id: HIST-2014-EOLGUL-FIST-FOREHEAD-ONE
+    measurement_block_reason: 'Kaynak yüzeyden boşluğu yumruk genişliğiyle ölçer; iskelet yalnız eklem merkezlerini ve boğum aralığını verir (K-13).'
     error_unit: technique_target_position
     stances: []
     technique_ids: [eolgul_makki]

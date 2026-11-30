@@ -342,7 +342,8 @@ def _numeric_decision(rule: dict[str, Any], movement: dict[str, Any], metric: di
         "sample_count": None if metric is None else metric.get("sample_count"),
         "measurement_evidence": (None if metric is None else deepcopy(metric.get("measurement_evidence"))),
     }
-    if metric is None or metric.get("value") is None:
+    blocked = rule.get("measurement_block_reason")
+    if blocked or metric is None or metric.get("value") is None:
         return {
             **base,
             "decision_status": "not_measurable",
@@ -353,7 +354,8 @@ def _numeric_decision(rule: dict[str, Any], movement: dict[str, Any], metric: di
             "rule_operator": rule["operator"],
             "rule_limits": rule["limits"],
             "boundary_guard": rule["boundary_guard"],
-            "reason": "required_metric_not_measurable",
+            "reason": "measurement_definition_mismatch" if blocked else "required_metric_not_measurable",
+            "measurement_block_reason": blocked,
         }
     value = float(metric["value"])
     measured_uncertainty = metric.get("uncertainty_95")
@@ -541,8 +543,15 @@ def _validate_observation(observation: dict[str, Any], rules: dict[str, dict[str
 
 
 def _validate_numeric_rule(rule: dict[str, Any], seen: set[str]) -> None:
+    if not isinstance(rule, dict):
+        raise ScoringContractError("numeric rule must be a mapping")
+    # Set when the pipeline's metric is not the quantity the source describes (wrong
+    # reference axis, or a surface gap read from joint centres): the rule then reports
+    # not_measurable instead of confirming an error.
+    if "measurement_block_reason" in rule:
+        _nonempty(rule["measurement_block_reason"], "numeric_rule.measurement_block_reason")
     _exact_keys(
-        rule,
+        {key: value for key, value in rule.items() if key != "measurement_block_reason"},
         {
             "rule_id",
             "error_unit",

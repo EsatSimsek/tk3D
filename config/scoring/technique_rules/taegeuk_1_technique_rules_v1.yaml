@@ -1,0 +1,2696 @@
+# Taegeuk 1 teknik kuralları: kaynak, dayanak ve ölçüm tek yerde.
+# mode: limit = kaynaktaki sayı; detection = kaynaktaki açık hata (eşik yalnız olayı algılar,
+#       hakem toleransı değildir); measure = yalnız ölçüm; none = iskeletten ölçülemez.
+# uncertainty alanı ölçüm payıdır (mühendislik tahmini). Puan etkisi yoktur.
+schema_version: 1
+catalogue_id: taegeuk1-technique-rules-v1
+version: 1.2.0
+status: draft_pending_expert_review
+poomsae_id: taegeuk_1_jang
+policy:
+  score_effect: null
+  deductions_enabled: false
+  candidate_meaning: review_candidate_not_deduction
+quality_gates:
+  min_used_cameras: 2
+  max_reprojection_error_px: 8.0
+  min_valid_ratio: 0.75
+  min_valid_samples: 3
+  window_radius_frames: 5
+  anchor_shift_frames: 4
+  ready_window_sec: 0.5
+  hand_palm_length_body_scale_min: 0.04
+  hand_palm_length_body_scale_max: 0.25
+bases:
+  current_minor:
+    label: −0,1 (güncel WT)
+    decidable: true
+  current_major:
+    label: −0,3 (güncel WT)
+    decidable: true
+  current_restart:
+    label: −0,6 (güncel WT)
+    decidable: true
+  current_final:
+    label: Final puandan −0,3 (güncel WT)
+    decidable: true
+  current_criterion:
+    label: Ölçüt (güncel WT)
+    decidable: false
+  pictured_minor_2014:
+    label: −0,1 örneği (2014)
+    decidable: true
+  correct_form_2014:
+    label: Doğru biçim (2014)
+    decidable: false
+  advice_2025:
+    label: Teknik öneri (2025)
+    decidable: false
+  book_definition:
+    label: Tanım (kitap)
+    decidable: true
+  training_2008:
+    label: Eğitim tanımı (2008)
+    decidable: false
+  application_note_2026:
+    label: Uygulama notu (2026)
+    decidable: false
+sources:
+  A:
+    title: World Taekwondo, Poomsae Competition Rules & Interpretation
+    date: '2024-09-30'
+    access: okundu; WT listesinde 2026-11-30'da güncel
+  B:
+    title: WTF, Poomsae Scoring Guidelines for International Referees
+    date: '2014'
+    access: okundu; tarihsel resmî kılavuz
+  C:
+    title: Kukkiwon, 유급자 품새 교육 | 태극 1장
+    date: '2025-01-16'
+    access: İngilizce altyazısının tamamı okundu
+  D:
+    title: Kukkiwon Taekwondo Textbook (eski baskı)
+    date: eski baskı
+    access: ilgili sayfalar okundu
+  V:
+    title: Kukkiwon, 품새_태극1장
+    date: '2022-01-06'
+    access: seçilen kareler incelendi
+  L1:
+    title: Lee Kyu-hyun, duruşlar (mookas 7093)
+    date: '2008'
+    access: okundu; eğitim tanımı
+  L2:
+    title: Lee Kyu-hyun, bloklar (mookas 7123)
+    date: '2008'
+    access: okundu; eğitim tanımı
+  L3:
+    title: Lee Kyu-hyun, yumruklar (mookas 7153)
+    date: '2008'
+    access: okundu; eğitim tanımı
+  L4:
+    title: Lee Kyu-hyun, yumruk (mookas 6975)
+    date: '2008'
+    access: okundu; eğitim tanımı
+  L5:
+    title: Lee Kyu-hyun, tekmeler (mookas 7190)
+    date: '2008'
+    access: okundu; eğitim tanımı
+  N1:
+    title: Taekwondo Shinmun (tkdnews 4300)
+    date: '2009-05-27'
+    access: okundu; gazetedeki eğitim yazısı
+  G:
+    title: Deutsche Taekwondo Union, German Open Poomsae
+    date: '2026'
+    access: yalnız arama özeti
+  K:
+    title: KTA 2026 품새 경기규칙 (ATKDCoach/poomsae-coach projesinin aktarımı)
+    date: '2025-11-28'
+    access: belgenin aslı okunmadı; yalnız karşılaştırma için
+decisions:
+  K-01:
+    topic: 2014 ölçüleri puan keser mi?
+    status: open
+    note: 'Puan kesilmiyor. 2014 kılavuzunun −0,1 örneklerinden yalnız beşi (AS-03, AG-01, AG-03, AG-04, MA-05)
+      inceleme adayı olabilir.'
+  K-02:
+    topic: Gövde ne kadar açık olmalı?
+    status: open
+    note: 'Gövde açısı yalnız ölçülüyor (AS-06, AG-10, AM-08, JR-12, JR-13); hiçbir açı hata sayılmıyor. Uzmana
+      sorulan hedef 30°, ap-seogi için ayrıca 45°.'
+  K-03:
+    topic: Arka ayak sınırı
+    status: adopted
+    note: '30° sınırı ölçüm payıyla uygulanıyor (AS-03, AG-03). KTA 2026''yı aktaran ikincil kaynak da 30°
+      diyor. Ap-gubi''de düz ayak için alt sınır uzmandan beklendiğinden uygulanmıyor.'
+  K-04:
+    topic: Ap-gubi ön dizi ve ağırlığı
+    status: open
+    note: 'Diz–ayak ucu hizası yalnız ölçülüyor (AG-08); ağırlık ölçülmüyor. KTA 2026''yı aktaran ikincil kaynak
+      bu hizayı ve önde 2/3 ağırlığı destekliyor; tolerans vermiyor.'
+  K-05:
+    topic: Tekmede destek dizi
+    status: open
+    note: 'Destek dizinin açısı yalnız ölçülüyor (AC-06). Öneri: düz diz esas alınsın, hata açısını uzman
+      belirlesin.'
+  K-06:
+    topic: Tekmede destek topuğu
+    status: open
+    note: 'Destek topuğunun yüksekliği yalnız ölçülüyor (AC-05); kalkması ne doğru ne yanlış sayılıyor.'
+  K-07:
+    topic: Yüz bloğunda dirsek
+    status: open
+    note: 'Ön kolun ve bileğin yeri yalnız ölçülüyor (EM-03, EM-04, EM-05, EM-07, EM-08); dirsek için sayısal
+      sınır yok.'
+  K-08:
+    topic: An-makki dirsek açısı
+    status: adopted
+    note: '90–120° ölçüm payıyla uygulanıyor (MA-05). KTA 2026''yı aktaran ikincil kaynak da 90–120° diyor.'
+  K-09:
+    topic: 3 saniyelik duraklama
+    status: adopted
+    note: '3 saniye ve üzeri duraklama yalnız inceleme adayıdır (G-05); daha kısa unutmalar hakeme bırakılır.'
+  K-10:
+    topic: Genel denge kaybı
+    status: open
+    note: 'Denge ölçümleri yalnız gösteriliyor (G-11, AC-10); otomatik −0,3 yok.'
+  K-11:
+    topic: 'Kitap içi çelişki: M05'
+    status: resolved
+    note: 'Çözüldü: M05 arae-makki. Yazım hatası olarak kaydedildi.'
+  K-12:
+    topic: 'Web kılavuzu: M17 dönüşü'
+    status: resolved
+    note: 'Çözüldü: M17 90° sağa. Web kılavuzu M17 için kullanılmadı.'
+  K-13:
+    topic: Ayak boyu ve yumruk ölçüsü
+    status: adopted
+    note: Gerçek kayıtta iskeletin ayak boyu yöne göre 21–29 cm arasında değişti. Ayak boyu cetvelle ölçülüp girilmeden
+      ayak birimli kural karar vermez. Yumruk birimi hiç kullanılmaz.
+  K-14:
+    topic: Ap-gubi genişliği
+    status: open
+    note: 'Yalnız topuk ortaları arasındaki mesafe ölçülüyor (AG-05); iskelette ayağın iç kenarı yok. Hangi
+      ölçünün kullanılacağını uzman belirlesin.'
+  K-15:
+    topic: Alt blok hazırlığı
+    status: open
+    note: 'Hazırlık konumu yalnız ölçülüyor (AM-01, AM-02). Omuz mu göğüs mü olacağını uzman belirlesin.'
+  K-16:
+    topic: Alt blok bitiş mesafesi
+    status: open
+    note: 'Yalnız yumruk merkezinden uyluk eksenine mesafe ölçülüyor (AM-03). Yumruk ve karış ölçüleri birbirine
+      çevrilmiyor.'
+  K-17:
+    topic: Yumruğun dönme zamanı
+    status: open
+    note: 'Dönme zamanı değerlendirilmiyor; yalnız bitişteki avuç yönü ölçülüyor (JR-03).'
+  K-18:
+    topic: Hazır duruşta karın–yumruk boşluğu
+    status: open
+    note: 'Karınla boşluk ölçülemiyor; yalnız iki yumruk arasındaki mesafe gösteriliyor (HZ-04).'
+  K-19:
+    topic: Tekmede ellerin yüksekliği
+    status: open
+    note: 'Geride kalan yumruğun gövdenin önündeki yeri yalnız ölçülüyor (AC-08); yükseklik sınırı yok.'
+  K-20:
+    topic: Tekme yüksekliği
+    status: open
+    note: 'Tekme yüksekliği yalnız ölçülüyor (AC-12). KTA 2026''yı aktaran ikincil kaynak yüz yüksekliğini
+      yazıyor; belgenin aslı okunmadı.'
+  K-21:
+    topic: Hangi yarışma sistemi?
+    status: open
+    note: 'Sistem WT kuralına göre kurulu. Türkiye''deki yarışmalar için federasyonun 2026 talimatı önce
+      okunmalı; kararı proje sahibi verecek.'
+movements:
+  M01:
+    direction: initial_left
+    turn_from_previous: Sol ayak; 90° sola
+    source: D s.244–251
+  M02:
+    direction: initial_left
+    turn_from_previous: Sağ ayakla ileri
+    source: D s.244–251
+  M03:
+    direction: initial_right
+    turn_from_previous: Sağ ayak; 180° sağa
+    source: D s.244–251
+  M04:
+    direction: initial_right
+    turn_from_previous: Sol ayakla ileri
+    source: D s.244–251
+  M05:
+    direction: initial_forward
+    turn_from_previous: Sol ayak; 90° sola
+    source: D s.244–251
+  M06:
+    direction: initial_forward
+    turn_from_previous: Ayaklar yerinde
+    source: D s.244–251
+  M07:
+    direction: initial_right
+    turn_from_previous: Sağ ayak; 90° sağa
+    source: D s.244–251
+  M08:
+    direction: initial_right
+    turn_from_previous: Sol ayakla ileri
+    source: D s.244–251
+  M09:
+    direction: initial_left
+    turn_from_previous: Sol ayak; 180° sola
+    source: D s.244–251
+  M10:
+    direction: initial_left
+    turn_from_previous: Sağ ayakla ileri
+    source: D s.244–251
+  M11:
+    direction: initial_forward
+    turn_from_previous: Sağ ayak; 90° sağa
+    source: D s.244–251
+  M12:
+    direction: initial_forward
+    turn_from_previous: Ayaklar yerinde
+    source: D s.244–251
+  M13:
+    direction: initial_left
+    turn_from_previous: Sol ayak; 90° sola
+    source: D s.244–251
+  M14:
+    direction: initial_left
+    turn_from_previous: Sağ ap-chagi; sağ ayak öne basar
+    source: D s.244–251
+  M15:
+    direction: initial_right
+    turn_from_previous: Sağ ayak; 180° sağa
+    source: D s.244–251
+  M16:
+    direction: initial_right
+    turn_from_previous: Sol ap-chagi; sol ayak öne basar
+    source: D s.244–251
+  M17:
+    direction: initial_backward
+    turn_from_previous: Sol ayak; 90° sağa
+    source: D s.244–251
+  M18:
+    direction: initial_backward
+    turn_from_previous: Sağ ayakla ileri
+    source: D s.244–251
+rules:
+- id: G-01
+  section: G
+  measurable: partial
+  basis: current_minor
+  correct: Duruş ve el teknikleri WT puanlama kılavuzundaki gibi yapılır.
+  error: Küçük sapma; her küçük hata ayrı sayılır.
+  source: A s.25 (16-1.2.2, açıklama 1)
+  applies_to:
+    scope: performance
+    stances: []
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: g_01
+  check:
+    mode: none
+    measure: null
+    operator: null
+    limits: null
+    unit: null
+    uncertainty: null
+    target: null
+    reason: covered_by_other_rules
+    params: {}
+- id: G-02
+  section: G
+  measurable: partial
+  basis: current_major
+  correct: Her harekette doğru teknik yapılır.
+  error: 'Yanlış veya kılavuzda olmayan hareket. WT örneği: alt blok yerine yüz bloğu.'
+  source: A s.25 (16-1.2.3, açıklama 2, örnek 1)
+  applies_to:
+    scope: movement
+    stances: []
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: g_02
+  check:
+    mode: detection
+    measure: technique_zone_margin_pct
+    operator: min
+    limits:
+    - 0.0
+    unit: percent
+    uncertainty: 10.0
+    target: Bilek, tekniğin vücut bölgesinde
+    reason: null
+    params:
+      zones:
+        arae_makki:
+        - null
+        - 50.0
+        momtong_jireugi:
+        - 30.0
+        - 140.0
+        momtong_an_makki:
+        - 30.0
+        - 150.0
+        eolgul_makki:
+        - 95.0
+        - null
+- id: G-03
+  section: G
+  measurable: partial
+  basis: current_major
+  correct: Her harekette doğru duruş kullanılır.
+  error: 'Yanlış duruş. WT örneği: juchum-seogi yerine dwit-gubi. Taegeuk 1''de ap-seogi ile ap-gubi''nin karışması
+    bu örnekten yapılan bir yorumdur.'
+  source: A s.25 (açıklama 2, örnek 2)
+  applies_to:
+    scope: movement
+    stances: []
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: foot_placement
+  check:
+    mode: detection
+    measure: lead_foot_advance_cm
+    operator: min
+    limits:
+    - 0.0
+    unit: cm
+    uncertainty: 5.0
+    target: Beklenen ayak önde
+    reason: null
+    params: {}
+- id: G-04
+  section: G
+  measurable: 'no'
+  basis: current_major
+  correct: Kihap yalnız M18'de ve doğru anda atılır.
+  error: Kihap yok ya da yanlış anda.
+  source: A s.25 (örnek 3); D s.245
+  applies_to:
+    scope: movement
+    stances: []
+    techniques: []
+    movements:
+    - M18
+  decisions: []
+  error_group: g_04
+  check:
+    mode: none
+    measure: null
+    operator: null
+    limits: null
+    unit: null
+    uncertainty: null
+    target: null
+    reason: needs_audio
+    params: {}
+- id: G-05
+  section: G
+  measurable: 'yes'
+  basis: current_major
+  correct: Hareketler arasında uzun duraklama olmaz.
+  error: 3 saniye veya daha uzun geçici durma (bkz. karar K-09).
+  source: A s.25 (örnek 4)
+  applies_to:
+    scope: movement
+    stances: []
+    techniques: []
+    movements:
+    - M01
+    - M02
+    - M03
+    - M04
+    - M05
+    - M06
+    - M07
+    - M08
+    - M09
+    - M10
+    - M11
+    - M12
+    - M13
+    - M14
+    - M15
+    - M16
+    - M17
+  decisions:
+  - K-09
+  error_group: g_05
+  check:
+    mode: limit
+    measure: idle_before_next_sec
+    operator: max
+    limits:
+    - 3.0
+    unit: sec
+    uncertainty: 0.1
+    target: 3 saniyeden kısa
+    reason: null
+    params: {}
+- id: G-06
+  section: G
+  measurable: partial
+  basis: current_major
+  correct: Bakış, hareketin yapıldığı yöne gider.
+  error: Bakış hareket yönünü izlemiyor.
+  source: A s.25 (örnek 5)
+  applies_to:
+    scope: movement
+    stances: []
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: facing
+  check:
+    mode: detection
+    measure: head_direction_error_deg
+    operator: max
+    limits:
+    - 45.0
+    unit: deg
+    uncertainty: 12.0
+    target: Baş hareket yönünde (göz değil, baş ölçülür)
+    reason: null
+    params: {}
+- id: G-07
+  section: G
+  measurable: 'no'
+  basis: current_major
+  correct: Nefes sesi aşırı yüksek olmaz.
+  error: Sporcu çok yüksek nefes sesi çıkarıyor.
+  source: A s.25 (örnek 8)
+  applies_to:
+    scope: performance
+    stances: []
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: g_07
+  check:
+    mode: none
+    measure: null
+    operator: null
+    limits: null
+    unit: null
+    uncertainty: null
+    target: null
+    reason: needs_audio
+    params: {}
+- id: G-08
+  section: G
+  measurable: partial
+  basis: current_restart
+  correct: Poomsae baştan sona tek seferde yapılır.
+  error: Kaç hareket yapılmış olursa olsun poomsae'ye yeniden başlama.
+  source: A s.25 (yeniden başlama açıklaması)
+  applies_to:
+    scope: performance
+    stances: []
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: g_08
+  check:
+    mode: none
+    measure: null
+    operator: null
+    limits: null
+    unit: null
+    uncertainty: null
+    target: null
+    reason: needs_human_review
+    params: {}
+- id: G-09
+  section: G
+  measurable: 'yes'
+  basis: current_final
+  correct: Tanınan poomsae en çok 90 saniyede biter.
+  error: Belirlenen süreye uymama.
+  source: A s.17 (10-1.1), s.28 (16-3.1)
+  applies_to:
+    scope: performance
+    stances: []
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: g_09
+  check:
+    mode: limit
+    measure: total_duration_sec
+    operator: max
+    limits:
+    - 90.0
+    unit: sec
+    uncertainty: 0.2
+    target: En çok 90 saniye
+    reason: null
+    params: {}
+- id: G-10
+  section: G
+  measurable: partial
+  basis: current_final
+  correct: Sporcu yarışma alanının içinde kalır.
+  error: Sınır çizgisini geçme. Birden fazla geçişte kesintinin tekrarlanıp tekrarlanmadığı yazmıyor.
+  source: A s.28 (16-3.2)
+  applies_to:
+    scope: performance
+    stances: []
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: g_10
+  check:
+    mode: none
+    measure: null
+    operator: null
+    limits: null
+    unit: null
+    uncertainty: null
+    target: null
+    reason: needs_court_boundary
+    params: {}
+- id: G-11
+  section: G
+  measurable: partial
+  basis: current_criterion
+  correct: Denge, doğruluk (accuracy) ölçütlerinden biridir.
+  error: Genel denge kaybı için WT metninde ayrı bir −0,3 örneği yok (bkz. karar K-10).
+  source: A s.23 (15-1.1.3)
+  applies_to:
+    scope: movement
+    stances: []
+    techniques: []
+    movements: []
+  decisions:
+  - K-10
+  error_group: g_11
+  check:
+    mode: measure
+    measure: pelvis_sway_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 2.0
+    target: Sayısal sınır yok
+    reason: open_expert_decision
+    params: {}
+- id: HZ-01
+  section: HZ
+  measurable: 'yes'
+  basis: pictured_minor_2014
+  correct: Ayakların iç kenarları arasında bir ayak boyu boşluk olur.
+  error: Çok dar ya da çok geniş.
+  source: B s.4; D s.154
+  applies_to:
+    scope: ready
+    stances: []
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: hz_01
+  check:
+    mode: measure
+    measure: ready_foot_gap_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 3.0
+    target: İç kenarlar arası bir ayak boyu (ölçüm ayak ortalarından)
+    reason: skeleton_has_no_surface_or_edge_points
+    params: {}
+- id: HZ-02
+  section: HZ
+  measurable: 'yes'
+  basis: pictured_minor_2014
+  correct: Ayak uçları düz ileri bakar.
+  error: Ayaklar dışa veya içe dönük.
+  source: B s.4
+  applies_to:
+    scope: ready
+    stances: []
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: hz_02
+  check:
+    mode: measure
+    measure: ready_toe_out_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 12.0
+    target: 0°; tolerans yok
+    reason: source_has_no_tolerance
+    params: {}
+- id: HZ-03
+  section: HZ
+  measurable: 'yes'
+  basis: correct_form_2014
+  correct: Bacaklar düzdür.
+  error: Hata şekli verilmemiş.
+  source: B s.4
+  applies_to:
+    scope: ready
+    stances: []
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: hz_03
+  check:
+    mode: measure
+    measure: least_knee_angle_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 5.0
+    target: Düz (yaklaşık 180°); tolerans yok
+    reason: source_has_no_tolerance
+    params: {}
+- id: HZ-04
+  section: HZ
+  measurable: partial
+  basis: book_definition
+  correct: Sıkılı yumruklar göbeğin hemen altındadır; aralarında dik tutulmuş bir yumruk boşluk vardır. Karınla
+    boşluk kitapta bir bilek kalınlığı, 2008 tanımında bir yumruktur.
+  error: Hata şekli verilmemiş (bkz. karar K-18).
+  source: D s.154; L1
+  applies_to:
+    scope: ready
+    stances: []
+    techniques: []
+    movements: []
+  decisions:
+  - K-18
+  error_group: hz_04
+  check:
+    mode: measure
+    measure: ready_fist_gap_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 3.0
+    target: Yumruklar arasında bir yumruk boşluk (ölçüm merkezlerden)
+    reason: skeleton_has_no_surface_or_edge_points
+    params: {}
+- id: HZ-05
+  section: HZ
+  measurable: partial
+  basis: book_definition
+  correct: Bakış karşıya, açık ve odaklıdır.
+  error: Hata şekli verilmemiş.
+  source: D s.154
+  applies_to:
+    scope: ready
+    stances: []
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: hz_05
+  check:
+    mode: measure
+    measure: head_direction_error_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 12.0
+    target: 0° (göz değil, baş ölçülür)
+    reason: indirect_measurement_only
+    params: {}
+- id: HZ-06
+  section: HZ
+  measurable: partial
+  basis: training_2008
+  correct: Bilekler düzdür.
+  error: Hata şekli verilmemiş.
+  source: L1
+  applies_to:
+    scope: ready
+    stances: []
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: hz_06
+  check:
+    mode: measure
+    measure: ready_wrist_bend_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 8.0
+    target: 0° (düz)
+    reason: advisory_source
+    params: {}
+- id: AS-01
+  section: AS
+  measurable: 'yes'
+  basis: pictured_minor_2014
+  correct: 'Toplam uzunluk 3 ayak boyu: arka ayak, bir ayak boyu boşluk, ön ayak. 2025 eğitimi de iki ayak arasında
+    yaklaşık bir ayak boyu ister; dar durmak dengeyi zayıflatır.'
+  error: Ayaklar birbirine çok yakın ya da çok uzak.
+  source: B s.5; C 10:18–11:12, 19:43
+  applies_to:
+    scope: movement
+    stances:
+    - ap_seogi
+    techniques: []
+    movements: []
+  decisions:
+  - K-13
+  error_group: as_01
+  check:
+    mode: measure
+    measure: stance_length_cm
+    operator: null
+    limits: null
+    unit: foot_length
+    uncertainty: 4.0
+    target: 3 ayak boyu; tolerans yok
+    reason: source_has_no_tolerance
+    params: {}
+- id: AS-02
+  section: AS
+  measurable: 'yes'
+  basis: correct_form_2014
+  correct: Ön ayak düz ileri bakar.
+  error: Hata şekli verilmemiş.
+  source: B s.5
+  applies_to:
+    scope: movement
+    stances:
+    - ap_seogi
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: as_02
+  check:
+    mode: measure
+    measure: front_foot_outward_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 12.0
+    target: 0°; tolerans yok
+    reason: source_has_no_tolerance
+    params: {}
+- id: AS-03
+  section: AS
+  measurable: 'yes'
+  basis: pictured_minor_2014
+  correct: Arka ayak yaklaşık 30° açılır; kitap ve 2008 tanımı en fazla 30° der.
+  error: Arka ayak 30°'den fazla açık.
+  source: B s.5; D s.144; L1
+  applies_to:
+    scope: movement
+    stances:
+    - ap_seogi
+    techniques: []
+    movements: []
+  decisions:
+  - K-03
+  error_group: as_03
+  check:
+    mode: limit
+    measure: rear_foot_outward_deg
+    operator: max
+    limits:
+    - 30.0
+    unit: deg
+    uncertainty: 12.0
+    target: En çok 30° dışa
+    reason: null
+    params: {}
+- id: AS-04
+  section: AS
+  measurable: 'yes'
+  basis: correct_form_2014
+  correct: İki diz de düzdür.
+  error: Hata şekli verilmemiş.
+  source: B s.5; D s.144; L1
+  applies_to:
+    scope: movement
+    stances:
+    - ap_seogi
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: as_04
+  check:
+    mode: measure
+    measure: least_knee_angle_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 5.0
+    target: Düz (yaklaşık 180°); tolerans yok
+    reason: source_has_no_tolerance
+    params: {}
+- id: AS-05
+  section: AS
+  measurable: 'yes'
+  basis: pictured_minor_2014
+  correct: İki ayağın iç kenarı aynı düz çizgidedir; 2008 tanımı bunu iki topuğun iç tarafıyla tarif eder.
+  error: İç kenarlar aynı çizgide değil.
+  source: B s.5; D s.144; L1
+  applies_to:
+    scope: movement
+    stances:
+    - ap_seogi
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: as_05
+  check:
+    mode: measure
+    measure: heel_gap_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 3.0
+    target: İç kenarlar aynı çizgide (ölçüm topuk ortalarından)
+    reason: skeleton_has_no_surface_or_edge_points
+    params: {}
+- id: AS-06
+  section: AS
+  measurable: 'yes'
+  basis: correct_form_2014
+  correct: 'Gövde doğal olarak açıktır: kılavuzda 45°; 2008 tanımından çıkan yorum yaklaşık 30°.'
+  error: Hata şekli verilmemiş (bkz. karar K-02).
+  source: B s.5; L1
+  applies_to:
+    scope: movement
+    stances:
+    - ap_seogi
+    techniques: []
+    movements: []
+  decisions:
+  - K-02
+  error_group: torso_opening
+  check:
+    mode: measure
+    measure: torso_opening_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 10.0
+    target: 45° (kılavuz) veya yaklaşık 30° (2008 yorumu)
+    reason: open_expert_decision
+    params: {}
+- id: AS-07
+  section: AS
+  measurable: 'no'
+  basis: correct_form_2014
+  correct: Ağırlık iki bacağa eşit dağılır.
+  error: Hata şekli verilmemiş.
+  source: B s.5; D s.144; L1
+  applies_to:
+    scope: movement
+    stances:
+    - ap_seogi
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: as_07
+  check:
+    mode: none
+    measure: null
+    operator: null
+    limits: null
+    unit: null
+    uncertainty: null
+    target: null
+    reason: not_visible_in_skeleton
+    params: {}
+- id: AG-01
+  section: AG
+  measurable: 'yes'
+  basis: pictured_minor_2014
+  correct: Uzunluk 4–4,5 ayak boyu; kitap ve 2008 tanımında bir buçuk adım.
+  error: Çok uzun ya da çok kısa.
+  source: B s.7; D s.146; L1
+  applies_to:
+    scope: movement
+    stances:
+    - ap_gubi
+    techniques: []
+    movements: []
+  decisions:
+  - K-13
+  error_group: ag_01
+  check:
+    mode: limit
+    measure: stance_length_cm
+    operator: range
+    limits:
+    - 4.0
+    - 4.5
+    unit: foot_length
+    uncertainty: 4.0
+    target: 4–4,5 ayak boyu
+    reason: null
+    params: {}
+- id: AG-02
+  section: AG
+  measurable: 'yes'
+  basis: correct_form_2014
+  correct: Ön ayak ileri bakar.
+  error: Hata şekli verilmemiş.
+  source: B s.7
+  applies_to:
+    scope: movement
+    stances:
+    - ap_gubi
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: ag_02
+  check:
+    mode: measure
+    measure: front_foot_outward_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 12.0
+    target: 0°; tolerans yok
+    reason: source_has_no_tolerance
+    params: {}
+- id: AG-03
+  section: AG
+  measurable: 'yes'
+  basis: pictured_minor_2014
+  correct: Arka ayak yaklaşık 30° açılır; kitapta en fazla 30° yazar.
+  error: Arka ayak düz ileri bakıyor ya da 30°'den fazla açık.
+  source: B s.7; D s.146; L1
+  applies_to:
+    scope: movement
+    stances:
+    - ap_gubi
+    techniques: []
+    movements: []
+  decisions:
+  - K-03
+  error_group: ag_03
+  check:
+    mode: limit
+    measure: rear_foot_outward_deg
+    operator: max
+    limits:
+    - 30.0
+    unit: deg
+    uncertainty: 12.0
+    target: En çok 30° dışa (alt sınır belirlenmedi)
+    reason: null
+    params: {}
+- id: AG-04
+  section: AG
+  measurable: 'yes'
+  basis: pictured_minor_2014
+  correct: Arka ayak yere tam basar.
+  error: Arka ayağın topuğu kalkıyor.
+  source: B s.7 (şekil)
+  applies_to:
+    scope: movement
+    stances:
+    - ap_gubi
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: ag_04
+  check:
+    mode: detection
+    measure: rear_heel_lift_cm
+    operator: max
+    limits:
+    - 3.0
+    unit: cm
+    uncertainty: 2.0
+    target: Topuk yerde
+    reason: null
+    params: {}
+- id: AG-05
+  section: AG
+  measurable: 'yes'
+  basis: pictured_minor_2014
+  correct: 'Ayakların iç kenarları arasında yanlamasına 1–2 yumruk boşluk olur. 2008 tanımı başka bir ölçü kullanır:
+    ayak uçları arası bir ayak boyu.'
+  error: 1 yumruktan dar ya da fazla geniş (bkz. karar K-14).
+  source: B s.7; L1
+  applies_to:
+    scope: movement
+    stances:
+    - ap_gubi
+    techniques: []
+    movements: []
+  decisions:
+  - K-14
+  error_group: ag_05
+  check:
+    mode: measure
+    measure: heel_gap_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 3.0
+    target: İç kenarlar arası 1–2 yumruk (ölçüm topuk ortalarından)
+    reason: skeleton_has_no_surface_or_edge_points
+    params: {}
+- id: AG-06
+  section: AG
+  measurable: 'yes'
+  basis: pictured_minor_2014
+  correct: Gövde diktir.
+  error: Öne veya arkaya eğilme (yanlış ağırlık dağılımı).
+  source: B s.7
+  applies_to:
+    scope: movement
+    stances:
+    - ap_gubi
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: ag_06
+  check:
+    mode: measure
+    measure: torso_lean_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 3.0
+    target: 0° (dik); tolerans yok
+    reason: source_has_no_tolerance
+    params: {}
+- id: AG-07
+  section: AG
+  measurable: 'no'
+  basis: correct_form_2014
+  correct: 'Ağırlığın büyük kısmı öndedir: kılavuzda %70, 2008 tanımında yaklaşık üçte iki.'
+  error: Doğrudan ölçülemez (bkz. karar K-04).
+  source: B s.7; L1
+  applies_to:
+    scope: movement
+    stances:
+    - ap_gubi
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: ag_07
+  check:
+    mode: none
+    measure: null
+    operator: null
+    limits: null
+    unit: null
+    uncertainty: null
+    target: null
+    reason: not_visible_in_skeleton
+    params: {}
+- id: AG-08
+  section: AG
+  measurable: 'yes'
+  basis: correct_form_2014
+  correct: Ön diz bükülüdür. 2008 tanımında dik durup aşağı bakınca diz ile ayak ucu aynı hizadadır; kılavuzda yalnız
+    parmak uçları görünür.
+  error: Hata şekli yok. Kitaptaki belirsiz 80–90° açı eşik yapılmaz (K-04).
+  source: B s.7; L1
+  applies_to:
+    scope: movement
+    stances:
+    - ap_gubi
+    techniques: []
+    movements: []
+  decisions:
+  - K-04
+  error_group: ag_08
+  check:
+    mode: measure
+    measure: knee_past_toe_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 3.0
+    target: '0 cm: diz ile ayak ucu hizada (2008); tolerans yok'
+    reason: open_expert_decision
+    params: {}
+- id: AG-09
+  section: AG
+  measurable: 'yes'
+  basis: book_definition
+  correct: Arka diz düzdür.
+  error: Hata şekli verilmemiş.
+  source: D s.146; L1
+  applies_to:
+    scope: movement
+    stances:
+    - ap_gubi
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: ag_09
+  check:
+    mode: measure
+    measure: rear_knee_angle_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 5.0
+    target: Düz (yaklaşık 180°); tolerans yok
+    reason: source_has_no_tolerance
+    params: {}
+- id: AG-10
+  section: AG
+  measurable: 'yes'
+  basis: correct_form_2014
+  correct: Gövde doğal olarak yaklaşık 30° açıktır.
+  error: Hata şekli verilmemiş (bkz. karar K-02).
+  source: B s.7; L1 (yorum); N1
+  applies_to:
+    scope: movement
+    stances:
+    - ap_gubi
+    techniques: []
+    movements: []
+  decisions:
+  - K-02
+  error_group: torso_opening
+  check:
+    mode: measure
+    measure: torso_opening_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 10.0
+    target: Yaklaşık 30°
+    reason: open_expert_decision
+    params: {}
+- id: AM-01
+  section: AM
+  measurable: partial
+  basis: correct_form_2014
+  correct: 'Hazırlık: kılavuzda bloklayan yumruk karşı omuza değer. 2008 tanımında karşı taraftaki göğsün önündedir.'
+  error: Hata şekli verilmemiş (bkz. karar K-15).
+  source: B s.16; L2
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - arae_makki
+    movements: []
+  decisions:
+  - K-15
+  error_group: am_01
+  check:
+    mode: measure
+    measure: chamber_fist_opposite_shoulder_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 4.0
+    target: Karşı omuz (kılavuz) veya karşı göğüs önü (2008)
+    reason: open_expert_decision
+    params: {}
+- id: AM-02
+  section: AM
+  measurable: partial
+  basis: correct_form_2014
+  correct: 'Hazırlık: kılavuzda çekilecek kol kemerin üzerinden karnın önüne uzanır, yumruk aşağı bakar. 2008 tanımında
+    bu yumruk diğer kolun dirseğinin altındadır.'
+  error: Hata şekli verilmemiş (bkz. karar K-15).
+  source: B s.16; L2
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - arae_makki
+    movements: []
+  decisions:
+  - K-15
+  error_group: am_02
+  check:
+    mode: measure
+    measure: chamber_reaction_elbow_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 4.0
+    target: Karnın önü (kılavuz) veya dirseğin altı (2008)
+    reason: open_expert_decision
+    params: {}
+- id: AM-03
+  section: AM
+  measurable: partial
+  basis: pictured_minor_2014
+  correct: 'Bitiş: yumruk uyluktan iki yumruk uzaktadır. Hata şekillerine göre kabul aralığı 1–2 yumruktur.'
+  error: 1 yumruktan yakın (çok alçak) ya da 2 yumruktan uzak (çok yüksek). 2008 tanımı farklı ölçer (bkz. karar
+    K-16).
+  source: B s.16; L2
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - arae_makki
+    movements: []
+  decisions:
+  - K-16
+  error_group: am_03
+  check:
+    mode: measure
+    measure: fist_thigh_axis_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 4.0
+    target: Uyluk yüzeyinden 1–2 yumruk (ölçüm kemik çizgisinden)
+    reason: skeleton_has_no_surface_or_edge_points
+    params: {}
+- id: AM-04
+  section: AM
+  measurable: 'yes'
+  basis: pictured_minor_2014
+  correct: 'Bitiş: bloklayan kol düzdür, dirsek bükülmez.'
+  error: Kolun içe veya dışa bükülmesi.
+  source: B s.16
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - arae_makki
+    movements: []
+  decisions: []
+  error_group: block_arm_line
+  check:
+    mode: measure
+    measure: elbow_angle_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 5.0
+    target: Düz (yaklaşık 180°); tolerans yok
+    reason: source_has_no_tolerance
+    params: {}
+- id: AM-05
+  section: AM
+  measurable: 'yes'
+  basis: pictured_minor_2014
+  correct: 'Bitiş: kol, bacağın yanıyla aynı hizadadır.'
+  error: Kolun içe veya dışa kaçması. AM-04 ile aynı hata şeklidir; iki kez kesilmez.
+  source: B s.16
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - arae_makki
+    movements: []
+  decisions: []
+  error_group: block_arm_line
+  check:
+    mode: measure
+    measure: arm_leg_lateral_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 4.0
+    target: Bacağın yanıyla aynı hizada; tolerans yok
+    reason: source_has_no_tolerance
+    params: {}
+- id: AM-06
+  section: AM
+  measurable: partial
+  basis: correct_form_2014
+  correct: 'Bitiş: çekilen yumruk belin yanındadır (hikite).'
+  error: Hata şekli verilmemiş.
+  source: B s.16
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - arae_makki
+    movements: []
+  decisions: []
+  error_group: am_06
+  check:
+    mode: measure
+    measure: hikite_distance_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 4.0
+    target: Belin yanında (kalça eklemine mesafe gösterilir)
+    reason: indirect_measurement_only
+    params: {}
+- id: AM-07
+  section: AM
+  measurable: partial
+  basis: advice_2025
+  correct: Kol yalnız yukarıdan aşağı düşmez; gövde dönüşüyle birlikte içten dışa çalışır.
+  error: Öneri; hata veya kesinti değildir.
+  source: C 10:01–10:10, 12:29–12:35, 17:35–17:51
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - arae_makki
+    movements: []
+  decisions: []
+  error_group: am_07
+  check:
+    mode: measure
+    measure: torso_rotation_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 6.0
+    target: Kol gövde dönüşüyle birlikte çalışır
+    reason: advisory_source
+    params: {}
+- id: AM-08
+  section: AM
+  measurable: 'yes'
+  basis: training_2008
+  correct: 'Bitiş (ap-gubi): gövde yaklaşık 30° açıktır; 2008 metnindeki “120°” böyle yorumlandı.'
+  error: Tek başına hata değildir (bkz. karar K-02).
+  source: L2 (yorum)
+  applies_to:
+    scope: movement
+    stances:
+    - ap_gubi
+    techniques:
+    - arae_makki
+    movements: []
+  decisions:
+  - K-02
+  error_group: torso_opening
+  check:
+    mode: measure
+    measure: torso_opening_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 10.0
+    target: Yaklaşık 30° (yorum)
+    reason: advisory_source
+    params: {}
+- id: MA-01
+  section: MA
+  measurable: partial
+  basis: correct_form_2014
+  correct: 'Hazırlık: bloklayan yumruk omuzdan biraz yukarıda (2008 tanımında omuz hizasında), dirsek yaklaşık 90°
+    ve aşağı bakar; göğüs açıktır.'
+  error: Hata şekli verilmemiş.
+  source: B s.18; L2
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - momtong_an_makki
+    movements: []
+  decisions: []
+  error_group: ma_01
+  check:
+    mode: measure
+    measure: chamber_fist_shoulder_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 4.0
+    target: Omuzdan biraz yukarıda (kılavuz) veya omuz hizası (2008)
+    reason: source_has_no_tolerance
+    params: {}
+- id: MA-02
+  section: MA
+  measurable: 'yes'
+  basis: correct_form_2014
+  correct: 'Hazırlık: çekilecek kol önde, gövdenin orta çizgisindedir.'
+  error: Hata şekli verilmemiş.
+  source: B s.18
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - momtong_an_makki
+    movements: []
+  decisions: []
+  error_group: ma_02
+  check:
+    mode: measure
+    measure: chamber_reaction_lateral_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 4.0
+    target: 0 cm (orta çizgi); tolerans yok
+    reason: source_has_no_tolerance
+    params: {}
+- id: MA-03
+  section: MA
+  measurable: 'yes'
+  basis: correct_form_2014
+  correct: 'Bitiş: bloklayan el ve bilek gövdenin orta çizgisindedir; 2008 tanımında bilek solar pleksusla (mide
+    boşluğu) aynı hizadadır; 2025 eğitiminde de kol orta çizginin önünde durur.'
+  error: Hata şekli verilmemiş.
+  source: B s.18; C 13:18–13:24; L2
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - momtong_an_makki
+    movements: []
+  decisions: []
+  error_group: ma_03
+  check:
+    mode: measure
+    measure: fist_lateral_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 4.0
+    target: 0 cm (orta çizgi); tolerans yok
+    reason: source_has_no_tolerance
+    params: {}
+- id: MA-04
+  section: MA
+  measurable: 'yes'
+  basis: pictured_minor_2014
+  correct: 'Bitiş: yumruğun ucu omuz hizasındadır; 2025 eğitiminde köprücük kemiği hizası denir.'
+  error: Çok yüksek ya da çok alçak.
+  source: B s.18; C 13:24; L2
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - momtong_an_makki
+    movements: []
+  decisions: []
+  error_group: ma_04
+  check:
+    mode: measure
+    measure: fist_from_shoulder_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 4.0
+    target: 0 cm (omuz hizası; ölçüm yumruk merkezinden)
+    reason: skeleton_has_no_surface_or_edge_points
+    params: {}
+- id: MA-05
+  section: MA
+  measurable: 'yes'
+  basis: pictured_minor_2014
+  correct: 'Bitiş: dirsek açısı 90–120°; 2008 tanımında “110° aralığında”.'
+  error: Açı çok büyük ya da çok küçük.
+  source: B s.18; L2
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - momtong_an_makki
+    movements: []
+  decisions:
+  - K-08
+  error_group: ma_05
+  check:
+    mode: limit
+    measure: elbow_angle_deg
+    operator: range
+    limits:
+    - 90.0
+    - 120.0
+    unit: deg
+    uncertainty: 5.0
+    target: 90–120°
+    reason: null
+    params: {}
+- id: MA-06
+  section: MA
+  measurable: partial
+  basis: pictured_minor_2014
+  correct: 'Bitiş: bilek düzdür.'
+  error: Bileğin geriye bükülmesi.
+  source: B s.18
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - momtong_an_makki
+    movements: []
+  decisions: []
+  error_group: ma_06
+  check:
+    mode: measure
+    measure: wrist_bend_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 8.0
+    target: 0° (düz); tolerans yok
+    reason: source_has_no_tolerance
+    params: {}
+- id: MA-07
+  section: MA
+  measurable: 'yes'
+  basis: pictured_minor_2014
+  correct: 'Bitiş: dirsek doğal olarak aşağı bakar.'
+  error: Dirseğin kalkması.
+  source: B s.18
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - momtong_an_makki
+    movements: []
+  decisions: []
+  error_group: ma_07
+  check:
+    mode: measure
+    measure: elbow_above_wrist_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 3.0
+    target: 'Dirsek aşağı bakar (negatif: bilekten aşağıda)'
+    reason: source_has_no_tolerance
+    params: {}
+- id: MA-08
+  section: MA
+  measurable: partial
+  basis: correct_form_2014
+  correct: 'Bitiş: çekilen yumruk belin yanındadır (hikite).'
+  error: Hata şekli verilmemiş.
+  source: B s.18
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - momtong_an_makki
+    movements: []
+  decisions: []
+  error_group: ma_08
+  check:
+    mode: measure
+    measure: hikite_distance_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 4.0
+    target: Belin yanında (kalça eklemine mesafe gösterilir)
+    reason: indirect_measurement_only
+    params: {}
+- id: MA-09
+  section: MA
+  measurable: partial
+  basis: advice_2025
+  correct: Bel önce ters yöne döner, blok bel dönüşüyle yapılır.
+  error: Öneri; hata veya kesinti değildir.
+  source: C 13:06, 13:49–13:58
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - momtong_an_makki
+    movements: []
+  decisions: []
+  error_group: ma_09
+  check:
+    mode: measure
+    measure: torso_rotation_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 6.0
+    target: Blok bel dönüşüyle yapılır
+    reason: advisory_source
+    params: {}
+- id: EM-01
+  section: EM
+  measurable: partial
+  basis: correct_form_2014
+  correct: 'Hazırlık: bloklayan kol kemerin üzerinden karnın önünde başlar, yumruk yukarı bakar.'
+  error: Hata şekli verilmemiş.
+  source: B s.17
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - eolgul_makki
+    movements: []
+  decisions: []
+  error_group: em_01
+  check:
+    mode: measure
+    measure: chamber_fist_height_pct
+    operator: null
+    limits: null
+    unit: percent
+    uncertainty: 8.0
+    target: Kemerin üzerinden, karnın önünden başlar
+    reason: source_has_no_tolerance
+    params: {}
+- id: EM-02
+  section: EM
+  measurable: partial
+  basis: correct_form_2014
+  correct: 'Hazırlık: çekilecek el göğsün önünde, omuz hizasındadır; yumruk aşağı bakar.'
+  error: Hata şekli verilmemiş.
+  source: B s.17
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - eolgul_makki
+    movements: []
+  decisions: []
+  error_group: em_02
+  check:
+    mode: measure
+    measure: chamber_reaction_height_pct
+    operator: null
+    limits: null
+    unit: percent
+    uncertainty: 8.0
+    target: Yaklaşık 100 (omuz hizası); tolerans yok
+    reason: source_has_no_tolerance
+    params: {}
+- id: EM-03
+  section: EM
+  measurable: partial
+  basis: pictured_minor_2014
+  correct: 'Bitiş: bilek alnın ortasından bir yumruk uzaktadır; üç kaynak da yaklaşık bir yumruk der. 2008 tanımı
+    bunu “dik tutulmuş bir yumruk (dört parmak)” diye açıklar.'
+  error: Bir yumruktan uzak ya da yakın. Kaynakta tolerans yok.
+  source: B s.17; C 15:11; L2
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - eolgul_makki
+    movements: []
+  decisions: []
+  error_group: em_03
+  check:
+    mode: measure
+    measure: wrist_brow_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 4.0
+    target: Alnın ortasından bir yumruk (ölçüm kaş hizasına)
+    reason: skeleton_has_no_surface_or_edge_points
+    params: {}
+- id: EM-04
+  section: EM
+  measurable: partial
+  basis: pictured_minor_2014
+  correct: 'Bitiş: ön kol doğru yüksekliktedir.'
+  error: Ön kol çok alçak ya da çok yüksek.
+  source: B s.17
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - eolgul_makki
+    movements: []
+  decisions: []
+  error_group: em_04
+  check:
+    mode: measure
+    measure: forearm_above_brow_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 4.0
+    target: Alın hizası; tolerans yok
+    reason: source_has_no_tolerance
+    params: {}
+- id: EM-05
+  section: EM
+  measurable: 'yes'
+  basis: pictured_minor_2014
+  correct: 'Bitiş: bilek eklemi alnın orta çizgisindedir.'
+  error: Kol fazla içeride ya da fazla dışarıda.
+  source: B s.17; L2
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - eolgul_makki
+    movements: []
+  decisions: []
+  error_group: em_05
+  check:
+    mode: measure
+    measure: wrist_head_midline_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 4.0
+    target: 0 cm (alnın orta çizgisi); tolerans yok
+    reason: source_has_no_tolerance
+    params: {}
+- id: EM-06
+  section: EM
+  measurable: partial
+  basis: correct_form_2014
+  correct: 'Bitiş: çekilen yumruk belin yanındadır (hikite).'
+  error: Hata şekli verilmemiş.
+  source: B s.17
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - eolgul_makki
+    movements: []
+  decisions: []
+  error_group: em_06
+  check:
+    mode: measure
+    measure: hikite_distance_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 4.0
+    target: Belin yanında (kalça eklemine mesafe gösterilir)
+    reason: indirect_measurement_only
+    params: {}
+- id: EM-07
+  section: EM
+  measurable: partial
+  basis: advice_2025
+  correct: Kol gövdeye yakın yükselir; omuz ve dirsek gevşektir (bkz. karar K-07).
+  error: Öneri; hata veya kesinti değildir.
+  source: C 14:47–15:19
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - eolgul_makki
+    movements: []
+  decisions:
+  - K-07
+  error_group: em_07
+  check:
+    mode: measure
+    measure: wrist_trunk_distance_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 4.0
+    target: Kol gövdeye yakın yükselir
+    reason: advisory_source
+    params: {}
+- id: EM-08
+  section: EM
+  measurable: 'yes'
+  basis: training_2008
+  correct: 'Bitiş: bilek ile dirsek çapraz durur; alın, bileğin altından görünür. Gösteri videosunda da dirsek bilekten
+    aşağıdadır.'
+  error: Sayısal sınır yok (bkz. karar K-07).
+  source: L2; V 26,6 sn
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - eolgul_makki
+    movements: []
+  decisions:
+  - K-07
+  error_group: em_08
+  check:
+    mode: measure
+    measure: forearm_tilt_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 5.0
+    target: Çapraz (dirsek bilekten aşağıda)
+    reason: advisory_source
+    params: {}
+- id: JR-01
+  section: JR
+  measurable: partial
+  basis: correct_form_2014
+  correct: 'Hazırlık: yumruk belden, yukarı bakar hâlde başlar.'
+  error: Hata şekli verilmemiş.
+  source: B s.23
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - momtong_jireugi
+    movements: []
+  decisions: []
+  error_group: jr_01
+  check:
+    mode: measure
+    measure: chamber_fist_hip_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 4.0
+    target: Belden başlar (kalça eklemine mesafe gösterilir)
+    reason: indirect_measurement_only
+    params: {}
+- id: JR-02
+  section: JR
+  measurable: 'yes'
+  basis: correct_form_2014
+  correct: 'Hazırlık: çekilecek kol solar pleksusa (mide boşluğu) doğru öne uzanır.'
+  error: Hata şekli verilmemiş.
+  source: B s.23
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - momtong_jireugi
+    movements: []
+  decisions: []
+  error_group: jr_02
+  check:
+    mode: measure
+    measure: reaction_peak_height_pct
+    operator: null
+    limits: null
+    unit: percent
+    uncertainty: 8.0
+    target: Solar pleksus yüksekliği (iskelette bu nokta yok)
+    reason: indirect_measurement_only
+    params: {}
+- id: JR-03
+  section: JR
+  measurable: partial
+  basis: correct_form_2014
+  correct: 'Bitiş: kol öne uzanır, avuç aşağı bakar. Kılavuzda yumruk ancak son anda döner.'
+  error: Hata şekli verilmemiş (dönüş zamanı için bkz. K-17).
+  source: B s.23; L3; L4
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - momtong_jireugi
+    movements: []
+  decisions:
+  - K-17
+  error_group: jr_03
+  check:
+    mode: measure
+    measure: palm_from_down_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 15.0
+    target: 0° (avuç aşağı); tolerans yok
+    reason: source_has_no_tolerance
+    params: {}
+- id: JR-04
+  section: JR
+  measurable: 'yes'
+  basis: pictured_minor_2014
+  correct: Hedef solar pleksus yüksekliğidir. 2008 yazısı “kendi göğüs hizan ya da rakibin solar pleksusu” der.
+  error: Çok alçak ya da çok yüksek.
+  source: B s.23; D s.182; L3; L4
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - momtong_jireugi
+    movements: []
+  decisions: []
+  error_group: jr_04
+  check:
+    mode: measure
+    measure: fist_trunk_height_pct
+    operator: null
+    limits: null
+    unit: percent
+    uncertainty: 8.0
+    target: Solar pleksus yüksekliği (iskelette bu nokta yok)
+    reason: indirect_measurement_only
+    params: {}
+- id: JR-05
+  section: JR
+  measurable: 'yes'
+  basis: pictured_minor_2014
+  correct: Yumruk gövdenin orta çizgisindedir.
+  error: Yumruk orta çizginin dışında.
+  source: B s.23; L4
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - momtong_jireugi
+    movements: []
+  decisions: []
+  error_group: jr_05
+  check:
+    mode: measure
+    measure: fist_lateral_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 4.0
+    target: 0 cm (orta çizgi); tolerans yok
+    reason: source_has_no_tolerance
+    params: {}
+- id: JR-06
+  section: JR
+  measurable: partial
+  basis: pictured_minor_2014
+  correct: Bilek düzdür; yumruğun önü kolla dik açı yapar.
+  error: Bileğin bükülmesi.
+  source: B s.23; D s.180
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - momtong_jireugi
+    movements: []
+  decisions: []
+  error_group: jr_06
+  check:
+    mode: measure
+    measure: wrist_bend_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 8.0
+    target: 0° (düz); tolerans yok
+    reason: source_has_no_tolerance
+    params: {}
+- id: JR-07
+  section: JR
+  measurable: 'no'
+  basis: correct_form_2014
+  correct: Vuruş iki büyük boğumla yapılır.
+  error: Hata şekli verilmemiş.
+  source: B s.23
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - momtong_jireugi
+    movements: []
+  decisions: []
+  error_group: jr_07
+  check:
+    mode: none
+    measure: null
+    operator: null
+    limits: null
+    unit: null
+    uncertainty: null
+    target: null
+    reason: not_visible_in_skeleton
+    params: {}
+- id: JR-08
+  section: JR
+  measurable: partial
+  basis: correct_form_2014
+  correct: 'Bitiş: çekilen yumruk belin yanındadır (hikite).'
+  error: Hata şekli verilmemiş.
+  source: B s.23
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - momtong_jireugi
+    movements: []
+  decisions: []
+  error_group: jr_08
+  check:
+    mode: measure
+    measure: hikite_distance_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 4.0
+    target: Belin yanında (kalça eklemine mesafe gösterilir)
+    reason: indirect_measurement_only
+    params: {}
+- id: JR-09
+  section: JR
+  measurable: 'yes'
+  basis: book_definition
+  correct: Yumruk belden hedefe düz bir yolla gider.
+  error: Hata şekli verilmemiş.
+  source: D s.180; L3
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - momtong_jireugi
+    movements: []
+  decisions: []
+  error_group: jr_09
+  check:
+    mode: measure
+    measure: punch_path_deviation_pct
+    operator: null
+    limits: null
+    unit: percent
+    uncertainty: 5.0
+    target: 0 (düz yol); tolerans yok
+    reason: source_has_no_tolerance
+    params: {}
+- id: JR-10
+  section: JR
+  measurable: 'yes'
+  basis: book_definition
+  correct: 'Bandae jireugi öndeki ayakla aynı taraftaki yumruktur: M02, M04, M14, M16, M18.'
+  error: Yanlış elle vurmak G-02 adayıdır; kesintiye hakem karar verir.
+  source: D s.181, 245
+  applies_to:
+    scope: movement
+    stances: []
+    techniques: []
+    movements:
+    - M02
+    - M04
+    - M14
+    - M16
+    - M18
+  decisions: []
+  error_group: striking_hand
+  check:
+    mode: detection
+    measure: striking_hand_lead_cm
+    operator: min
+    limits:
+    - 0.0
+    unit: cm
+    uncertainty: 5.0
+    target: Öndeki ayakla aynı taraftaki el önde
+    reason: null
+    params: {}
+- id: JR-11
+  section: JR
+  measurable: 'yes'
+  basis: book_definition
+  correct: 'Baro jireugi arkadaki ayakla aynı taraftaki yumruktur: M06, M08, M10, M12.'
+  error: Yanlış elle vurmak G-02 adayıdır; kesintiye hakem karar verir.
+  source: D s.181, 245
+  applies_to:
+    scope: movement
+    stances: []
+    techniques: []
+    movements:
+    - M06
+    - M08
+    - M10
+    - M12
+  decisions: []
+  error_group: striking_hand
+  check:
+    mode: detection
+    measure: striking_hand_lead_cm
+    operator: min
+    limits:
+    - 0.0
+    unit: cm
+    uncertainty: 5.0
+    target: Arkadaki ayakla aynı taraftaki el önde
+    reason: null
+    params: {}
+- id: JR-12
+  section: JR
+  measurable: 'yes'
+  basis: advice_2025
+  correct: Bandae jireugi'de gövde yaklaşık 30° açıktır, tam karşıya bakmaz.
+  error: Öneri; hata veya kesinti değildir (bkz. K-02).
+  source: C 11:20–11:31; L3 (yorum)
+  applies_to:
+    scope: movement
+    stances: []
+    techniques: []
+    movements:
+    - M02
+    - M04
+    - M14
+    - M16
+    - M18
+  decisions:
+  - K-02
+  error_group: torso_opening
+  check:
+    mode: measure
+    measure: torso_opening_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 10.0
+    target: Yaklaşık 30°
+    reason: advisory_source
+    params: {}
+- id: JR-13
+  section: JR
+  measurable: 'yes'
+  basis: advice_2025
+  correct: Baro jireugi'de bel yaklaşık 30° döner, omuz da birlikte döner. 2008 yazısına göre iki yumruktaki bel
+    dönüşü aynıdır.
+  error: Öneri; hata veya kesinti değildir (bkz. K-02).
+  source: C 13:33–13:49; L3
+  applies_to:
+    scope: movement
+    stances: []
+    techniques: []
+    movements:
+    - M06
+    - M08
+    - M10
+    - M12
+  decisions:
+  - K-02
+  error_group: jr_13
+  check:
+    mode: measure
+    measure: torso_rotation_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 6.0
+    target: Bel ve omuz yaklaşık 30° döner
+    reason: advisory_source
+    params: {}
+- id: AC-01
+  section: AC
+  measurable: 'yes'
+  basis: correct_form_2014
+  correct: Diz bükülerek göğüs hizasına kaldırılır.
+  error: Hata şekli verilmemiş.
+  source: B s.33; D s.202
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - ap_chagi
+    movements: []
+  decisions: []
+  error_group: ac_01
+  check:
+    mode: measure
+    measure: kick_knee_height_pct
+    operator: null
+    limits: null
+    unit: percent
+    uncertainty: 8.0
+    target: Göğüs hizası; tolerans yok
+    reason: source_has_no_tolerance
+    params: {}
+- id: AC-02
+  section: AC
+  measurable: 'yes'
+  basis: pictured_minor_2014
+  correct: Vuruşta tekme bacağı tam uzanır.
+  error: Tekme atan bacağın dizi bükülü.
+  source: B s.33; D s.202
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - ap_chagi
+    movements: []
+  decisions: []
+  error_group: ac_02
+  check:
+    mode: measure
+    measure: kick_extension_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 5.0
+    target: Tam uzanır (yaklaşık 180°); tolerans yok
+    reason: source_has_no_tolerance
+    params: {}
+- id: AC-03
+  section: AC
+  measurable: 'yes'
+  basis: correct_form_2014
+  correct: Ayak hedefe düz bir çizgide gider.
+  error: Hata şekli verilmemiş.
+  source: B s.33; D s.202
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - ap_chagi
+    movements: []
+  decisions: []
+  error_group: ac_03
+  check:
+    mode: measure
+    measure: kick_path_deviation_pct
+    operator: null
+    limits: null
+    unit: percent
+    uncertainty: 5.0
+    target: 0 (düz yol); tolerans yok
+    reason: source_has_no_tolerance
+    params: {}
+- id: AC-04
+  section: AC
+  measurable: partial
+  basis: pictured_minor_2014
+  correct: Ayağın tabanının ön kısmıyla vurulur; ayak üstü düz, parmaklar geridedir.
+  error: Bileğin bükülü ya da parmakların ileri uzanmış olması.
+  source: B s.33; L5
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - ap_chagi
+    movements: []
+  decisions: []
+  error_group: ac_04
+  check:
+    mode: measure
+    measure: kick_ankle_angle_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 10.0
+    target: Ayak üstü düz; parmaklar iskelette ayrıntılı görünmez
+    reason: indirect_measurement_only
+    params: {}
+- id: AC-05
+  section: AC
+  measurable: partial
+  basis: correct_form_2014
+  correct: 'Destek ayağı: kılavuz tabanın ön kısmı üzerinde doğal dönüş ister, 2008 tanımı tabanın yerde kalmasını.'
+  error: Hata şekli yok; kaynaklar çelişiyor (bkz. K-06).
+  source: B s.33; D s.203; L5; V
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - ap_chagi
+    movements: []
+  decisions:
+  - K-06
+  error_group: ac_05
+  check:
+    mode: measure
+    measure: kick_support_heel_lift_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 2.0
+    target: Kaynaklar çelişiyor
+    reason: open_expert_decision
+    params: {}
+- id: AC-06
+  section: AC
+  measurable: 'yes'
+  basis: pictured_minor_2014
+  correct: Destek bacağının dizi düzdür. Gösteri videosunda da düz görünür.
+  error: Destek bacağının dizi bükülü (eski kitap farklı, bkz. K-05).
+  source: B s.33 (şekil); L5; V 27,4 ve 30,5 sn
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - ap_chagi
+    movements: []
+  decisions:
+  - K-05
+  error_group: ac_06
+  check:
+    mode: measure
+    measure: kick_support_knee_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 5.0
+    target: Düz (yaklaşık 180°); açı sınırı uzmandan
+    reason: open_expert_decision
+    params: {}
+- id: AC-07
+  section: AC
+  measurable: 'yes'
+  basis: correct_form_2014
+  correct: Tekmeden sonra diz göğüs hizasında yeniden bükülür, ayak dengeyle indirilir. 2025 eğitiminde baldır uyluğa
+    değer ve diz düşmez.
+  error: Hata şekli verilmemiş.
+  source: B s.33; C 15:46–16:28; V 30,7 sn
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - ap_chagi
+    movements: []
+  decisions: []
+  error_group: ac_07
+  check:
+    mode: measure
+    measure: kick_rechamber_knee_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 5.0
+    target: Diz göğüs hizasında yeniden bükülür; tolerans yok
+    reason: source_has_no_tolerance
+    params: {}
+- id: AC-08
+  section: AC
+  measurable: 'yes'
+  basis: advice_2025
+  correct: Yumruklar gövdenin önünde doğal tutulur.
+  error: Öneri. Ellerin tam yüksekliğinde kaynaklar ayrılıyor (bkz. karar K-19).
+  source: C 16:00–16:08; L5; V 30,3–30,5 sn
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - ap_chagi
+    movements: []
+  decisions:
+  - K-19
+  error_group: ac_08
+  check:
+    mode: measure
+    measure: kick_fists_front_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 4.0
+    target: Yumruklar gövdenin önünde
+    reason: open_expert_decision
+    params: {}
+- id: AC-09
+  section: AC
+  measurable: 'yes'
+  basis: book_definition
+  correct: Tekme ayağı önde yere basar, ap-seogi alınır ve bandae jireugi yapılır.
+  error: Eksik ya da farklı hareket G-02 adayıdır.
+  source: D s.245, 249–250
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - ap_chagi
+    movements: []
+  decisions: []
+  error_group: foot_placement
+  check:
+    mode: detection
+    measure: lead_foot_advance_cm
+    operator: min
+    limits:
+    - 0.0
+    unit: cm
+    uncertainty: 5.0
+    target: Tekme ayağı önde yere basar
+    reason: null
+    params: {}
+- id: AC-10
+  section: AC
+  measurable: partial
+  basis: book_definition
+  correct: Tekmede ve ayağı geri çekerken denge korunur.
+  error: Kitaba göre dengesi bozulan tekme kusurludur; kesinti yazmaz (bkz. K-10).
+  source: D s.202
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - ap_chagi
+    movements: []
+  decisions:
+  - K-10
+  error_group: ac_10
+  check:
+    mode: measure
+    measure: kick_support_shift_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 2.0
+    target: Sayısal sınır yok
+    reason: open_expert_decision
+    params: {}
+- id: AC-11
+  section: AC
+  measurable: 'yes'
+  basis: training_2008
+  correct: Tekme sırasında gövde geriye yatmaz, sağa veya sola bükülmez.
+  error: Sayısal sınır yok.
+  source: L5
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - ap_chagi
+    movements: []
+  decisions: []
+  error_group: ac_11
+  check:
+    mode: measure
+    measure: kick_torso_lean_deg
+    operator: null
+    limits: null
+    unit: deg
+    uncertainty: 3.0
+    target: 0° (dik)
+    reason: advisory_source
+    params: {}
+- id: AC-12
+  section: AC
+  measurable: 'yes'
+  basis: training_2008
+  correct: Temel ön tekme solar pleksus yüksekliğine atılır. Gösteri videosundaki M16 tekmesi ise baş hizasına çıkar.
+  error: Yükseklik tek başına hata sayılmaz (bkz. karar K-20).
+  source: L5; V 30,5 sn
+  applies_to:
+    scope: movement
+    stances: []
+    techniques:
+    - ap_chagi
+    movements: []
+  decisions:
+  - K-20
+  error_group: ac_12
+  check:
+    mode: measure
+    measure: kick_height_pct
+    operator: null
+    limits: null
+    unit: percent
+    uncertainty: 8.0
+    target: Solar pleksus (2008); yükseklik tek başına hata değil
+    reason: open_expert_decision
+    params: {}
+- id: SQ-01
+  section: SQ
+  measurable: 'yes'
+  basis: book_definition
+  correct: 18 hareket kitaptaki sırayla yapılır.
+  error: Eksik, fazla ya da yeri değişmiş hareket G-02 adayıdır.
+  source: D s.245
+  applies_to:
+    scope: performance
+    stances: []
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: sq_01
+  check:
+    mode: none
+    measure: null
+    operator: null
+    limits: null
+    unit: null
+    uncertainty: null
+    target: null
+    reason: covered_by_other_rules
+    params: {}
+- id: SQ-02
+  section: SQ
+  measurable: 'yes'
+  basis: book_definition
+  correct: Her hareket kendi yönünde yapılır.
+  error: Yanlış yön G-02 adayıdır. WT yanlış yönü ayrı bir örnek olarak yazmaz.
+  source: D s.244–245; V
+  applies_to:
+    scope: movement
+    stances: []
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: facing
+  check:
+    mode: detection
+    measure: facing_error_deg
+    operator: max
+    limits:
+    - 45.0
+    unit: deg
+    uncertainty: 12.0
+    target: Hareketin kendi yönü (diğer yönler 90° uzakta)
+    reason: null
+    params: {}
+- id: SQ-03
+  section: SQ
+  measurable: 'yes'
+  basis: book_definition
+  correct: M06 ve M12'de ayaklar yerinde kalır; duruş bir önceki hareketin duruşudur.
+  error: Adım atılması G-02/G-03 adayıdır; kesintiye hakem karar verir.
+  source: D s.245, 247–248
+  applies_to:
+    scope: movement
+    stances: []
+    techniques: []
+    movements:
+    - M06
+    - M12
+  decisions: []
+  error_group: foot_placement
+  check:
+    mode: detection
+    measure: largest_foot_shift_cm
+    operator: max
+    limits:
+    - 15.0
+    unit: cm
+    uncertainty: 5.0
+    target: Ayaklar yerinde kalır
+    reason: null
+    params: {}
+- id: SQ-04
+  section: SQ
+  measurable: partial
+  basis: advice_2025
+  correct: M01'de ağırlık merkezi geriye kaçırılmadan, gövde ekseni etrafında 90° sola dönülür.
+  error: Öneri; hata veya kesinti değildir.
+  source: C 09:25–09:54
+  applies_to:
+    scope: movement
+    stances: []
+    techniques: []
+    movements:
+    - M01
+  decisions: []
+  error_group: sq_04
+  check:
+    mode: measure
+    measure: pelvis_backward_shift_cm
+    operator: null
+    limits: null
+    unit: cm
+    uncertainty: 3.0
+    target: Ağırlık merkezi geriye kaçmaz
+    reason: advisory_source
+    params: {}
+- id: SQ-05
+  section: SQ
+  measurable: partial
+  basis: advice_2025
+  correct: Ap-gubi'ye dönerken önce destek bacağı üzerinde merkezlenilir; gövde birden çökmez (M05, M11, M17).
+  error: Öneri; hata veya kesinti değildir.
+  source: C 11:41–12:29, 14:07–14:32, 17:26–17:35
+  applies_to:
+    scope: movement
+    stances: []
+    techniques: []
+    movements:
+    - M05
+    - M11
+    - M17
+  decisions: []
+  error_group: sq_05
+  check:
+    mode: measure
+    measure: pelvis_drop_speed_cm_s
+    operator: null
+    limits: null
+    unit: cm_per_sec
+    uncertainty: 5.0
+    target: Gövde birden çökmez
+    reason: advisory_source
+    params: {}
+- id: SQ-06
+  section: SQ
+  measurable: 'yes'
+  basis: advice_2025
+  correct: Ap-gubi'den ap-seogi'ye nefesle ve yumuşak yükselinir. Eğitim bunu M06→M07 geçişinde gösterir; M12→M13
+    için uyarlama bir yorumdur.
+  error: Öneri; hata veya kesinti değildir.
+  source: C 12:48–13:03
+  applies_to:
+    scope: movement
+    stances: []
+    techniques: []
+    movements:
+    - M07
+    - M13
+  decisions: []
+  error_group: sq_06
+  check:
+    mode: measure
+    measure: pelvis_rise_speed_cm_s
+    operator: null
+    limits: null
+    unit: cm_per_sec
+    uncertainty: 5.0
+    target: Yumuşak yükseliş
+    reason: advisory_source
+    params: {}
+- id: SQ-07
+  section: SQ
+  measurable: 'no'
+  basis: advice_2025
+  correct: Kihap, M18'deki yumruk hareketiyle eş zamanlıdır; kısa ve güçlüdür. Altyazının çevirisi zayıf olduğu
+    için saniyelik bir sınır çıkarılmaz.
+  error: 'Kihap yok ya da yanlış anda: G-04.'
+  source: C 18:18–19:15; D s.245
+  applies_to:
+    scope: movement
+    stances: []
+    techniques: []
+    movements:
+    - M18
+  decisions: []
+  error_group: sq_07
+  check:
+    mode: none
+    measure: null
+    operator: null
+    limits: null
+    unit: null
+    uncertainty: null
+    target: null
+    reason: needs_audio
+    params: {}
+- id: SQ-08
+  section: SQ
+  measurable: 'yes'
+  basis: book_definition
+  correct: Bitişte sağ ayak yerinde kalır, sol ayak çekilir; sola (saat yönünün tersine) dönülüp Ga yönüne bakılır
+    ve hazır duruşa geçilir.
+  error: Hata şekli verilmemiş.
+  source: D s.245, 251
+  applies_to:
+    scope: performance
+    stances: []
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: sq_08
+  check:
+    mode: none
+    measure: null
+    operator: null
+    limits: null
+    unit: null
+    uncertainty: null
+    target: null
+    reason: needs_human_review
+    params: {}
+- id: SQ-09
+  section: SQ
+  measurable: 'yes'
+  basis: application_note_2026
+  correct: Başlangıç ve bitiş noktasının farklı olması tek başına kesinti sebebi değildir.
+  error: Kesinti yok. German Open 2026 belgesi bunu yeni WT kuralına dayandırır; WT 2024 metninde de böyle bir kesinti
+    bulunmadı.
+  source: G (arama özeti); A metin taraması
+  applies_to:
+    scope: performance
+    stances: []
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: sq_09
+  check:
+    mode: none
+    measure: null
+    operator: null
+    limits: null
+    unit: null
+    uncertainty: null
+    target: null
+    reason: informational_only
+    params: {}
+disclaimer: Bütün sonuçlar yalnız inceleme içindir. Hata adayı puan kesintisi değildir; uzman onayı ve gerçek kayıtlarla
+  doğrulama gerekir. Ölçüm payları mühendislik tahminidir, bağımsız ölçümle doğrulanmadı.

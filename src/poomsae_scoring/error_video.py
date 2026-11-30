@@ -201,7 +201,7 @@ def _reading_pause_anchors(events: list[dict[str, Any]]) -> dict[int, str]:
         if event.get("decision_status") == "confirmed_source_bound_minor" and points is not None:
             if float(points) > 0.0:
                 anchors[frame] = "deduction_candidate"
-        elif _is_unverified_measurement_highlight(event):
+        elif event.get("event_kind") == "technique_rule_candidate" or _is_unverified_measurement_highlight(event):
             anchors.setdefault(frame, "review_only")
     return anchors
 

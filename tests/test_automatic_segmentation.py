@@ -60,7 +60,10 @@ def test_detector_discards_preperformance_motion_and_builds_ordered_phases() -> 
     assert result["segments"][-1]["end_frame"] == 279
     for segment in result["segments"]:
         anchors = segment["anchors"]
-        assert anchors["preparation"] <= anchors["execution"] <= anchors["fixation"]
+        # Only observed phases get an anchor (this synthetic pose has no hand strike);
+        # those present follow the spec order.
+        ordered = [anchors[phase] for phase in ("preparation", "execution", "fixation") if phase in anchors]
+        assert ordered == sorted(ordered) and "fixation" in anchors
         assert segment["label_status"] == "automatic_diagnostic"
         assert 0.0 <= segment["confidence"] <= 0.95
 

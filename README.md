@@ -286,6 +286,34 @@ işaretlenmiş hareket sınırları aynıdır, yalnız pose bağı değişti. Es
 `reference/json/` altında korunur. Bu dosyalar paylaşım paketiyle gelir; eski
 bir paket kuruluysa kurucuyu güncel paketle yeniden çalıştırın.
 
+20 Kasım 2026'dan itibaren varsayılan profil (`poomsae1_trimmed`,
+`timeline_source: automatic`) hareket sınırlarını ve fazları elle etiket
+kullanmadan, pose'tan kendisi bulur:
+
+| Faz | Otomatik tanım |
+|---|---|
+| Hazırlık (hareket başı) | Önceki tekniğin bitişinden sonraki en durgun andan vücut hareketinin kalıcı olarak ayrıldığı ilk kare |
+| Dönüş | Pelvis yaw dönüş hızının yükselmeye başladığı kare |
+| Adım | Yer değiştiren ayağın hızının yükselmeye başladığı kare |
+| Ağırlık aktarımı | Dönüş bittikten sonra adım atan ayağın yere bastığı kare |
+| Tekme (çıkış, tepe, geri çekme, iniş) | Tekme ayağının yerden kalktığı, en yükseğe çıktığı, inmeye başladığı ve zemine döndüğü kareler |
+| Uygulama | Aktif elin son vuruş/blok hareketinin en hızlı anı (gövde dönüşünden arındırılmış el hızı) |
+| Sabitleme | İki elin de kendi tepe hızının %35'ine düştüğü an (teknik bitişi) |
+
+Kayıtta kaç hareket olduğu ve hangisinin hangisi olduğu etiketsiz bulunur: hareket
+parçaları, her tekniğin bitişindeki üç ipucuyla poomsae tanımına dinamik
+programlama ile hizalanır — gövde yönü (hazır duruşa göre, ±45°), öndeki ayak ve
+tekniği bitiren (öndeki) el. Bir hareket birden çok parçaya bölünmüşse (tekme +
+yumruk, hazırlık + vuruş) parçalar birleştirilir; kayıt başındaki/sonundaki
+rastgele hareketler ve aradaki kısa gürültü parçaları atlanır; duraklamasız akan
+hareketler el hızının çukurlarından ayrılır. Otomatik zaman çizelgesi koşunun
+`config\movement_timeline.yaml` dosyasına yazılır (`label_source: automatic`,
+etiketler `provisional`; bir ipucu çelişirse rapor bunu gösterir), elle etiketli
+çizelge yalnız karşılaştırma için `config\reference_movement_timeline.yaml`
+olarak korunur. Zaman çizelgesi incelenmemiş sayıldığı için kural sonuçları
+inceleme adayı olarak kalır, kesinti üretilmez. Elle etiketli eski davranış için
+`--profile poomsae1_trimmed_manual` kullanılır.
+
 ```powershell
 Set-Location "$env:USERPROFILE\Desktop\tk3D"
 .\.venv312\Scripts\Activate.ps1
@@ -427,6 +455,96 @@ taşır. Her satır `recording_id`, `athlete_id`, `session_id`, `split` alanlar�
 içerir; `split` değeri `development`, `validation` veya `test` olur. Aynı sporcu,
 oturum veya kayıt farklı bölümlere taşındığında araç değerlendirmeyi reddeder.
 Bu grupların ayrılması tek başına dış doğruluk kanıtı değildir.
+
+### Kaynaklı teknik kurallar
+
+`config\scoring\technique_rules\taegeuk_1_technique_rules_v1.yaml` Taegeuk 1'in 93
+kuralını kaynağı ve dayanağıyla tutar. 15 kural inceleme adayı üretebilir: 6'sı
+kaynaktaki sayıyı (`limit`), 9'u açık hatayı (`detection`: yanlış ayak, el, yön
+veya bölge gibi) denetler. Kaynakta toleransı olmayan ya da uzman kararı bekleyen
+66 kural yalnız ölçüm gösterir (`measure`); 12 kural bu katmanda ölçülmez (`none`,
+nedeni yazılıdır). Öneri ve eğitim kaynakları aday üretemez. Hiçbir sonuç puan
+veya kesinti taşımaz; ölçüm payları mühendislik tahminidir.
+
+Normal analizin **tek kural katmanı** budur; `technique_rule_catalogue` profilde
+zorunludur. v2 profili yalnız ölçüm sağlar (sınırsız ve adaysız); v3 profilinden
+yalnız yön referansının kalite ayarları okunur. Eski teknik teşhis, hareket/duruş
+kimliği, teknik uygunluk ve kaynak-bağlı kesinti adımları analizde çalışmaz;
+betikleri yalnız elle kullanım için durur. Çıktılar koşu klasöründedir:
+
+| Çıktı | İçerik |
+|---|---|
+| `json\technique_rules_report.json` | Her kuralın değeri, payı, durumu, kaynağı ve birleştirilmiş adaylar |
+| `csv\technique_rules.csv` | Aynı sonuçların tablo hâli |
+| `review\technique_rules\M01.png` … | Teknik bitiş karesinde kameraların kendi 2B noktaları ve kural sonuçları |
+| `review\poomsae_scoring_review.html` | Hata adayları (Doğru/Yanlış/Belirsiz), hareket hareket bütün sonuçlar ve kaynak kodları |
+| `json\decision_evidence_events.json` | Video ve inceleme ekranındaki adaylar: aynı kökten gelenler tek olay |
+| `videos\poomsae_scoring_annotated.mp4` | Her adayda kısa bir inceleme duraklaması olan iki kameralı video |
+
+Bir aday için ölçüm aralığının tamamı sınırın dışında olmalıdır; aralık sınırla
+kesişirse sonuç "sınırda" olur. Aynı hareketteki aynı kökten gelen adaylar
+birleşir. Beklenen ayak önde değilse ön/arka ayağa bağlı ölçümler durur.
+
+Ayak boyu kuralları (AS-01, AG-01) için sporcunun ayağını cetvelle ölçüp profildeki
+`athlete_foot_length_m` alanına metre olarak yazın (örneğin `0.265`). Değer yoksa
+yalnız santimetre gösterilir: gerçek kayıtta iskeletin ayak boyu yöne göre 21-29 cm
+değişti. AS-01'in toleransı olmadığı için o, ayak boyu girilse de yalnız ölçüm
+gösterir.
+
+### Kural kataloğu PDF'i ve uzman formu
+
+`scripts\build_rule_catalogue_pdf.py` iki PDF üretir: kurallar, kararlar, kaynaklar
+ve sistemin sonuçlarıyla **tam katalog**; yalnız işaretsiz resimler ve sorularla
+**uzman formu**. Kurallar doğrudan katalogdan ve `PoomsaeSpec`ten okunur; açıklama
+metinleri `config\scoring\technique_rules\taegeuk_1_document_text.yaml` dosyasındadır.
+Metin katalogla uyuşmazsa ya da onay gereken bir karar formda sorulmamışsa betik durur.
+Form, sistemin sonuçlarını okumadan üretilir; uzmana önce yalnız form gönderilmelidir.
+Formda sporcunun yüzü göründüğü için paylaşmadan önce izin alın.
+
+```powershell
+Set-Location "$env:USERPROFILE\Desktop\tk3D"
+.\.venv312\Scripts\python.exe -m pip install -e ".[docs]"
+$runId = '<tamamlanmış-poomsae-run-id>'
+$data = 'data\poomsae_1_zed2i_20260731_trimmed'
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+.\.venv312\Scripts\python.exe scripts\build_rule_catalogue_pdf.py `
+  --technique-rules "outputs\poomsae_1_zed2i_20260731_trimmed\runs\$runId\json\technique_rules_report.json" `
+  --camera "zed_35151067=$data\videos\zed_35151067.avi" `
+  --camera "zed_37137479=$data\videos\zed_37137479.avi" `
+  --keypoints-2d "$data\reference\csv\vitpose_keypoints_2d_flat.csv" `
+  --output-catalogue "output\pdf\taegeuk1_kural_katalogu_$stamp.pdf" `
+  --output-form "output\pdf\taegeuk1_uzman_formu_$stamp.pdf"
+Write-Host "PDF klasörü: $((Resolve-Path 'output\pdf').Path)"
+```
+
+### Otomatik bölütleme tezgahı
+
+Poomsae tanımındaki tüm hareketleri, olay kareleri yapı gereği bilinen sentetik bir
+sporcuyla 8 zorluk senaryosunda (gürültü, veri kaybı, kayıt başında rastgele
+hareket, uzun duraklama, duraklamasız akış, tempo değişimi, yarıda kesilen kayıt)
+çalıştırıp otomatik sınırları gerçek karelerle karşılaştırır. Sentetik veridir;
+gerçek kayıt doğruluğu iddiası değildir.
+
+```powershell
+.\.venv312\Scripts\python.exe scripts\benchmark_automatic_segmentation.py --poomsae-spec config\scoring\poomsae\taegeuk_1_jang_v0_draft.yaml --output outputs\benchmarks\segmentation-YYYYMMDD-01.json
+```
+
+### Faz etiketli video
+
+İki kamerayı yan yana gösterir; her karede hareket adı ve Türkçe faz (Hazırlık,
+Dönüş, Adım, Ağırlık aktarımı, Uygulama, Sabitleme) yazılır, altta renkli faz
+zaman çizelgesi ve imleç bulunur. Fazlar yalnız zaman çizelgesindeki etiket
+karelerinden gelir: her etiket bir sonrakine kadar sürer, sabitleme segment
+sonuna kadar sürer. Ölçüm veya puan içermez.
+
+```powershell
+.\.venv312\Scripts\python.exe scripts\render_phase_video.py --timeline config\scoring\timelines\poomsae1_zed2i_refined_calibration_20261113_draft.yaml --poomsae config\scoring\poomsae\taegeuk_1_jang_v0_draft.yaml --camera zed_35151067=data\poomsae_1_zed2i_20260731_trimmed\videos\zed_35151067.avi --camera zed_37137479=data\poomsae_1_zed2i_20260731_trimmed\videos\zed_37137479.avi --run-id phase-video-YYYYMMDD-01
+```
+
+Çıktılar `outputs\<session_id>\runs\<run_id>\videos\` altına yazılır:
+`poomsae_phases.mp4` (gerçek hız), `poomsae_phases_slow4x.mp4` (aynı kareler,
+4 kat yavaş) ve `poomsae_phases_manifest.json` (faz aralıkları ve hash'ler). Var
+olan run'ın üzerine yazılmaz.
 
 ## 8. Geliştirici doğrulaması
 

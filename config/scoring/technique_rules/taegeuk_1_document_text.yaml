@@ -1,0 +1,246 @@
+# Text of the two PDFs built by scripts/build_rule_catalogue_pdf.py:
+#   * the rule catalogue (rules, decisions, sources and the system's own results);
+#   * the expert form (questions and unmarked pictures only, never a measured value).
+# Rules, limits, decision states and directions are NOT repeated here: they come from
+# the rule catalogue and the PoomsaeSpec, so the documents cannot drift from the code.
+schema_version: 1
+edition: 3
+date: 1 Aralık 2026
+poomsae_title: Taegeuk 1 (Taegeuk Il Jang)
+
+sections:
+  G: {title: Genel puanlama ve büyük hatalar, intro: Güncel resmî yarışma kuralı. Kesinti miktarları buradan gelir.}
+  HZ: {title: 'Hazır duruş (naranhi-seogi, kibon junbi)', intro: Poomsae bu duruşla başlar ve biter.}
+  AS: {title: Ap-seogi (yürüyüş duruşu), intro: 'M01–M04, M07–M10 ve M13–M16.'}
+  AG: {title: Ap-gubi (ön bükük duruş), intro: 'M05, M06, M11, M12, M17 ve M18.'}
+  AM: {title: Arae-makki (alt blok), intro: 'M01, M03, M05, M11 ve M17.'}
+  MA:
+    title: Momtong an-makki (içe orta blok)
+    intro: >-
+      M07 ve M09. 2014 kılavuzunun “Momtong makki” sayfası kullanılır. Kitaba göre momtong-makki ve an-makki
+      aynı dış bilekle yapılan içe bloktur; fark, hangi elin hangi ayakla kullanıldığıdır (D s.164).
+  EM: {title: Eolgul-makki (yüz bloğu), intro: M13 ve M15.}
+  JR: {title: Momtong jireugi (orta yumruk), intro: 'M02, M04, M06, M08, M10, M12, M14, M16 ve M18.'}
+  AC: {title: Ap-chagi (ön tekme), intro: M14 ve M16.}
+  SQ:
+    title: Sıra, dönüş, geçiş, kihap ve bitiş
+    intro: Her hareketin yönü, adımı ve tekniği 2. bölümdeki hareket kartlarındadır.
+
+bases:
+  current_minor: 30 Eylül 2024 tarihli yürürlükteki WT kuralı. Küçük hata kesintisi.
+  current_major: Yürürlükteki WT kuralı. Büyük hata kesintisi.
+  current_restart: Yürürlükteki WT kuralı. Yeniden başlama kesintisi.
+  current_final: Yürürlükteki WT kuralı. Final puanından düşülür.
+  current_criterion: Yürürlükteki WT kuralının değerlendirme ölçütü; tek başına kesinti değildir.
+  pictured_minor_2014: 2014 kılavuzunda “−0,1” başlığı altında resmi olan hata. Bugün geçerli olup olmadığı açık (K-01).
+  correct_form_2014: 2014 kılavuzundaki doğru uygulama; hata örneği verilmemiş.
+  advice_2025: Kukkiwon 2025 eğitim videosundaki açıklama. Hata kararı veremez.
+  book_definition: Eski baskı Kukkiwon kitabındaki hareket sırası veya teknik tanım.
+  training_2008: Dönemin Dünya Taekwondo Eğitmen Akademisi başkanının yazılarındaki tanım. Hata kararı veremez.
+  application_note_2026: Bir yarışma belgesinin kuralı nasıl uyguladığına dair not. Hata kararı veremez.
+
+scoring:
+  - [Toplam, '10,0', Doğruluk ve sunum puanlarının toplamı., 'A s.23, 25']
+  - [Doğruluk (accuracy), '4,0', "4,0'dan başlanır; küçük hata −0,1, büyük hata −0,3, yeniden başlama −0,6.", A s.25]
+  - [Sunum (presentation), '6,0', Hata başına kesinti yapılmaz; performansın tamamına bakılır., A s.26–27]
+  - [Yarışma cezaları, '−0,3', 'Süre veya sınır ihlali, final puanından düşülür.', A s.28]
+  - [Hakem puanları, –, 'Doğruluk ve sunumda en yüksek ve en düşük puan atılır, kalanların ortalaması alınır.', A s.28 (16-4.2)]
+presentation:
+  - - Hız ve güç
+    - '2,0'
+    - Yumuşak başlangıç; hız, güç, denge ve vücut ağırlığının birlikte ve tekniğe uygun kullanılması.
+    - Başta fazla güç kullanıp en önemli anda yavaşlamak; abartılı karşı hareket veya geri tepme.
+  - - Ritim ve tempo
+    - '2,0'
+    - Gücün en önemli anda doruğa çıkması; teknikler arasında uygun bağlantı ve hız değişimi.
+    - Baştan katı hareket; hep aynı hız, güç ve ritim; doruk noktasında hızlanamama.
+  - - Enerjinin ifadesi
+    - '2,0'
+    - Sporcunun yapısına uygun hareket büyüklüğü; odak, özgüven, bakış, kihap, tavır ve kıyafet.
+    - Cansız hareket; küçük ara hareketler; tekdüze ritim; bakış, kihap veya özgüvenin eksik kalması.
+
+changes:
+  - [Düzeltildi, M07–M10, "Projedeki yönler düzeltildi: M07 ve M08 sağa, M09 ve M10 sola. Beklenen yönleri kitaptan elle alan kalıcı bir test bunu koruyor."]
+  - [Kodlandı, 93 kural, "Bütün kurallar sisteme bağlandı. Kural metinleri 2. sürümle aynıdır; “Sistem ne yapıyor?” sütunu yenidir."]
+  - [Değişti, Kural sistemi, "Kural olarak yalnız bu katalog kullanılıyor. Eski geçici sınırlar (örneğin gövdede 25°, arka ayakta 40°) artık aday üretmiyor."]
+  - [Uygulandı, "K-03, K-08, K-09, K-13", "Arka ayakta 30°, an-makki dirseğinde 90–120° ve 3 saniyelik duraklama, ölçüm payıyla aday üretebilir. Ayak boyu kuralı (AG-01) ancak cetvelle ölçülen ayak boyuyla karar verir."]
+  - [Güncellendi, 21 karar, "“Sistemde şu an” sütunu sistemin bugünkü durumunu anlatıyor."]
+  - [Yeni kaynak, K, "Kore Taekwondo Birliği'nin (KTA) 2026 kuralları yalnız ikinci elden görüldü. Karşılaştırma içindir, hiçbir kuralın dayanağı değildir."]
+  - [Ayrıldı, Uzman formu, "Sorular artık ayrı, görüntülü bir formda. Formda sistemin ölçümleri yok; böylece uzmanın yanıtı sistemden etkilenmiyor. K-08 için ve K-17 ile K-18 için iki yeni soru eklendi; C bölümünde 12 soru var."]
+
+# What the sources say. What the system does now is the catalogue's own decision note.
+findings:
+  K-01: "Güncel WT kuralı küçük hataları ekteki kılavuza bağlıyor; WT'nin POOMSAE, REFEREE ve EDUCATION listelerinde bu ek yok. Aramada bulunan 2017 Norveç ve yaklaşık 2018 Osaka kopyaları, sorgulanan duruş ve blok ölçülerinde 2014 ile aynı."
+  K-02: "Ap-gubi için kılavuz ve 2009 gazete yazısı 30° der. Yumruk için 2025 eğitimi 30° der. 2008 metnindeki “120°”, gövde dönüşünün 30° olduğu yorumuyla uyumlu. Ap-seogi'de kılavuz 45° der. Hiçbiri tolerans vermez."
+  K-03: "Kılavuz 30°'den fazlasını hata gösterir; kitap ve 2008 tanımı da en çok 30° der. Ap-gubi'de düz arka ayak da hatadır, ama sayısal alt sınırı yok."
+  K-04: "Ağırlık kılavuzda %70, 2008 tanımında ve 2009 yazısında üçte iki önde; kitabın ağırlık anlatımı farklı. Ön diz için 2008 tanımı diz ile ayak ucunu hizalar, kılavuzda yalnız parmak uçları görünür. Kitaptaki 80–90° belirsiz."
+  K-05: "Kılavuz bükülü destek dizini hata gösterir; 2008 tanımı dizin düz olmasını ister, gösteri videosunda da düz görünür. Yalnız eski kitap tam gerilmemesini söyler."
+  K-06: "Kılavuz tabanın ön kısmı üzerinde dönüş tarif eder; kitap topuğun hafif kalkmasını ister. 2008 tanımı tabanın yerde kalmasını ister, videoda da yerde görünür. İsviçre el kitabı topuk kalkmasını −0,1 sayar; AAU da destek tabanının yerden kalkmasını hata sayar."
+  K-07: "Kılavuz “dirsek yukarı bakar”, 2025 eğitimi “dirsek kalkmasın” der. 2008 tanımında bilek ve dirsek çaprazdır; videoda dirsek bilekten aşağıdadır."
+  K-08: "Kılavuz 90–120°; 2008 tanımı “110° aralığında” der."
+  K-09: "Korece WT metni: sonraki hareketi unutma VEYA 3 saniye ve üzeri gecikme. İngilizce metin: 3 saniye veya daha uzun süre unutma."
+  K-10: "WT dengeyi ölçüt sayar, ama genel denge kaybını −0,3 örneği olarak yazmaz. Britanya ve İsviçre metinleri büyük denge kaybını −0,3 örneğine ekler."
+  K-11: "Kitabın 247. sayfası M05'i baro jireugi diye yazar. Aynı sayfadaki fotoğraf, 245. sayfadaki tablo ve 252. sayfadaki uygulama ise arae-makki gösterir."
+  K-12: "Bir web kılavuzu M17'de 90° sola diyor. Sağa bakarken geriye dönmek ise 90° sağa dönmektir; Kukkiwon videosu da bunu gösteriyor."
+  K-13: "Kaynaklar ayak boyu, yumruk, adım ve karış kullanıyor. Kamera iskeletinde bu uzunluklar güvenilir değil."
+  K-14: "Kılavuz ayakların iç kenarları arasını ölçer: 1–2 yumruk. 2008 tanımı ayak uçları arasını ölçer: bir ayak boyu; bir ders kitabı da sağ–sol aralığa bir ayak boyu der. Bunlar farklı ölçülerdir."
+  K-15: "Kılavuzda yumruk karşı omuza değer, diğer kol karnın önündedir. 2008 tanımında yumruk karşı göğsün önünde, diğer yumruk dirseğin altındadır. Bir ders kitabı karşı omzu söyler."
+  K-16: "Kılavuz yumruk–uyluk arasını ölçer (şekillere göre 1–2 yumruk). 2008 tanımı bilek–uyluk arasını ölçer: bir karış. Ölçülen nokta ve birim farklı."
+  K-17: "Kılavuz: ancak son anda. 2008 yazısı (L4): dirsek belden ayrılınca dönmeye başlar, kol uzanınca tamamlanır. Aynı yazı, ders kitabında dönüşün yumruğun başında başladığını da aktarır."
+  K-18: "Kitap bir bilek kalınlığı, 2008 tanımı dik tutulmuş bir yumruk der."
+  K-19: "2025 eğitimi ellerin göğse kalkmasını önermez, gövdenin ön ortasını ister. 2008 tanımı göğsün önünü, AAU göğse yakın olmasını ister. İsviçre, eller gövdenin önünde değilse −0,1 sayar."
+  K-20: "2008 temel tanımı solar pleksus yüksekliğini ister. Kitap kasıktan çeneye kadar farklı hedefler sayar. Gösteri videosundaki M16 tekmesi baş hizasına çıkar."
+  K-21: "Güncel WT: 4,0 + 6,0 puan; −0,1 ve −0,3. Türkiye'nin eski talimatında doğruluk 5 puandı, hatalar −0,1 ve −0,5'ti. Federasyonun 12 Ocak 2026 tarihli yeni talimatı okunmadı."
+
+movement_notes:
+  M05: "Kitap s.247'deki yazı hatalı (K-11)"
+  M06: Adım yok
+  M12: Adım yok
+  M17: Dönüş yönü videodan doğrulandı (K-12)
+  M18: Tek kihap
+
+# Decisions the project owner takes; the expert is not asked about them.
+owner_decisions: [K-21]
+
+general_questions:
+  - topics: [K-01]
+    question: 2014 kılavuzundaki ölçüler ve −0,1 hataları bugün hâlâ uygulanıyor mu? Daha yeni bir kılavuz var mı?
+  - topics: [K-02]
+    question: "Gövde ap-seogi'de ve ap-gubi'de kaç derece açık olmalı? Blok ve yumrukta fark var mı? Kaç derecelik sapma hata sayılır?"
+  - topics: [K-03]
+    question: "Arka ayakta 30° sınırının toleransı kaç derece? Ap-gubi'de kaç derecenin altı “düz” sayılır?"
+  - topics: [K-04]
+    question: "Ap-gubi'de ön dizin ayak ucuna göre ne kadar geride veya ileride olması hata sayılır?"
+  - topics: [K-08]
+    question: İçe orta blokta (an-makki) dirsek açısı 90–120° arasında mı olmalı? Kaç derecelik sapma kabul edilir?
+  - topics: [K-13, K-14]
+    question: Duruş uzunluğunda kabul edilen sapma kaç ayak boyu? Ap-gubi genişliği iç kenarlardan mı, ayak uçlarından mı ölçülür?
+  - topics: [K-15, K-16]
+    question: Alt blok omuzdan mı göğüsten mi başlar? Bitişte hangi iki nokta arasındaki mesafeye bakılır, kabul aralığı ne?
+  - topics: [K-05, K-06]
+    question: Ön tekmede destek dizi kaç dereceden fazla bükülürse hata olur? Destek topuğu kalkarsa kesinti yapılır mı?
+  - topics: [K-07, K-19, K-20]
+    question: Yüz bloğunda dirsek nerede olmalı? Tekmede ellerin yeri ve en düşük tekme yüksekliği için bir sınır var mı?
+  - topics: [K-09, K-10]
+    question: Hareketi 3 saniyeden kısa süre unutmak ve genel denge kaybı kaç puan kesilir?
+  - topics: [SQ-02, SQ-03]
+    question: Yanlış yön, yanlış el veya fazladan adım kaç puan kesilir? Aynı hata zincirleme birkaç kuralı bozarsa kaç kez kesilir?
+  - topics: [K-17, K-18]
+    question: Yumruk hedefe giderken ne zaman dönmeli? Hazır duruşta yumruklarla karın arasında ne kadar boşluk olmalı?
+
+# Frames are the slowest hand frame after each technique, so nobody judges a moving hand.
+blind_review:
+  M01: 221
+  M02: 317
+  M03: 442
+  M04: 536
+  M05: 652
+  M06: 736
+
+# ``rules`` and ``note`` appear only in the catalogue's results page, never in the form.
+picture_questions:
+  - title: "M05'ten M06'ya geçiş"
+    question: "M05 (soldaki iki resim) ile M06 (sağdaki iki resim) arasında ayakların hareketi doğru mu?"
+    pictures:
+      - {label: M05 sonu, frame: 665, crop: body}
+      - {label: M06 sonu, frame: 736, crop: body}
+    rules: [[M06, SQ-03], [M06, G-03]]
+    note: Kayıtta M05 ile M06 arasında sağ ayak öne geçiyor; iki kamerada da görülüyor.
+  - title: "M05'te ayakların yönü"
+    question: "Ön ve arka ayağın yönü doğru mu? Bu duruşta arka ayak en fazla kaç derece dışa dönebilir?"
+    pictures:
+      - {label: M05, frame: 652, crop: feet}
+    rules: [[M05, AG-02], [M05, AG-03]]
+    note: "İki ayağın arasındaki açı ayrıca hesaplandı: 3B ölçümle 57°, kameralardan tek tek 66° ve 50° (kare 635–645). Bu açı için kural yok."
+  - title: "M03'te çekilen kol"
+    question: Çekilen (sol) yumruğun ve dirseğin yeri doğru mu?
+    pictures:
+      - {label: M03, frame: 442, crop: upper}
+    rules: [[M03, AM-06], [M01, AM-06], [M05, AM-06]]
+    note: Görüntüde dirsek yana açık ve yumruk karnın önünde. Kural yalnız yumruk–kalça mesafesini ölçüyor, karar vermiyor.
+  - title: "M01–M04'te baş ve bakış"
+    question: "Her harekette başın ve bakışın yönü doğru mu?"
+    options: [M01, M02, M03, M04, Hiçbiri, Anlaşılmıyor]
+    pictures:
+      - {label: M01, frame: 221, crop: head, camera: 1}
+      - {label: M02, frame: 317, crop: head, camera: 1}
+      - {label: M03, frame: 442, crop: head, camera: 1}
+      - {label: M04, frame: 536, crop: head, camera: 1}
+      - {label: M01, frame: 221, crop: head, camera: 2}
+      - {label: M02, frame: 317, crop: head, camera: 2}
+      - {label: M03, frame: 442, crop: head, camera: 2}
+      - {label: M04, frame: 536, crop: head, camera: 2}
+    rules: [[M01, G-06], [M02, G-06], [M03, G-06], [M04, G-06]]
+    note: "G-06 yalnız sağa-sola yönü ölçer. Başın hazır duruşa göre aşağı eğimi ayrıca hesaplandı: M01 21°, M02 6°, M03 24°, M04 1°. Bu bir kural değil, ölçüm payı da hesaplanmadı."
+  - title: "M02'de ayak ve yumruk zamanlaması"
+    question: "Ayağın yere basması ile yumruğun bitmesi arasındaki zamanlama doğru mu? En fazla ne kadar fark kabul edilir?"
+    pictures:
+      - {label: '', frame: 268, crop: body, camera: 1}
+      - {label: '', frame: 276, crop: body, camera: 1}
+      - {label: '', frame: 290, crop: body, camera: 1}
+      - {label: '', frame: 303, crop: body, camera: 1}
+    rules: []
+    note: "Görüntüde ayak 276. karede yerde, sistemin bulduğu teknik bitişi 303. kare: yaklaşık 0,45 sn. Kaynaklarda süre sınırı bulunmadığı için kural yok."
+
+sources:
+  - id: A
+    title: World Taekwondo, Poomsae Competition Rules & Interpretation
+    date: 30 Eylül 2024
+    use: "Güncel yarışma kuralı. WT listesinde CURRENT olduğu 30 Kasım 2026'da yeniden doğrulandı. Kesinti miktarlarının kaynağı."
+    url: https://www.worldtaekwondo.org/inside/documents/rar/list
+    sha256: 3fc994363544ab2a1717d9d4d805b368e283a122d3f3c52fc444c70b8c206e24
+  - id: B
+    title: World Taekwondo Federation, Poomsae Scoring Guidelines for International Referees (43 sayfa)
+    date: '2014'
+    use: Resmî ama tarihsel. Teknik ölçüler ve −0,1 hata şekilleri. 2017 Norveç ve yaklaşık 2018 Osaka kopyaları yalnız arama özetinden, sorgulanan ölçüler için karşılaştırıldı.
+    url: https://d17nlwiklbtu7t.cloudfront.net/983/document/Poomsae_scoring_guidelines.pdf
+    sha256: 46686f9a58c7d3dbc50bd9a1d284d9f6d2a56dbab6f70c365c39f029f8e01c8f
+  - id: C
+    title: Kukkiwon, 유급자 품새 교육 | 태극 1장 (eğitim videosu)
+    date: 16 Ocak 2025
+    use: "Resmî teknik eğitim. YouTube'daki İngilizce altyazının tamamı okundu; çevirisi zayıf olan yerlerden sayı çıkarılmadı. Kesinti kaynağı değildir."
+    url: https://www.youtube.com/watch?v=__4pltpaPJo
+  - id: D
+    title: Kukkiwon Taekwondo Textbook (İngilizce, eski baskı)
+    date: Eski baskı
+    use: Hareket tablosu, çizim ve temel teknik tanımları. Sayfa numaraları kitabın basılı numaralarıdır. Kesinti kaynağı değildir.
+    sha256: af7cb531e02d1fb07784936ea892fe51c8c8011ba8b4d6031a7608d76c6cd08e
+  - id: V
+    title: Kukkiwon kısa gösterim, 품새_태극1장
+    date: 6 Ocak 2022
+    use: "M02, M07–M09 ve M17 yönleri ile M13, M14 ve M16'daki bazı kareler gözle kontrol edildi. Görüntü 640×360 olduğu için sayısal ölçüm yapılmadı."
+    url: https://www.youtube.com/watch?v=FmlZHqV9Y-M
+  - id: L1–L5
+    title: 'Lee Kyu-hyun, temel hareketler üzerine yazılar (Mookas): duruşlar 7093, bloklar 7123, yumruklar 7153, yumruk 6975, tekmeler 7190'
+    date: Ağu–Eyl 2008
+    use: Eğitim tanımıdır; güncel kural veya kesinti kaynağı değildir. “120°” ifadesinin 30° olarak okunması bu kataloğun yorumudur.
+    url: https://mookas.com/news/7093
+  - id: N1
+    title: Taekwondo Shinmun (tkdnews), ap-gubi yazısı
+    date: 27 Mayıs 2009
+    use: Gazetedeki eğitim yazısı. Yalnız K-02 ve K-04 için destek.
+    url: https://www.tkdnews.com/news/articleView.html?idxno=4300
+  - id: G
+    title: Deutsche Taekwondo Union, German Open Poomsae 2026 belgesi
+    date: '2026'
+    use: Bitiş noktası notu (SQ-09). Belge açılmadı; arama özetinden alındı. Yarışma belgesidir, kural değildir.
+    url: https://www.dtu.de/events/g1-german-open-poomsae-para-poomsae-2026
+  - id: K
+    title: Kore Taekwondo Birliği (KTA) 2026 poomsae kuralları, ATKDCoach/poomsae-coach projesinin aktarımı
+    date: 28 Kasım 2025 (belge tarihi)
+    use: Belgenin aslı okunmadı. Yalnız K-03, K-04, K-08 ve K-20 için karşılaştırıldı; hiçbir kuralın dayanağı değildir. Aktarımda tekmede başı fazla geriye atmak −0,1 sayılıyor; bu hata katalogda yok.
+    url: https://github.com/ATKDCoach/poomsae-coach
+  - id: Y
+    title: 'Yardımcı: AAU ve USATKD (arama özetleri), Kumsung ders kitabı siteleri, British Taekwondo 2025, İsviçre hakem el kitabı 2025, Tae Kwon Do Nation web kılavuzu'
+    date: 2025–2026
+    use: Yalnız çelişkileri ve yönleri karşılaştırmak için. Tek başına kural kaynağı değildir.
+    url: https://www.taekwondonation.com/tae-kwon-do-white-belt-form-taegeuk-il-jang/
+
+limits:
+  - "WT'nin herkese açık POOMSAE, REFEREE ve EDUCATION listelerinde güncel puanlama kılavuzu bulunamadı (30 Kasım 2026)."
+  - WT listesindeki “Changes made to WT Poomsae Competition Rules (September 30, 2024)” belgesi okunmadı.
+  - "Türkiye Taekwondo Federasyonu'nun 12 Ocak 2026 tarihli talimatı ve KTA 2026 kurallarının aslı okunmadı. Türkiye'nin eski talimatına yalnız arama özetinden bakıldı."
+  - "Yalnız arama özetine bakıldı: 2017 Norveç ve yaklaşık 2018 Osaka kılavuz kopyaları, AAU, USATKD 2026 ve German Open 2026. AAU için özetler farklı kesintiler (−0,1 ve −0,3) verdiğinden bu kesintiler kullanılmadı."
+  - "KoreaScience'taki yumruk çalışmasının tam metni ve Daum'daki ders kitabı alıntısı açılamadı. Kukkiwon'un güncel Poomsae ders kitabı (3. cilt) kullanılmadı."
+  - "Gerçek kayıtta yalnız M01–M06 var. M07–M18, tekmeler dahil, yalnız yapay veride denendi."
+  - Ölçüm payları mühendislik tahminidir; bağımsız ölçümle doğrulanmadı. Sistemin doğruluğu uzman değerlendirmesiyle henüz karşılaştırılmadı.

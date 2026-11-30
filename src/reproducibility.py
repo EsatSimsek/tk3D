@@ -312,7 +312,7 @@ def _check_model_assets(
 def _check_active_profile_assets(
     checks: list[ReproducibilityCheck], root: Path, output_root: Path, profile: dict[str, Any]
 ) -> None:
-    for key in ("rule_pack", "poomsae_spec", "movement_timeline", "diagnostic_profile", "accuracy_profile"):
+    for key in ("rule_pack", "poomsae_spec", "movement_timeline", "diagnostic_profile", "technique_rule_catalogue"):
         _yaml_mapping_check(
             checks,
             name=f"profile_{key}",

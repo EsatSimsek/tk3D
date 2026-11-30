@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from src.poomsae_scoring.report_style import REPORT_CSS
+from src.poomsae_scoring.rule_events import STATE_LABELS, format_value, reason_label
 from src.poomsae_scoring.timeline_review import timeline_review_status
 from src.poomsae_scoring.fixation_review import FIXATION_REVIEW_JS, fixation_review_section
 
@@ -75,8 +76,14 @@ def build_review_html(
     analysis_run_id: str | None = None,
     review_input_hashes: dict[str, str] | None = None,
     fixation_quality_urls: dict[str, str | None] | None = None,
+    technique_rules_report: dict[str, Any] | None = None,
+    technique_rule_picture_urls: dict[str, str] | None = None,
 ) -> str:
-    """Build a self-contained, synchronized two-camera review page."""
+    """Build a self-contained, synchronized two-camera review page.
+
+    With ``technique_rules_report`` the catalogue is the page's only rule layer; the
+    older rule reports are refused, so one mistake cannot appear under two rule sets.
+    """
     spec = validate_poomsae_spec(poomsae_spec)
     timeline = validate_movement_timeline(movement_timeline, spec)
     if len(video_sources) < 2 or any(not label.strip() or not source.strip() for label, source in video_sources.items()):
@@ -106,10 +113,26 @@ def build_review_html(
     if automatic_segmentation_report is not None:
         if automatic_segmentation_report.get("status") != "automatic_segmentation_diagnostic_only":
             raise ScoringContractError("automatic segmentation report status is invalid")
-        if automatic_segmentation_report.get("movement_timeline_id") != timeline["timeline_id"]:
+        if timeline["timeline_id"] not in {
+            automatic_segmentation_report.get("movement_timeline_id"),
+            automatic_segmentation_report.get("output_timeline_id"),
+        }:
             raise ScoringContractError("automatic segmentation must reference the same MovementTimeline")
         if "fixation_candidates" in automatic_segmentation_report and not isinstance(automatic_segmentation_report.get("review_binding"), dict):
             raise ScoringContractError("automatic fixation review binding is missing")
+
+    if technique_rules_report is not None:
+        if technique_rules_report.get("status") != "technique_rules_review_candidates_only":
+            raise ScoringContractError("technique rule report status is invalid")
+        if technique_rules_report.get("movement_timeline_id") != timeline["timeline_id"]:
+            raise ScoringContractError("technique rules must reference the same MovementTimeline")
+        if decision_evidence_report is None:
+            raise ScoringContractError("technique rules need their review events")
+        if any(report is not None for report in (
+            wholebody_diagnostics_report, accuracy_decisions_report, categorical_diagnostics_report,
+            technical_conformance_report, technical_accuracy_diagnostics_report,
+        )):
+            raise ScoringContractError("the technique-rule catalogue cannot be shown with the older rule reports")
 
     movement_by_id = {movement["movement_id"]: movement for movement in spec["movements"]}
     evidence_by_id = {segment["movement_id"]: segment for segment in evidence_report.get("segments", [])}
@@ -160,6 +183,7 @@ def build_review_html(
             "wholebody": wholebody_diagnostics_report, "categorical": categorical_diagnostics_report,
             "presentation": presentation_diagnostics_report, "conformance": technical_conformance_report,
             "segmentation": automatic_segmentation_report,
+            "technique_rules": technique_rules_report,
             "video_sources": video_sources, "input_file_hashes": review_input_hashes,
         }, analysis_run_id),
         "timeline_id": timeline["timeline_id"],
@@ -198,6 +222,12 @@ def build_review_html(
         automatic_segmentation_report,
         timeline["fps"],
     )
+    if technique_rules_report is not None:
+        decision_stat, decision_section = _technique_rules_html(
+            technique_rules_report, decision_evidence_report or {}, technique_rule_picture_urls or {},
+        )
+        # Only the layers that ran are listed; "missing" would read as a failure.
+        wholebody_stat = categorical_stat = technical_stat = ""
     partial_total = (
         None
         if accuracy_decisions_report is None
@@ -216,6 +246,13 @@ def build_review_html(
             "Hareket ve faz zamanlarının bağlı insan incelemesi yok. Ölçümler taslak aralıklara bağlıdır; "
             "kesinti toplamı değerlendirilmedi. Bu durum sıfır hata anlamına gelmez."
         )
+    if technique_rules_report is not None:
+        decision_notice = (
+            "Kurallar yalnız kaynaklı teknik kural kataloğundan gelir. Hata adayları uzman incelemesi içindir; "
+            "puan veya kesinti üretilmez. Aday olmaması hatasız anlamına gelmez."
+        )
+        if timeline_review_status(timeline)["status"] != "verified":
+            decision_notice += " Hareket ve faz zamanları insan tarafından onaylanmadı."
     history_link = (
         ""
         if not run_history_url
@@ -1141,6 +1178,107 @@ def _wholebody_measurement_table(report: dict[str, Any]) -> str:
     )
 
 
+_REVIEW_TOOLBAR = (
+    '<div class="toolbar" style="margin-bottom:10px"><label>İnceleyen adı/kodu '
+    '<input id="reviewer-name" maxlength="120" autocomplete="off"></label>'
+    '<button type="button" id="export-review">İnceleme kararlarını JSON indir</button>'
+    '<label>İnceleme JSON yükle <input id="import-review" type="file" accept=".json,application/json"></label>'
+    '<button type="button" id="clear-review">Kayıtlı incelemeleri temizle</button>'
+    '<span id="review-status" aria-live="polite">Kayıtlı inceleme · 0 karar</span></div>'
+)
+_RULE_STATE_CLASSES = {"candidate": "wb-badge-bad", "boundary": "wb-badge-warn", "conforms": "wb-badge-ok"}
+
+
+def _technique_rules_html(
+    report: dict[str, Any], evidence: dict[str, Any], picture_urls: dict[str, str],
+) -> tuple[str, str]:
+    """Candidates first (one row per mistake), then every result of each movement."""
+    summary, counts = report["summary"], report["summary"]["state_counts"]
+    events = evidence.get("events", [])
+    stat = (
+        '<div class="stat"><span>Hata adayı olayı</span>'
+        f'<b>{int(summary["candidate_group_count"])}</b><small>{int(counts.get("boundary", 0))} sınırda · '
+        f'{int(counts.get("conforms", 0))} uygun</small></div>'
+    )
+    candidates = "".join(_rule_event_row(event) for event in events) or (
+        "<li><span>Hata adayı bulunmadı. Bu, hatasız anlamına gelmez.</span></li>"
+    )
+    shown = [section for section in report["sections"] if section["present"]]
+    absent = [section["movement_id"] for section in report["sections"] if not section["present"]]
+    blocks = "".join(_rule_section_block(section, picture_urls.get(section["movement_id"])) for section in shown)
+    absent_text = f"<p>Kayıtta olmadığı için değerlendirilmeyenler: {_escape(', '.join(absent))}.</p>" if absent else ""
+    sources = "".join(
+        f"<li><code>{_escape(key)}</code> {_escape(source['title'])} ({_escape(source['date'])})</li>"
+        for key, source in report["sources"].items()
+    )
+    section = f'''<section class="section"><h2>Teknik kural sonuçları</h2>
+      <div class="notice"><div>🎯</div><div><strong>Ölçüm 3B, kamera çizimi yalnız görsel izdir.</strong>
+      <p>{_escape(evidence.get("camera_overlay_warning", ""))} Ölçüm payları mühendislik tahminidir.</p></div></div>
+      <p style="margin-bottom:12px">Katalog {_escape(report["catalogue"]["version"])} · {int(summary["rule_count"])} kural,
+      {int(summary["deciding_rule_count"])} tanesi hata adayı gösterebilir. Bu kayıtta
+      {int(counts.get("boundary", 0))} sonuç sınırda, {int(counts.get("conforms", 0))} uygun,
+      {int(counts.get("measured_only", 0))} yalnız ölçüm, {int(counts.get("not_measurable", 0))} ölçülemedi.</p>
+      {_REVIEW_TOOLBAR}
+      <h3>Hata adayları</h3><ul class="decision-list">{candidates}</ul>
+      <h3 style="margin-top:20px">Bütün sonuçlar</h3>{blocks}{absent_text}
+      <details class="report-detail"><summary>Kaynak kodları<small>Tablolardaki harfler</small></summary>
+      <ul style="padding:0 22px 18px 40px">{sources}</ul></details></section>'''
+    return stat, section
+
+
+def _rule_event_row(event: dict[str, Any]) -> str:
+    explanation, window = event["user_explanation"], event.get("evidence_window")
+    event_id = _escape(event["event_id"])
+    seek = "" if window is None else (
+        f'<button type="button" data-seek="{float(window["anchor_time_sec"]):.6f}">Videoda aç</button>'
+    )
+    return f'''<li class="decision-row {_escape(event["display_color"])}">
+      <code>{_escape(event["movement_id"])} · {_escape(event["display_label"])}</code>
+      <span><b class="decision-title">{_escape(explanation["title"])}</b>{_escape(explanation["measured"])} ·
+      {_escape(explanation["expected"])}<br>{_escape(explanation["interval"])}<br>{_escape(explanation["comparison"])}
+      <small class="decision-correction" style="display:block;margin-top:4px">{_escape(explanation["correction"])}</small>
+      <small class="decision-meta">{_escape(explanation["source_note"])}</small></span>
+      <div>{seek}<div class="review-actions" style="margin-top:6px">
+        <button type="button" data-review-event="{event_id}" data-review-value="confirmed">Doğru</button>
+        <button type="button" data-review-event="{event_id}" data-review-value="rejected">Yanlış</button>
+        <button type="button" data-review-event="{event_id}" data-review-value="uncertain">Belirsiz</button>
+      </div></div></li>'''
+
+
+def _rule_section_block(section: dict[str, Any], picture_url: str | None) -> str:
+    order = list(STATE_LABELS)
+    results = sorted(section["results"], key=lambda item: (order.index(item["state"]), item["rule_id"]))
+    counts = {state: sum(item["state"] == state for item in results) for state in order}
+    headline = " · ".join(
+        f"{counts[state]} {label}"
+        for state, label in (("candidate", "hata adayı"), ("boundary", "sınırda"), ("conforms", "uygun"))
+        if counts[state]
+    ) or "yalnız ölçüm"
+    picture = "" if picture_url is None else (
+        f'<a href="{_escape(picture_url)}" target="_blank" rel="noreferrer"><img src="{_escape(picture_url)}" '
+        f'loading="lazy" style="max-width:100%;border-radius:6px" '
+        f'alt="{_escape(section["movement_id"])} teknik bitiş karesi ve ölçümler"></a>'
+    )
+    rows = "".join(
+        f'''<tr><td style="white-space:nowrap"><code>{_escape(item["rule_id"])}</code></td>
+        <td><span class="wb-badge {_RULE_STATE_CLASSES.get(item["state"], "")}">{STATE_LABELS[item["state"]]}</span>
+          <small style="display:block">{_escape(reason_label(item["reason"]))}</small></td>
+        <td>{_escape(item["correct"])}</td><td>{_escape(item["measure_label"] or "—")}</td>
+        <td style="white-space:nowrap">{_escape(format_value(item["value"], item["uncertainty"], item["unit"]))}</td>
+        <td>{_escape(item["target"] or "—")}</td>
+        <td>{_escape(item["source"])}<small style="display:block">{_escape(item["basis_label"])}</small></td></tr>'''
+        for item in results
+    )
+    name = section["movement_label"]
+    if section["movement_id"].startswith("M"):
+        name = f"{section['movement_id']} · {name}"
+    return f'''<details class="report-detail" data-rule-section="{_escape(section["movement_id"])}">
+      <summary>{_escape(name)}<small>{_escape(headline)}</small></summary>
+      <div style="padding:0 22px 22px">{picture}<div class="table-wrap"><table><thead><tr><th>Kural</th><th>Sonuç</th>
+      <th>Kaynağın tanımı</th><th>Ölçüm</th><th>Değer</th><th>İstenen</th><th>Kaynak</th></tr></thead>
+      <tbody>{rows}</tbody></table></div></div></details>'''
+
+
 def _detail_section(title: str, section: str) -> str:
     if not section:
         return ""
@@ -1186,7 +1324,7 @@ def _decision_evidence_html(
       {int(summary.get("timeline_unverified_count", 0))} faz onayı bekleyen bulgu ·
       {int(summary.get("boundary_uncertain_count", 0))} sınır-belirsiz · {int(summary.get("not_measurable_count", 0))} ölçülemedi.
       Kararı videoda inceleyip kendi kontrolünü kaydedebilirsin.</p>
-      <div class="toolbar" style="margin-bottom:10px"><label>İnceleyen adı/kodu <input id="reviewer-name" maxlength="120" autocomplete="off"></label><button type="button" id="export-review">İnceleme kararlarını JSON indir</button><label>İnceleme JSON yükle <input id="import-review" type="file" accept=".json,application/json"></label><button type="button" id="clear-review">Kayıtlı incelemeleri temizle</button><span id="review-status" aria-live="polite">Kayıtlı inceleme · 0 karar</span></div>
+      {_REVIEW_TOOLBAR}
       <div>{rows}</div></section>'''
     return stat, section
 

@@ -26,6 +26,10 @@ def main() -> None:
     parser.add_argument("--poomsae-spec", required=True)
     parser.add_argument("--timeline", required=True)
     parser.add_argument("--diagnostic-profile", required=True)
+    parser.add_argument(
+        "--measurements-only", action="store_true",
+        help="Report values without screening limits or candidates (the workflow uses this).",
+    )
     parser.add_argument("--output-json", required=True)
     parser.add_argument("--output-csv", required=True)
     args = parser.parse_args()
@@ -48,7 +52,7 @@ def main() -> None:
     spec = load_poomsae_spec(paths["poomsae_spec"])
     timeline = load_movement_timeline(paths["movement_timeline"], spec)
     profile = load_wholebody_diagnostic_profile(paths["diagnostic_profile"])
-    report = build_wholebody_diagnostics(pose, spec, timeline, profile)
+    report = build_wholebody_diagnostics(pose, spec, timeline, profile, screening=not args.measurements_only)
     report["bindings"] = {
         label: {"path": str(path), "sha256": _sha256(path)} for label, path in paths.items()
     }

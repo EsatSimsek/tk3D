@@ -164,7 +164,7 @@ def draw_pause_banner(canvas: np.ndarray, seconds_left: float, *, review_only: b
     banner = Image.new("RGB", (width, 48), "#21373D")
     draw = ImageDraw.Draw(banner)
     title = (
-        "İNCELEME DURAKLAMASI  ·  Faz onayı yok, puan yok"
+        "İNCELEME DURAKLAMASI  ·  Onay bekliyor, puan yok"
         if review_only else "KESİNTİ ADAYI  ·  Resmî puan değil"
     )
     _text(draw, title, 24, 11, width - 390, size=20, color="white", bold=True)

@@ -1,0 +1,857 @@
+"""Geometric measures read by the Taegeuk 1 technique-rule catalogue.
+
+Each measure follows the source definition of its rule and its reference frame:
+
+* stance, foot and midline quantities use the horizontal movement direction, never
+  the shoulder line or the line between the feet (an opened torso is correct, and
+  stance width alone turns the foot-to-foot line);
+* heights use gravity; joint angles need no frame.
+
+Positions are read from joint centres. The skeleton has no skin surface, so a
+"one fist of space" gap is reported in centimetres and never decided here.
+
+A measure returns ``None`` when a required point is missing. It may return
+``(value, extra_uncertainty)`` when its own geometry adds uncertainty.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Any
+
+import numpy as np
+
+from src.poomsae_scoring.technical_accuracy_metrics import (
+    FACE_OFFSET,
+    _angle,
+    _centres,
+    _idx,
+    _foot_axis,
+    _foot_centre,
+    _foot_part,
+    _hand_centre,
+    _hand_point,
+    _head_forward,
+    _horizontal_angle,
+    _pt,
+    _torso_forward,
+    _unit,
+)
+
+UP = np.asarray([0.0, 0.0, 1.0])
+CM = 100.0
+BROWS = tuple(FACE_OFFSET + index for index in range(17, 27))
+MIN_BROW_POINTS = 6
+# Engineering estimate, not a validated error: the movement directions come from the
+# athlete's own ready stance. It widens the lateral offset of points far in front.
+DIRECTION_REFERENCE_UNCERTAINTY_DEG = 8.0
+
+WINDOW, RANGE = "fixation_window", "movement_range"
+
+
+@dataclass(frozen=True)
+class RuleContext:
+    """Everything a measure may read for one movement (or the ready stance)."""
+
+    arrays: Mapping[str, Any]
+    anchors: Mapping[str, int]
+    start: int
+    end: int
+    fixation: int
+    fps: float
+    lead: str
+    rear: str
+    active: str
+    reaction: str
+    kick: str | None = None
+    target: np.ndarray | None = None
+    initial_forward: np.ndarray | None = None
+    technique: str | None = None
+    next_start: int | None = None
+    foot_length_reference_m: float | None = None
+    min_valid_ratio: float = 0.75
+    params: Mapping[str, Any] = MappingProxyType({})
+
+    @property
+    def support(self) -> str | None:
+        return None if self.kick is None else ("right" if self.kick == "left" else "left")
+
+    @property
+    def strike(self) -> int:
+        return int(next((self.anchors[name] for name in ("punch_execution", "execution") if name in self.anchors), self.fixation))
+
+
+@dataclass(frozen=True)
+class RuleMeasure:
+    measure_id: str
+    label: str
+    unit: str
+    kind: str
+    fn: Callable[..., Any]
+    landmarks: tuple[str, ...]
+    needs_feet_order: bool = False
+    needs_facing: bool = False
+
+
+# --- geometry helpers -------------------------------------------------------------
+
+
+def _point(ctx: RuleContext, frame: int, name: str) -> np.ndarray | None:
+    return _pt(ctx.arrays, frame, name)
+
+
+def _direction(vector: np.ndarray | None) -> np.ndarray | None:
+    return None if vector is None else _unit(np.asarray([vector[0], vector[1], 0.0], dtype=float))
+
+
+def _lateral(ctx: RuleContext) -> np.ndarray | None:
+    """The athlete's right when facing the movement direction."""
+    forward = _direction(ctx.target)
+    return None if forward is None else np.cross(forward, UP)
+
+
+def _outward_sign(side: str) -> float:
+    return 1.0 if side == "right" else -1.0
+
+
+def _joint_angle(ctx: RuleContext, frame: int, side: str, joints: tuple[str, str, str]) -> float | None:
+    a, b, c = (_point(ctx, frame, f"{side}_{joint}") for joint in joints)
+    return None if a is None or b is None or c is None else _angle(a - b, c - b)
+
+
+def _knee(ctx: RuleContext, frame: int, side: str) -> float | None:
+    return _joint_angle(ctx, frame, side, ("hip", "knee", "ankle"))
+
+
+def _elbow(ctx: RuleContext, frame: int, side: str) -> float | None:
+    return _joint_angle(ctx, frame, side, ("shoulder", "elbow", "wrist"))
+
+
+def _trunk_centre(ctx: RuleContext, frame: int) -> np.ndarray | None:
+    shoulders, hips = _centres(ctx.arrays, frame)
+    return None if shoulders is None or hips is None else (shoulders + hips) / 2.0
+
+
+def _trunk_percent(ctx: RuleContext, frame: int, point: np.ndarray | None) -> float | None:
+    """Height on the trunk: 0 at the hip line, 100 at the shoulder line."""
+    shoulders, hips = _centres(ctx.arrays, frame)
+    if point is None or shoulders is None or hips is None or shoulders[2] - hips[2] <= 0.1:
+        return None
+    return float(100.0 * (point[2] - hips[2]) / (shoulders[2] - hips[2]))
+
+
+def _lateral_offset(ctx: RuleContext, point: np.ndarray | None, origin: np.ndarray | None, side: str) -> Any:
+    """Signed offset across the movement direction; positive is towards ``side``."""
+    forward, lateral = _direction(ctx.target), _lateral(ctx)
+    if point is None or origin is None or forward is None or lateral is None:
+        return None
+    delta = point - origin
+    depth = abs(float(np.dot(delta, forward)))
+    extra = CM * depth * float(np.tan(np.radians(DIRECTION_REFERENCE_UNCERTAINTY_DEG)))
+    return CM * float(np.dot(delta, lateral)) * _outward_sign(side), extra
+
+
+def _outward_foot_angle(ctx: RuleContext, frame: int, side: str) -> Any:
+    """Signed foot heading from the movement direction; positive turns outward.
+
+    A foot has one length, so a locally wrong skeleton foot length shows the size of
+    the point error there; the same error across the foot turns its heading.
+    """
+    forward, lateral, axis = _direction(ctx.target), _lateral(ctx), _direction(_foot_axis(ctx.arrays, frame, side))
+    if forward is None or lateral is None or axis is None:
+        return None
+    angle = float(np.degrees(np.arctan2(np.dot(axis, lateral), np.dot(axis, forward))))
+    extra = 0.0
+    heel, toe = _foot_part(ctx.arrays, frame, side, "heel"), _foot_part(ctx.arrays, frame, side, "big_toe")
+    if ctx.foot_length_reference_m and heel is not None and toe is not None:
+        relative = float(np.linalg.norm(toe - heel)) / ctx.foot_length_reference_m - 1.0
+        extra = float(np.degrees(np.arctan(abs(relative))))
+    return angle * _outward_sign(side), extra
+
+
+def _wrist_bend(ctx: RuleContext, frame: int, side: str) -> float | None:
+    elbow, wrist = _point(ctx, frame, f"{side}_elbow"), _hand_point(ctx.arrays, frame, side, "wrist")
+    middle = _hand_point(ctx.arrays, frame, side, "middle_mcp")
+    return None if elbow is None or wrist is None or middle is None else _angle(wrist - elbow, middle - wrist)
+
+
+def _heel_lift(ctx: RuleContext, frame: int, side: str | None) -> float | None:
+    if side is None:
+        return None
+    heel, toe = _foot_part(ctx.arrays, frame, side, "heel"), _foot_part(ctx.arrays, frame, side, "big_toe")
+    return None if heel is None or toe is None else CM * float(heel[2] - toe[2])
+
+
+def _brow_centre(ctx: RuleContext, frame: int) -> np.ndarray | None:
+    points = [point for index in BROWS if (point := _idx(ctx.arrays, frame, index)) is not None]
+    return None if len(points) < MIN_BROW_POINTS else np.median(np.asarray(points), axis=0)
+
+
+def _distance_cm(a: np.ndarray | None, b: np.ndarray | None) -> float | None:
+    return None if a is None or b is None else CM * float(np.linalg.norm(a - b))
+
+
+def _minmax(values: tuple[float | None, ...], choose: Callable[..., float]) -> float | None:
+    return None if any(value is None for value in values) else float(choose(values))
+
+
+# --- fixation-window measures (one value per frame) -------------------------------
+
+
+def torso_opening(ctx: RuleContext, frame: int) -> float | None:
+    return _horizontal_angle(_torso_forward(ctx.arrays, frame), _direction(ctx.target))
+
+
+def head_error(ctx: RuleContext, frame: int) -> float | None:
+    return _horizontal_angle(_head_forward(ctx.arrays, frame), _direction(ctx.target))
+
+
+def facing_error(ctx: RuleContext, frame: int) -> Any:
+    """Mean of the head and lead-foot errors; their disagreement widens the interval."""
+    head = head_error(ctx, frame)
+    foot = _horizontal_angle(_direction(_foot_axis(ctx.arrays, frame, ctx.lead)), _direction(ctx.target))
+    return None if head is None or foot is None else ((head + foot) / 2.0, abs(head - foot) / 2.0)
+
+
+def front_foot_angle(ctx: RuleContext, frame: int) -> Any:
+    return _outward_foot_angle(ctx, frame, ctx.lead)
+
+
+def rear_foot_angle(ctx: RuleContext, frame: int) -> Any:
+    return _outward_foot_angle(ctx, frame, ctx.rear)
+
+
+def largest_toe_out(ctx: RuleContext, frame: int) -> Any:
+    values = [_outward_foot_angle(ctx, frame, side) for side in ("left", "right")]
+    return None if any(value is None for value in values) else max(values, key=lambda item: abs(item[0]))
+
+
+def least_knee_angle(ctx: RuleContext, frame: int) -> float | None:
+    return _minmax((_knee(ctx, frame, "left"), _knee(ctx, frame, "right")), min)
+
+
+def rear_knee_angle(ctx: RuleContext, frame: int) -> float | None:
+    return _knee(ctx, frame, ctx.rear)
+
+
+def stance_length(ctx: RuleContext, frame: int) -> float | None:
+    """Rear heel to front big toe along the movement direction."""
+    toe = _foot_part(ctx.arrays, frame, ctx.lead, "big_toe")
+    heel = _foot_part(ctx.arrays, frame, ctx.rear, "heel")
+    forward = _direction(ctx.target)
+    return None if toe is None or heel is None or forward is None else CM * float(np.dot(toe - heel, forward))
+
+
+def heel_gap(ctx: RuleContext, frame: int) -> Any:
+    """Heel-centre spacing across the direction; negative means crossed."""
+    lead = _foot_part(ctx.arrays, frame, ctx.lead, "heel")
+    rear = _foot_part(ctx.arrays, frame, ctx.rear, "heel")
+    return _lateral_offset(ctx, lead, rear, ctx.lead)
+
+
+def ready_foot_gap(ctx: RuleContext, frame: int) -> float | None:
+    left, right = (_foot_centre(ctx.arrays, frame, side) for side in ("left", "right"))
+    lateral = _lateral(ctx)
+    return None if left is None or right is None or lateral is None else CM * abs(float(np.dot(right - left, lateral)))
+
+
+def ready_fist_gap(ctx: RuleContext, frame: int) -> float | None:
+    return _distance_cm(_hand_centre(ctx.arrays, frame, "left"), _hand_centre(ctx.arrays, frame, "right"))
+
+
+def largest_wrist_bend(ctx: RuleContext, frame: int) -> float | None:
+    return _minmax((_wrist_bend(ctx, frame, "left"), _wrist_bend(ctx, frame, "right")), max)
+
+
+def torso_lean(ctx: RuleContext, frame: int) -> float | None:
+    shoulders, hips = _centres(ctx.arrays, frame)
+    return None if shoulders is None or hips is None else _angle(shoulders - hips, UP)
+
+
+def knee_past_toe(ctx: RuleContext, frame: int) -> float | None:
+    """Front knee minus big toe along the front foot; 0 is vertically above the toe."""
+    knee = _point(ctx, frame, f"{ctx.lead}_knee")
+    toe = _foot_part(ctx.arrays, frame, ctx.lead, "big_toe")
+    axis = _direction(_foot_axis(ctx.arrays, frame, ctx.lead))
+    return None if knee is None or toe is None or axis is None else CM * float(np.dot(knee - toe, axis))
+
+
+def rear_heel_lift(ctx: RuleContext, frame: int) -> float | None:
+    return _heel_lift(ctx, frame, ctx.rear)
+
+
+def fist_lateral(ctx: RuleContext, frame: int) -> Any:
+    return _lateral_offset(ctx, _hand_centre(ctx.arrays, frame, ctx.active), _trunk_centre(ctx, frame), ctx.active)
+
+
+def fist_height_from_shoulder(ctx: RuleContext, frame: int) -> float | None:
+    fist, shoulders = _hand_centre(ctx.arrays, frame, ctx.active), _centres(ctx.arrays, frame)[0]
+    return None if fist is None or shoulders is None else CM * float(fist[2] - shoulders[2])
+
+
+def fist_trunk_height(ctx: RuleContext, frame: int) -> float | None:
+    return _trunk_percent(ctx, frame, _hand_centre(ctx.arrays, frame, ctx.active))
+
+
+def technique_zone_margin(ctx: RuleContext, frame: int) -> float | None:
+    """Distance from the striking wrist to the nearest zone edge; negative is outside."""
+    height = _trunk_percent(ctx, frame, _point(ctx, frame, f"{ctx.active}_wrist"))
+    zone = ctx.params.get("zones", {}).get(ctx.technique)
+    if height is None or zone is None:
+        return None
+    low, high = zone
+    margins = [] if low is None else [height - low]
+    margins += [] if high is None else [high - height]
+    return min(margins) if margins else None
+
+
+def fist_to_thigh_axis(ctx: RuleContext, frame: int) -> float | None:
+    fist = _hand_centre(ctx.arrays, frame, ctx.active)
+    hip, knee = _point(ctx, frame, f"{ctx.active}_hip"), _point(ctx, frame, f"{ctx.active}_knee")
+    if fist is None or hip is None or knee is None:
+        return None
+    thigh = knee - hip
+    length = float(np.dot(thigh, thigh))
+    if length <= 1e-9:
+        return None
+    nearest = hip + float(np.clip(np.dot(fist - hip, thigh) / length, 0.0, 1.0)) * thigh
+    return _distance_cm(fist, nearest)
+
+
+def arm_to_leg_lateral(ctx: RuleContext, frame: int) -> Any:
+    return _lateral_offset(
+        ctx, _point(ctx, frame, f"{ctx.active}_wrist"), _point(ctx, frame, f"{ctx.active}_knee"), ctx.active
+    )
+
+
+def elbow_angle(ctx: RuleContext, frame: int) -> float | None:
+    return _elbow(ctx, frame, ctx.active)
+
+
+def wrist_bend(ctx: RuleContext, frame: int) -> float | None:
+    return _wrist_bend(ctx, frame, ctx.active)
+
+
+def elbow_above_wrist(ctx: RuleContext, frame: int) -> float | None:
+    elbow, wrist = _point(ctx, frame, f"{ctx.active}_elbow"), _point(ctx, frame, f"{ctx.active}_wrist")
+    return None if elbow is None or wrist is None else CM * float(elbow[2] - wrist[2])
+
+
+def hikite_distance(ctx: RuleContext, frame: int) -> float | None:
+    return _distance_cm(_hand_centre(ctx.arrays, frame, ctx.reaction), _point(ctx, frame, f"{ctx.reaction}_hip"))
+
+
+def wrist_to_brow(ctx: RuleContext, frame: int) -> float | None:
+    return _distance_cm(_point(ctx, frame, f"{ctx.active}_wrist"), _brow_centre(ctx, frame))
+
+
+def forearm_above_brow(ctx: RuleContext, frame: int) -> float | None:
+    elbow, wrist = _point(ctx, frame, f"{ctx.active}_elbow"), _point(ctx, frame, f"{ctx.active}_wrist")
+    brow = _brow_centre(ctx, frame)
+    if elbow is None or wrist is None or brow is None:
+        return None
+    return CM * float((elbow[2] + wrist[2]) / 2.0 - brow[2])
+
+
+def wrist_to_head_midline(ctx: RuleContext, frame: int) -> Any:
+    return _lateral_offset(
+        ctx, _point(ctx, frame, f"{ctx.active}_wrist"), _brow_centre(ctx, frame), ctx.active
+    )
+
+
+def forearm_tilt(ctx: RuleContext, frame: int) -> float | None:
+    """Elevation of elbow-to-wrist above horizontal."""
+    elbow, wrist = _point(ctx, frame, f"{ctx.active}_elbow"), _point(ctx, frame, f"{ctx.active}_wrist")
+    if elbow is None or wrist is None:
+        return None
+    forearm = wrist - elbow
+    return float(np.degrees(np.arctan2(forearm[2], np.linalg.norm(forearm[:2]))))
+
+
+def palm_from_down(ctx: RuleContext, frame: int) -> float | None:
+    """Angle between the palm normal and straight down (0 = palm faces the floor)."""
+    wrist, middle, index, pinky = (
+        _hand_point(ctx.arrays, frame, ctx.active, name) for name in ("wrist", "middle_mcp", "index_mcp", "pinky_mcp")
+    )
+    if any(point is None for point in (wrist, middle, index, pinky)):
+        return None
+    normal = _unit(np.cross(middle - wrist, index - pinky))
+    # The product points to the back of the right hand and to the palm of the left.
+    return None if normal is None else _angle(-normal if ctx.active == "right" else normal, -UP)
+
+
+def striking_hand_lead(ctx: RuleContext, frame: int) -> float | None:
+    """Expected hand ahead of the other. Bandae/baro is defined against the front foot."""
+    active, other = _point(ctx, frame, f"{ctx.active}_wrist"), _point(ctx, frame, f"{ctx.reaction}_wrist")
+    forward = _direction(ctx.target)
+    return None if active is None or other is None or forward is None else CM * float(np.dot(active - other, forward))
+
+
+def lead_foot_advance(ctx: RuleContext, frame: int) -> float | None:
+    lead, rear = _point(ctx, frame, f"{ctx.lead}_ankle"), _point(ctx, frame, f"{ctx.rear}_ankle")
+    forward = _direction(ctx.target)
+    return None if lead is None or rear is None or forward is None else CM * float(np.dot(lead - rear, forward))
+
+
+# --- range measures (one value per movement) --------------------------------------
+
+
+def _series(ctx: RuleContext, first: int, last: int, fn: Callable[[int], Any]) -> tuple[np.ndarray, np.ndarray] | None:
+    """Three-frame-median series; None when the range is short or poorly observed."""
+    frames = np.arange(int(first), int(last) + 1)
+    if len(frames) < 3:
+        return None
+    raw = [fn(int(frame)) for frame in frames]
+    valid = np.asarray([value is not None for value in raw])
+    if np.mean(valid) < ctx.min_valid_ratio:
+        return None
+    width = np.atleast_1d(np.asarray(next(value for value in raw if value is not None), dtype=float)).shape[0]
+    values = np.full((len(frames), width), np.nan)
+    for row, value in enumerate(raw):
+        if value is not None:
+            values[row] = value
+    smooth = np.full_like(values, np.nan)
+    for row in range(1, len(frames) - 1):
+        window = values[row - 1:row + 2]
+        if np.sum(np.isfinite(window[:, 0])) >= 2:
+            smooth[row] = np.nanmedian(window, axis=0)
+    keep = np.isfinite(smooth[:, 0])
+    return (frames[keep], smooth[keep]) if np.sum(keep) >= 3 else None
+
+
+def _extreme(ctx: RuleContext, first: int, last: int, fn: Callable[[int], float | None], *, largest: bool) -> tuple[int, float] | None:
+    series = _series(ctx, first, last, fn)
+    if series is None:
+        return None
+    frames, values = series
+    row = int(np.argmax(values[:, 0]) if largest else np.argmin(values[:, 0]))
+    return int(frames[row]), float(values[row, 0])
+
+
+def _chamber(ctx: RuleContext) -> tuple[int, float] | None:
+    """Frame of the technique's own chamber before the strike, and its extreme value."""
+    start = int(ctx.anchors.get("landing", ctx.start))
+    last = ctx.strike - 1
+    wrist = f"{ctx.active}_wrist"
+    if ctx.technique == "arae_makki":
+        return _extreme(ctx, start, last, lambda f: _trunk_percent(ctx, f, _point(ctx, f, wrist)), largest=True)
+    if ctx.technique == "eolgul_makki":
+        return _extreme(ctx, start, last, lambda f: _trunk_percent(ctx, f, _point(ctx, f, wrist)), largest=False)
+    if ctx.technique == "momtong_an_makki":
+        def outward(frame: int) -> float | None:
+            left, right = _point(ctx, frame, "left_shoulder"), _point(ctx, frame, "right_shoulder")
+            hand = _point(ctx, frame, wrist)
+            if left is None or right is None or hand is None:
+                return None
+            line = _direction(right - left)
+            return None if line is None else float(np.dot(hand - (left + right) / 2.0, line)) * _outward_sign(ctx.active)
+        return _extreme(ctx, start, last, outward, largest=True)
+    if ctx.technique == "momtong_jireugi":
+        return _extreme(
+            ctx, start, last,
+            lambda f: _distance_cm(_point(ctx, f, wrist), _point(ctx, f, f"{ctx.active}_hip")), largest=False,
+        )
+    return None
+
+
+def _at(ctx: RuleContext, frame: int, fn: Callable[[int], Any]) -> Any:
+    """Median over the frame and its two neighbours."""
+    values = [value for offset in (-1, 0, 1) if (value := fn(frame + offset)) is not None]
+    if len(values) < 2:
+        return None
+    result = np.median(np.asarray(values, dtype=float), axis=0)
+    return float(result) if np.ndim(result) == 0 else tuple(float(item) for item in result)
+
+
+def _at_chamber(ctx: RuleContext, fn: Callable[[int], Any]) -> Any:
+    chamber = _chamber(ctx)
+    return None if chamber is None or chamber[0] <= ctx.start else _at(ctx, chamber[0], fn)
+
+
+def chamber_fist_to_opposite_shoulder(ctx: RuleContext) -> float | None:
+    result = _extreme(
+        ctx, int(ctx.anchors.get("landing", ctx.start)), ctx.strike - 1,
+        lambda f: _distance_cm(_hand_centre(ctx.arrays, f, ctx.active), _point(ctx, f, f"{ctx.reaction}_shoulder")),
+        largest=False,
+    )
+    return None if result is None else result[1]
+
+
+def chamber_reaction_to_active_elbow(ctx: RuleContext) -> float | None:
+    return _at_chamber(
+        ctx, lambda f: _distance_cm(_hand_centre(ctx.arrays, f, ctx.reaction), _point(ctx, f, f"{ctx.active}_elbow"))
+    )
+
+
+def chamber_fist_from_shoulder(ctx: RuleContext) -> float | None:
+    return _at_chamber(ctx, lambda f: fist_height_from_shoulder(ctx, f))
+
+
+def chamber_fist_trunk_height(ctx: RuleContext) -> float | None:
+    return _at_chamber(ctx, lambda f: fist_trunk_height(ctx, f))
+
+
+def chamber_reaction_trunk_height(ctx: RuleContext) -> float | None:
+    return _at_chamber(ctx, lambda f: _trunk_percent(ctx, f, _hand_centre(ctx.arrays, f, ctx.reaction)))
+
+
+def reaction_peak_trunk_height(ctx: RuleContext) -> float | None:
+    """Highest point of the pulling fist before the strike.
+
+    When the striking fist is closest to the hip, the other hand may not have been
+    raised yet, so the chamber frame would miss its preparation.
+    """
+    result = _extreme(
+        ctx, int(ctx.anchors.get("landing", ctx.start)), ctx.strike - 1,
+        lambda f: _trunk_percent(ctx, f, _hand_centre(ctx.arrays, f, ctx.reaction)), largest=True,
+    )
+    return None if result is None else result[1]
+
+
+def chamber_reaction_lateral(ctx: RuleContext) -> Any:
+    return _at_chamber(
+        ctx,
+        lambda f: _lateral_offset(ctx, _hand_centre(ctx.arrays, f, ctx.reaction), _trunk_centre(ctx, f), ctx.reaction),
+    )
+
+
+def chamber_fist_to_hip(ctx: RuleContext) -> float | None:
+    chamber = _chamber(ctx)
+    return None if chamber is None else chamber[1]
+
+
+def torso_rotation_in_strike(ctx: RuleContext) -> float | None:
+    chamber = _chamber(ctx)
+    if chamber is None:
+        return None
+    before = _at(ctx, chamber[0], lambda f: _torso_forward(ctx.arrays, f))
+    after = _at(ctx, ctx.fixation, lambda f: _torso_forward(ctx.arrays, f))
+    return None if before is None or after is None else _horizontal_angle(np.asarray(before), np.asarray(after))
+
+
+def wrist_distance_from_trunk(ctx: RuleContext) -> float | None:
+    """Largest horizontal wrist distance from the trunk line while the arm rises."""
+    chamber = _chamber(ctx)
+
+    def horizontal(frame: int) -> float | None:
+        wrist, centre = _point(ctx, frame, f"{ctx.active}_wrist"), _trunk_centre(ctx, frame)
+        return None if wrist is None or centre is None else CM * float(np.linalg.norm((wrist - centre)[:2]))
+
+    result = None if chamber is None else _extreme(ctx, chamber[0], ctx.fixation, horizontal, largest=True)
+    return None if result is None else result[1]
+
+
+def _path_deviation(series: tuple[np.ndarray, np.ndarray] | None, minimum_chord_m: float = 0.15) -> float | None:
+    """Largest distance from the straight chord, as a percentage of its length."""
+    if series is None:
+        return None
+    points = series[1]
+    chord = points[-1] - points[0]
+    length = float(np.linalg.norm(chord))
+    if length < minimum_chord_m:
+        return None
+    relative = points - points[0]
+    along = np.outer(relative @ (chord / length), chord / length)
+    return float(100.0 * np.max(np.linalg.norm(relative - along, axis=1)) / length)
+
+
+def punch_path_deviation(ctx: RuleContext) -> float | None:
+    """Fist path relative to the shoulder centre, so walking does not bend it."""
+    chamber = _chamber(ctx)
+
+    def relative(frame: int) -> np.ndarray | None:
+        wrist, shoulders = _point(ctx, frame, f"{ctx.active}_wrist"), _centres(ctx.arrays, frame)[0]
+        return None if wrist is None or shoulders is None else wrist - shoulders
+
+    return None if chamber is None else _path_deviation(_series(ctx, chamber[0], ctx.fixation, relative))
+
+
+def _median_position(ctx: RuleContext, centre: int, name: str, radius: int = 3) -> np.ndarray | None:
+    points = [
+        point for frame in range(max(ctx.start, centre - radius), min(ctx.end, centre + radius) + 1)
+        if (point := _point(ctx, frame, name)) is not None
+    ]
+    return None if len(points) < 3 else np.median(np.asarray(points), axis=0)
+
+
+def largest_foot_shift(ctx: RuleContext) -> float | None:
+    """Larger displacement of the two ankles from the movement start to fixation."""
+    shifts = []
+    for side in ("left", "right"):
+        before = _median_position(ctx, ctx.start, f"{side}_ankle")
+        after = _median_position(ctx, ctx.fixation, f"{side}_ankle")
+        if before is None or after is None:
+            return None
+        shifts.append(CM * float(np.linalg.norm((after - before)[:2])))
+    return max(shifts)
+
+
+def _pelvis(ctx: RuleContext, frame: int) -> np.ndarray | None:
+    return _centres(ctx.arrays, frame)[1]
+
+
+def pelvis_backward_shift(ctx: RuleContext) -> float | None:
+    """Largest pelvis travel against the ready direction after the start."""
+    forward = _direction(ctx.initial_forward)
+    series = _series(ctx, ctx.start, ctx.fixation, lambda f: _pelvis(ctx, f))
+    if forward is None or series is None:
+        return None
+    travel = (series[1] - series[1][0]) @ forward
+    return CM * max(0.0, float(-np.min(travel)))
+
+
+def _pelvis_vertical_speed(ctx: RuleContext, sign: float) -> float | None:
+    series = _series(ctx, ctx.start, ctx.fixation, lambda f: _pelvis(ctx, f))
+    if series is None:
+        return None
+    frames, points = series
+    step = max(1, int(round(0.1 * ctx.fps)))
+    if len(frames) <= step:
+        return None
+    speed = CM * (points[step:, 2] - points[:-step, 2]) * ctx.fps / (frames[step:] - frames[:-step])
+    return max(0.0, float(np.max(sign * speed)))
+
+
+def pelvis_drop_speed(ctx: RuleContext) -> float | None:
+    return _pelvis_vertical_speed(ctx, -1.0)
+
+
+def pelvis_rise_speed(ctx: RuleContext) -> float | None:
+    return _pelvis_vertical_speed(ctx, 1.0)
+
+
+def pelvis_sway(ctx: RuleContext) -> float | None:
+    """Horizontal pelvis travel just after fixation."""
+    last = min(ctx.end, ctx.fixation + max(3, int(round(0.2 * ctx.fps))))
+    series = _series(ctx, ctx.fixation, last, lambda f: _pelvis(ctx, f))
+    if series is None:
+        return None
+    points = series[1][:, :2]
+    return CM * float(np.percentile(np.linalg.norm(points - points[0], axis=1), 95))
+
+
+def idle_before_next(ctx: RuleContext) -> float | None:
+    """Seconds from this technique's completion to the next movement's start."""
+    return None if ctx.next_start is None else max(0.0, (ctx.next_start - ctx.fixation) / ctx.fps)
+
+
+# --- kick measures ----------------------------------------------------------------
+
+
+def _kick_frames(ctx: RuleContext) -> tuple[int, int, int] | None:
+    """Kick start, apex and landing; None without a kick or a missing anchor."""
+    names = ("kick_execution", "kick_apex", "landing")
+    if ctx.kick is None or any(name not in ctx.anchors for name in names):
+        return None
+    start, apex, landing = (int(ctx.anchors[name]) for name in names)
+    return (start, apex, landing) if start < apex < landing else None
+
+
+def kick_knee_height(ctx: RuleContext) -> float | None:
+    frames = _kick_frames(ctx)
+    if frames is None:
+        return None
+    result = _extreme(
+        ctx, frames[0], frames[1], lambda f: _trunk_percent(ctx, f, _point(ctx, f, f"{ctx.kick}_knee")), largest=True
+    )
+    return None if result is None else result[1]
+
+
+def kick_extension(ctx: RuleContext) -> float | None:
+    """Largest knee angle while the kicking foot is near its highest point."""
+    frames = _kick_frames(ctx)
+    if frames is None:
+        return None
+    radius = max(3, int(round(0.1 * ctx.fps)))
+    result = _extreme(
+        ctx, max(frames[0], frames[1] - radius), min(frames[2], frames[1] + radius),
+        lambda f: _knee(ctx, f, ctx.kick), largest=True,
+    )
+    return None if result is None else result[1]
+
+
+def kick_path_deviation(ctx: RuleContext) -> float | None:
+    frames = _kick_frames(ctx)
+    if frames is None:
+        return None
+    chamber = _extreme(ctx, frames[0], frames[1], lambda f: _knee(ctx, f, ctx.kick), largest=False)
+    if chamber is None:
+        return None
+    return _path_deviation(_series(ctx, chamber[0], frames[1], lambda f: _point(ctx, f, f"{ctx.kick}_ankle")))
+
+
+def _at_apex(ctx: RuleContext, fn: Callable[[int], Any]) -> Any:
+    frames = _kick_frames(ctx)
+    return None if frames is None else _at(ctx, frames[1], fn)
+
+
+def kick_ankle_angle(ctx: RuleContext) -> float | None:
+    def angle(frame: int) -> float | None:
+        knee, ankle = _point(ctx, frame, f"{ctx.kick}_knee"), _point(ctx, frame, f"{ctx.kick}_ankle")
+        toe = _foot_part(ctx.arrays, frame, ctx.kick, "big_toe")
+        return None if knee is None or ankle is None or toe is None else _angle(knee - ankle, toe - ankle)
+
+    return _at_apex(ctx, angle)
+
+
+def kick_support_heel_lift(ctx: RuleContext) -> float | None:
+    return _at_apex(ctx, lambda f: _heel_lift(ctx, f, ctx.support))
+
+
+def kick_support_knee(ctx: RuleContext) -> float | None:
+    return _at_apex(ctx, lambda f: _knee(ctx, f, ctx.support))
+
+
+def kick_rechamber_knee(ctx: RuleContext) -> float | None:
+    frames = _kick_frames(ctx)
+    result = None if frames is None else _extreme(
+        ctx, frames[1], frames[2], lambda f: _knee(ctx, f, ctx.kick), largest=False
+    )
+    return None if result is None else result[1]
+
+
+def kick_fists_in_front(ctx: RuleContext) -> float | None:
+    """The rearmost wrist's distance in front of the trunk line at the apex."""
+    def ahead(frame: int) -> float | None:
+        centre, forward = _trunk_centre(ctx, frame), _torso_forward(ctx.arrays, frame)
+        wrists = [_point(ctx, frame, f"{side}_wrist") for side in ("left", "right")]
+        if centre is None or forward is None or any(wrist is None for wrist in wrists):
+            return None
+        return min(CM * float(np.dot(wrist - centre, forward)) for wrist in wrists)
+
+    return _at_apex(ctx, ahead)
+
+
+def kick_support_foot_shift(ctx: RuleContext) -> float | None:
+    frames = _kick_frames(ctx)
+    series = None if frames is None else _series(
+        ctx, frames[0], frames[2], lambda f: _point(ctx, f, f"{ctx.support}_ankle")
+    )
+    if series is None:
+        return None
+    points = series[1][:, :2]
+    return CM * float(np.percentile(np.linalg.norm(points - np.median(points, axis=0), axis=1), 95))
+
+
+def kick_torso_lean(ctx: RuleContext) -> float | None:
+    return _at_apex(ctx, lambda f: torso_lean(ctx, f))
+
+
+def kick_height(ctx: RuleContext) -> float | None:
+    """Highest ankle of the kick; one anchor frame could sit a few frames off the peak."""
+    frames = _kick_frames(ctx)
+    result = None if frames is None else _extreme(
+        ctx, frames[0], frames[2], lambda f: _trunk_percent(ctx, f, _point(ctx, f, f"{ctx.kick}_ankle")), largest=True
+    )
+    return None if result is None else result[1]
+
+
+# --- registry ---------------------------------------------------------------------
+
+_FEET = ("foot:lead", "foot:rear")
+_HEAD = ("nose_body", "ear:both")
+_KICK = ("leg:kick",)
+
+
+def _w(measure_id: str, label: str, unit: str, fn: Callable[..., Any], *landmarks: str, **flags: bool) -> RuleMeasure:
+    return RuleMeasure(measure_id, label, unit, WINDOW, fn, landmarks, **flags)
+
+
+def _r(measure_id: str, label: str, unit: str, fn: Callable[..., Any], *landmarks: str, **flags: bool) -> RuleMeasure:
+    return RuleMeasure(measure_id, label, unit, RANGE, fn, landmarks, **flags)
+
+
+_STANCE = {"needs_feet_order": True, "needs_facing": True}
+_RECORDS = (
+    _w("torso_opening_deg", "Gövdenin hareket yönünden açılması", "deg", torso_opening, "torso", needs_facing=True),
+    _w("head_direction_error_deg", "Başın hareket yönünden sapması", "deg", head_error, *_HEAD),
+    _w("facing_error_deg", "Bakılan yönün sapması (baş ve ön ayak)", "deg", facing_error, *_HEAD, "foot:lead"),
+    _w("front_foot_outward_deg", "Ön ayağın dışa açısı", "deg", front_foot_angle, "foot:lead", **_STANCE),
+    _w("rear_foot_outward_deg", "Arka ayağın dışa açısı", "deg", rear_foot_angle, "foot:rear", **_STANCE),
+    _w("ready_toe_out_deg", "En çok dönen ayağın dışa açısı", "deg", largest_toe_out, "foot:both"),
+    _w("least_knee_angle_deg", "Daha bükülü dizin açısı", "deg", least_knee_angle, "leg:both"),
+    _w("rear_knee_angle_deg", "Arka diz açısı", "deg", rear_knee_angle, "leg:rear", needs_feet_order=True),
+    _w("stance_length_cm", "Arka topuktan ön parmağa uzunluk", "cm", stance_length, *_FEET, **_STANCE),
+    _w("heel_gap_cm", "Topuk ortaları arası yan mesafe", "cm", heel_gap, *_FEET, **_STANCE),
+    _w("ready_foot_gap_cm", "Ayak ortaları arası mesafe", "cm", ready_foot_gap, "foot:both"),
+    _w("ready_fist_gap_cm", "Yumruk merkezleri arası mesafe", "cm", ready_fist_gap, "palm:both"),
+    _w("ready_wrist_bend_deg", "Daha bükülü bileğin açısı", "deg", largest_wrist_bend, "elbow:both", "palm:both"),
+    _w("torso_lean_deg", "Gövdenin dikeyden eğimi", "deg", torso_lean, "torso"),
+    _w("knee_past_toe_cm", "Ön dizin ayak ucuna göre yeri", "cm", knee_past_toe, "knee:lead", "foot:lead", needs_feet_order=True),
+    _w("rear_heel_lift_cm", "Arka topuğun ayak ucundan yüksekliği", "cm", rear_heel_lift, "foot:rear", needs_feet_order=True),
+    _w("fist_lateral_cm", "Yumruğun gövde orta çizgisine mesafesi", "cm", fist_lateral, "torso", "palm:active", needs_facing=True),
+    _w("fist_from_shoulder_cm", "Yumruğun omuz hizasına göre yüksekliği", "cm", fist_height_from_shoulder, "torso", "palm:active"),
+    _w("fist_trunk_height_pct", "Yumruk yüksekliği (kalça 0, omuz 100)", "percent", fist_trunk_height, "torso", "palm:active"),
+    _w("technique_zone_margin_pct", "Bileğin tekniğin bölgesindeki payı (negatif: dışında)", "percent", technique_zone_margin, "torso", "wrist:active"),
+    _w("fist_thigh_axis_cm", "Yumruk merkezinden uyluk eksenine mesafe", "cm", fist_to_thigh_axis, "palm:active", "hip:active", "knee:active"),
+    _w("arm_leg_lateral_cm", "Bileğin aynı taraf dizine yan mesafesi", "cm", arm_to_leg_lateral, "wrist:active", "knee:active", needs_facing=True),
+    _w("elbow_angle_deg", "Dirsek açısı", "deg", elbow_angle, "arm:active"),
+    _w("wrist_bend_deg", "Bilek bükülmesi", "deg", wrist_bend, "elbow:active", "hand_wrist:active", "hand_middle_mcp:active"),
+    _w("elbow_above_wrist_cm", "Dirseğin bilekten yüksekliği", "cm", elbow_above_wrist, "elbow:active", "wrist:active"),
+    _w("hikite_distance_cm", "Çekilen yumruktan kalça eklemine mesafe", "cm", hikite_distance, "palm:reaction", "hip:reaction"),
+    _w("wrist_brow_cm", "Bilekten kaş ortasına mesafe", "cm", wrist_to_brow, "wrist:active", "face_brows"),
+    _w("forearm_above_brow_cm", "Ön kol ortasının kaşa göre yüksekliği", "cm", forearm_above_brow, "elbow:active", "wrist:active", "face_brows"),
+    _w("wrist_head_midline_cm", "Bileğin baş orta çizgisine mesafesi", "cm", wrist_to_head_midline, "wrist:active", "face_brows", needs_facing=True),
+    _w("forearm_tilt_deg", "Ön kolun yataydan yükselmesi", "deg", forearm_tilt, "elbow:active", "wrist:active"),
+    _w("palm_from_down_deg", "Avucun aşağı yönden sapması", "deg", palm_from_down, "palm:active"),
+    _w("striking_hand_lead_cm", "Tekniği yapan elin öne geçmesi", "cm", striking_hand_lead, "wrist:active", "wrist:reaction", **_STANCE),
+    _w("lead_foot_advance_cm", "Beklenen ön ayağın öne geçmesi", "cm", lead_foot_advance, "ankle:lead", "ankle:rear", needs_facing=True),
+    _r("chamber_fist_opposite_shoulder_cm", "Hazırlıkta yumruğun karşı omza en yakın mesafesi", "cm", chamber_fist_to_opposite_shoulder, "palm:active", "shoulder:reaction"),
+    _r("chamber_reaction_elbow_cm", "Hazırlıkta diğer yumruktan dirseğe mesafe", "cm", chamber_reaction_to_active_elbow, "palm:reaction", "elbow:active"),
+    _r("chamber_fist_shoulder_cm", "Hazırlıkta yumruğun omza göre yüksekliği", "cm", chamber_fist_from_shoulder, "torso", "palm:active"),
+    _r("chamber_fist_height_pct", "Hazırlıkta yumruk yüksekliği (kalça 0, omuz 100)", "percent", chamber_fist_trunk_height, "torso", "palm:active"),
+    _r("chamber_reaction_height_pct", "Hazırlıkta diğer yumruğun yüksekliği (kalça 0, omuz 100)", "percent", chamber_reaction_trunk_height, "torso", "palm:reaction"),
+    _r("reaction_peak_height_pct", "Vuruştan önce diğer yumruğun en yüksek yeri (kalça 0, omuz 100)", "percent", reaction_peak_trunk_height, "torso", "palm:reaction"),
+    _r("chamber_reaction_lateral_cm", "Hazırlıkta diğer yumruğun orta çizgiye mesafesi", "cm", chamber_reaction_lateral, "torso", "palm:reaction", needs_facing=True),
+    _r("chamber_fist_hip_cm", "Hazırlıkta bilekten kalça eklemine en kısa mesafe", "cm", chamber_fist_to_hip, "wrist:active", "hip:active"),
+    _r("torso_rotation_deg", "Hazırlıktan bitişe gövde dönüşü", "deg", torso_rotation_in_strike, "shoulder:both"),
+    _r("wrist_trunk_distance_cm", "Kol yükselirken bileğin gövdeden en uzak mesafesi", "cm", wrist_distance_from_trunk, "torso", "wrist:active"),
+    _r("punch_path_deviation_pct", "Yumruk yolunun düz çizgiden sapması", "percent", punch_path_deviation, "wrist:active", "torso"),
+    _r("largest_foot_shift_cm", "En çok kayan ayağın yer değiştirmesi", "cm", largest_foot_shift, "ankle:both"),
+    _r("pelvis_backward_shift_cm", "Leğen kemiğinin geriye kayması", "cm", pelvis_backward_shift, "hip:both"),
+    _r("pelvis_drop_speed_cm_s", "Leğen kemiğinin en hızlı alçalması", "cm_per_sec", pelvis_drop_speed, "hip:both"),
+    _r("pelvis_rise_speed_cm_s", "Leğen kemiğinin en hızlı yükselmesi", "cm_per_sec", pelvis_rise_speed, "hip:both"),
+    _r("pelvis_sway_cm", "Bitişten sonra leğen kemiği salınımı", "cm", pelvis_sway, "hip:both"),
+    _r("idle_before_next_sec", "Teknik bitişinden sonraki harekete geçen süre", "sec", idle_before_next),
+    _r("kick_knee_height_pct", "Tekmede diz yüksekliği (kalça 0, omuz 100)", "percent", kick_knee_height, *_KICK, "torso"),
+    _r("kick_extension_deg", "Vuruşta tekme dizinin en açık hâli", "deg", kick_extension, *_KICK),
+    _r("kick_path_deviation_pct", "Tekme yolunun düz çizgiden sapması", "percent", kick_path_deviation, *_KICK),
+    _r("kick_ankle_angle_deg", "Vuruşta ayak bileği açısı", "deg", kick_ankle_angle, *_KICK, "foot:kick"),
+    _r("kick_support_heel_lift_cm", "Vuruşta destek topuğunun yüksekliği", "cm", kick_support_heel_lift, "foot:both"),
+    _r("kick_support_knee_deg", "Vuruşta destek dizi açısı", "deg", kick_support_knee, "leg:both"),
+    _r("kick_rechamber_knee_deg", "Vuruştan sonra dizin en bükülü hâli", "deg", kick_rechamber_knee, *_KICK),
+    _r("kick_fists_front_cm", "Vuruşta geride kalan yumruğun gövdenin önündeki yeri", "cm", kick_fists_in_front, "wrist:both", "torso"),
+    _r("kick_support_shift_cm", "Tekmede destek ayağının kayması", "cm", kick_support_foot_shift, "ankle:both"),
+    _r("kick_torso_lean_deg", "Vuruşta gövdenin dikeyden eğimi", "deg", kick_torso_lean, "torso"),
+    _r("kick_height_pct", "Tekme yüksekliği (kalça 0, omuz 100)", "percent", kick_height, *_KICK, "torso"),
+)
+
+RULE_MEASURES: Mapping[str, RuleMeasure] = MappingProxyType({record.measure_id: record for record in _RECORDS})
+if len(RULE_MEASURES) != len(_RECORDS):
+    raise RuntimeError("duplicate technique-rule measure id")
+
+
+def measure_window(ctx: RuleContext, measure: RuleMeasure, centre: int, radius: int, min_samples: int) -> dict[str, Any] | None:
+    """Robust window value: median, robust spread and valid ratio; None if thin."""
+    frames = range(max(ctx.start, centre - radius), min(ctx.end, centre + radius) + 1)
+    values, extras = [], []
+    for frame in frames:
+        result = measure.fn(ctx, frame)
+        if result is None:
+            continue
+        value, extra = result if isinstance(result, tuple) else (result, 0.0)
+        if np.isfinite(value) and np.isfinite(extra):
+            values.append(float(value))
+            extras.append(float(extra))
+    count = len(frames)
+    if count == 0 or len(values) < min_samples or len(values) / count < ctx.min_valid_ratio:
+        return None
+    middle = float(np.median(values))
+    spread = 1.4826 * float(np.median(np.abs(np.asarray(values) - middle)))
+    return {
+        "value": middle, "spread": spread, "extra": float(np.median(extras)),
+        "sample_count": len(values), "valid_ratio": len(values) / count,
+        "start_frame": int(frames[0]), "end_frame": int(frames[-1]),
+    }

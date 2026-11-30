@@ -1,4 +1,7 @@
 schema_version: 1
+# Movement boundaries and phases come from the stand-alone automatic segmentation;
+# movement_timeline below is only the hand-labelled comparison reference.
+timeline_source: automatic
 profile_id: poomsae1_trimmed
 session: config/sessions/poomsae1_zed2i_trimmed.yaml
 output_root: outputs
@@ -7,13 +10,19 @@ model_config: config/model_config.yaml
 rule_pack: config/scoring/rules/wt_recognized_2024-09-30.yaml
 poomsae_spec: config/scoring/poomsae/taegeuk_1_jang_v0_draft.yaml
 movement_timeline: config/scoring/timelines/poomsae1_zed2i_refined_calibration_20261113_draft.yaml
+# Measurements only (Presentation values and the evidence-coverage gate), no candidates.
 diagnostic_profile: config/scoring/engineering/taegeuk_1_wholebody_diagnostics_v2.yaml
+# Quality settings of the direction reference only, no rules.
 accuracy_diagnostic_profile: config/scoring/engineering/taegeuk_1_wholebody_diagnostics_v3.yaml
-accuracy_profile: config/scoring/accuracy/taegeuk_1_source_bound_v1.yaml
+# The only rule layer.
+technique_rule_catalogue: config/scoring/technique_rules/taegeuk_1_technique_rules_v1.yaml
+# Athlete's foot length in metres, measured with a ruler (for example 0.265). Without it
+# the foot-length rules (AS-01, AG-01) only show centimetres.
+athlete_foot_length_m: null
 bindings:
   session_sha256: 96bce6b99e46c1870248d1e15ac4c1861a2b56da0a3c89b707737b21aedb54d3
   reference_pose_sha256: 638651cc6ade277ab7f830e9a8a174017482aa31c20ccf196f5f07f65f182fd4
-  movement_timeline_sha256: 359d00f7afd4c10264b4a722773e33a39ab3aadb5425a9fa0458e75bb0b57df0
+  movement_timeline_sha256: c036b26a20a1f8514d0b1965c545774cf66f42f7edd5e0683209930726402a9d
 processing:
   stride: 1
   smoothing_window: 11

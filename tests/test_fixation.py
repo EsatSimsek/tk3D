@@ -136,7 +136,10 @@ def test_missing_pelvis_preserves_absolute_hand_evidence_but_cannot_confirm_hold
         {"candidate_episode_id": 0, "start_frame": 30, "peak_frame": 40, "end_frame": 65}
     ])
     diagnostic = build_fixation_timing_diagnostics(signals, events)[0]
-    assert diagnostic["hands"]["left_hand"] == {"absolute_valid_ratio": 1.0, "pelvis_relative_valid_ratio": 0.0}
+    # Body-frame hand speed needs the pelvis too.
+    assert diagnostic["hands"]["left_hand"] == {
+        "absolute_valid_ratio": 1.0, "pelvis_relative_valid_ratio": 0.0, "body_frame_valid_ratio": 0.0,
+    }
     assert "left_hand" in diagnostic["missing_components"]
     assert events[0]["fixation_frame"] is None
     assert diagnostic["speed_unsmoothed_onset_frame"] is None

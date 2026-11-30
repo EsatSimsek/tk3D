@@ -120,6 +120,9 @@ def test_high_confidence_and_large_angle_never_override_missing_phase_review():
         "measurement": None, "confirmation_method": "manual_video_review",
     }]
     profile = load_source_bound_accuracy_profile(SOURCE_BOUND_ACCURACY_PATH)
+    # The shipped profile blocks this measurement; lift that to prove the review gate on its own.
+    for rule in profile["numeric_rules"]:
+        rule.pop("measurement_block_reason", None)
     result = build_source_bound_accuracy_decisions(diagnostics, spec, timeline, profile, observations)
     assert result["observed_scope_provisional_deduction_total"] is None
     assert result["provisional_deduction_status"] == "not_evaluated_unverified_timeline"

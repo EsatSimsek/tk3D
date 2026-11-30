@@ -8,7 +8,6 @@ def _summary(
     *,
     pose_sha: str,
     wholebody_measurable: int,
-    technical_measurable: int,
     not_measurable: int,
     rule_ready: bool,
     profile_id: str = "profile",
@@ -24,14 +23,9 @@ def _summary(
         "results": {
             "wholebody_measurable_metric_count": wholebody_measurable,
             "wholebody_thresholded_metric_count": 100,
-            "technical_conformance_measurable_criterion_count": technical_measurable,
-            "technical_conformance_expected_criterion_count": 100,
-            "not_measurable_count": not_measurable,
-            "boundary_uncertain_count": 1,
-            "diagnostic_review_candidate_count": 4,
-            "categorical_mismatch_candidate_count": 1,
-            "technical_conformance_review_required_count": 3,
-            "observed_scope_provisional_deduction_total": 0.4,
+            "technique_rule_candidate_group_count": 1,
+            "technique_rule_boundary_count": 4,
+            "technique_rule_not_measurable_count": not_measurable,
             "rule_scoring_ready": rule_ready,
         },
         "bindings": {"pose": {"sha256": pose_sha}},
@@ -43,7 +37,6 @@ def test_run_history_flags_only_same_pose_measurement_regressions() -> None:
         "baseline",
         pose_sha="a" * 64,
         wholebody_measurable=80,
-        technical_measurable=75,
         not_measurable=2,
         rule_ready=True,
     )
@@ -51,7 +44,6 @@ def test_run_history_flags_only_same_pose_measurement_regressions() -> None:
         "current",
         pose_sha="a" * 64,
         wholebody_measurable=70,
-        technical_measurable=65,
         not_measurable=3,
         rule_ready=False,
     )
@@ -70,13 +62,13 @@ def test_run_history_flags_only_same_pose_measurement_regressions() -> None:
     assert report["comparison"]["comparison_kind"] == "same_pose_regression"
     assert {item["code"] for item in report["comparison"]["alerts"]} == {
         "wholebody_measurement_coverage_decreased",
-        "technical_criterion_coverage_decreased",
-        "not_measurable_count_increased",
+        "technique_rule_not_measurable_count_increased",
         "rule_scoring_readiness_regressed",
     }
     rendered = build_run_history_html(report)
     assert "Koşu geçmişi ve karşılaştırma" in rendered
     assert "WholeBody ölçüm kapsamı" in rendered
+    assert "Hata adayı olayı" in rendered
     assert "baseline" in rendered and "current" in rendered
 
 
@@ -85,7 +77,6 @@ def test_run_history_different_pose_is_context_only_and_incompatible_profile_is_
         "current",
         pose_sha="a" * 64,
         wholebody_measurable=70,
-        technical_measurable=65,
         not_measurable=3,
         rule_ready=False,
     )
@@ -93,7 +84,6 @@ def test_run_history_different_pose_is_context_only_and_incompatible_profile_is_
         "other-pose",
         pose_sha="b" * 64,
         wholebody_measurable=90,
-        technical_measurable=90,
         not_measurable=1,
         rule_ready=True,
     )
@@ -101,7 +91,6 @@ def test_run_history_different_pose_is_context_only_and_incompatible_profile_is_
         "other-profile",
         pose_sha="a" * 64,
         wholebody_measurable=90,
-        technical_measurable=90,
         not_measurable=1,
         rule_ready=True,
         profile_id="other-profile",
@@ -117,4 +106,16 @@ def test_run_history_different_pose_is_context_only_and_incompatible_profile_is_
 
     assert report["summary"]["compatible_prior_count"] == 1
     assert report["comparison"]["comparison_kind"] == "different_pose_context_only"
+    assert report["comparison"]["alerts"] == []
+
+
+def test_a_run_from_before_the_catalogue_is_shown_without_inventing_a_change() -> None:
+    current = _summary("current", pose_sha="a" * 64, wholebody_measurable=80, not_measurable=3, rule_ready=False)
+    older = _summary("older", pose_sha="a" * 64, wholebody_measurable=80, not_measurable=0, rule_ready=False)
+    for key in [key for key in older["results"] if key.startswith("technique_rule_")]:
+        del older["results"][key]
+
+    report = build_run_history(current, [{"summary": older, "modified_at_utc": "2026-11-30T00:00:00+00:00"}])
+
+    assert report["comparison"]["metric_deltas"]["technique_rule_candidate_group_count"] is None
     assert report["comparison"]["alerts"] == []

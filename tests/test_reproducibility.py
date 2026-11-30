@@ -113,7 +113,7 @@ tk3d-poomsae = "scripts.run_poomsae_scoring:main"
         "poomsae_spec": "config/scoring/poomsae.yaml",
         "movement_timeline": "config/scoring/timeline.yaml",
         "diagnostic_profile": "config/scoring/diagnostics.yaml",
-        "accuracy_profile": "config/scoring/accuracy.yaml",
+        "technique_rule_catalogue": "config/scoring/technique_rules.yaml",
     }
     for value in included_paths.values():
         path = root / value

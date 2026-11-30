@@ -4,6 +4,7 @@ from src.poomsae_scoring.accuracy import evaluate_accuracy
 from src.poomsae_scoring.application import PoomsaeAnalysisResult, run_poomsae_analysis
 from src.poomsae_scoring.automatic_segmentation import (
     build_automatic_segmentation_diagnostics,
+    build_segmentation_timeline,
     compare_segments_to_reference,
     detect_automatic_segments,
 )
@@ -69,6 +70,7 @@ __all__ = [
     "align_segments_to_movements",
     "assess_accuracy_readiness",
     "build_automatic_segmentation_diagnostics",
+    "build_segmentation_timeline",
     "build_automatic_movement_timeline",
     "build_automatic_timeline_report",
     "build_movement_evidence",

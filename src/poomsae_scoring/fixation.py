@@ -97,12 +97,22 @@ def prepare_fixation_signals(
     divisor = scale if scale is not None else np.nan
     pelvis = (masked[:, 11] + masked[:, 12]) / 2
     channels, raw_channels, hand_observations = {}, {}, {}
+    # Hip-line yaw: hand motion expressed in this rotating frame excludes the sweep
+    # that turning the whole body gives a chambered hand.
+    hip_line = masked[:, 12] - masked[:, 11]
+    hip_yaw = np.arctan2(hip_line[:, 1], hip_line[:, 0])
     for name, joint in (("left_hand", 9), ("right_hand", 10)):
         raw_relative = _linear_speed(masked[:, joint] - pelvis, times)
         relative = _supported_median(raw_relative, window)
         channels[name] = np.maximum(speed[:, joint], relative) / divisor
         raw_channels[name] = np.maximum(raw_speed[:, joint], raw_relative) / divisor
-        hand_observations[name] = {"absolute": speed[:, joint] / divisor, "pelvis_relative": relative / divisor}
+        hand_observations[name] = {"absolute": speed[:, joint] / divisor, "pelvis_relative": relative / divisor,
+                                   "body_frame": _supported_median(_linear_speed(_body_frame(masked[:, joint] - pelvis, hip_yaw), times), window) / divisor}
+    # Per-foot ankle speed, used to time the step of the foot that moves.
+    foot_observations = {name: speed[:, joint] / divisor for name, joint in (("left_foot", 15), ("right_foot", 16))}
+    # Hip-midpoint speed: whole-body translation, unaffected by turning on the spot
+    # (each hip joint moves when the pelvis rotates; their midpoint does not).
+    foot_observations["pelvis_centre"] = _supported_median(_linear_speed(pelvis, times), window) / divisor
     for name, indices in (("feet", [15, 16]), ("pelvis", [11, 12]), ("torso", [5, 6])):
         channels[name] = np.max(speed[:, indices], axis=1) / divisor
         raw_channels[name] = np.max(raw_speed[:, indices], axis=1) / divisor
@@ -123,6 +133,7 @@ def prepare_fixation_signals(
     )
     return {
         "channels": channels, "raw_channels": raw_channels, "hand_observations": hand_observations,
+        "foot_observations": foot_observations,
         "segmentation_motion_energy": energy, "times": times,
         "parameters": asdict(params), "signal_window_frames": window,
         "body_scale_m": scale, "blocking_reason": blocking,
@@ -347,6 +358,16 @@ def build_fixation_timing_diagnostics(signals: dict[str, Any], events: list[dict
                            confirmation_frame=confirmation, shift_frames=onset - event["fixation_frame"])
         rows.append(row)
     return rows
+
+
+def _body_frame(relative: np.ndarray, yaw: np.ndarray) -> np.ndarray:
+    """Rotate pelvis-relative points by -yaw about the vertical axis."""
+    cos, sin = np.cos(-yaw), np.sin(-yaw)
+    out = np.empty_like(relative)
+    out[:, 0] = cos * relative[:, 0] - sin * relative[:, 1]
+    out[:, 1] = sin * relative[:, 0] + cos * relative[:, 1]
+    out[:, 2] = relative[:, 2]
+    return out
 
 
 def _linear_speed(points: np.ndarray, times: np.ndarray) -> np.ndarray:

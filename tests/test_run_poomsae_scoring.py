@@ -77,6 +77,8 @@ def test_project_one_command_profile_is_valid() -> None:
 
     assert profile["profile_id"] == "poomsae1_trimmed"
     assert profile["processing"]["stride"] == 1
+    assert profile["technique_rule_catalogue"].endswith("taegeuk_1_technique_rules_v1.yaml")
+    assert "accuracy_profile" not in profile
     assert len(profile["videos"]) == 2
     assert {video["camera_id"] for video in profile["videos"]} == {"zed_35151067", "zed_37137479"}
 
@@ -84,8 +86,9 @@ def test_project_one_command_profile_is_valid() -> None:
 def test_one_command_output_contract_includes_integrated_diagnostics(tmp_path: Path) -> None:
     outputs = _output_paths(tmp_path / "run")
 
-    assert outputs["categorical_diagnostics"].name == "categorical_diagnostics_report.json"
-    assert outputs["technical_conformance"].name == "technical_conformance_report.json"
+    assert outputs["technique_rules"].name == "technique_rules_report.json"
+    assert outputs["technique_rules_csv"].name == "technique_rules.csv"
+    assert outputs["technique_rule_pictures"] == tmp_path / "run" / "review" / "technique_rules"
     assert outputs["presentation_diagnostics"].name == "presentation_diagnostics_report.json"
     assert outputs["automatic_segmentation"].name == "automatic_segmentation_report.json"
     assert outputs["automatic_segmentation_signal"].name == "automatic_segmentation_signal.csv"
@@ -332,13 +335,41 @@ def _run_script(script: str, *args: str | Path) -> subprocess.CompletedProcess[s
     )
 
 
-def test_run_outputs_include_integrated_categorical_and_presentation_stages(tmp_path: Path) -> None:
-    outputs = _output_paths(tmp_path)
+def test_the_workflow_has_no_older_rule_layer(tmp_path: Path) -> None:
+    """The catalogue is the only rule layer; the older ones must not come back unnoticed."""
+    source = (ROOT / "src" / "poomsae_scoring" / "application.py").read_text(encoding="utf-8")
+    for script in (
+        "run_technical_accuracy_diagnostics.py", "run_categorical_poomsae_diagnostics.py",
+        "build_poomsae_technical_conformance.py", "build_source_bound_accuracy_decisions.py",
+        "build_poomsae_evidence_events.py",
+    ):
+        assert script not in source, script
+    measurement_at = source.index("run_wholebody_poomsae_diagnostics.py")
+    assert '"--measurements-only"' in source[measurement_at:source.index("build_athlete_local_direction_reference.py")]
+    assert not {
+        "technical_accuracy_diagnostics", "categorical_diagnostics", "technical_conformance", "accuracy_decisions",
+    } & set(_output_paths(tmp_path))
 
-    assert outputs["categorical_diagnostics"].name == "categorical_diagnostics_report.json"
-    assert outputs["presentation_diagnostics"].name == "presentation_diagnostics_report.json"
-    assert outputs["categorical_diagnostics"].parent == tmp_path / "json"
-    assert outputs["presentation_diagnostics"].parent == tmp_path / "json"
+
+def test_workflow_profile_requires_the_rule_catalogue(tmp_path: Path) -> None:
+    path = ROOT / "config" / "scoring" / "profiles" / "poomsae1_trimmed.yaml"
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    target = tmp_path / path.name
+
+    def write(**changes) -> Path:
+        payload = {key: value for key, value in {**raw, **changes}.items() if value != "remove"}
+        target.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
+        return target
+
+    assert _load_profile(write())["profile_id"] == "poomsae1_trimmed"
+    with pytest.raises(WorkflowError, match="technique_rule_catalogue"):
+        _load_profile(write(technique_rule_catalogue="remove"))
+    with pytest.raises(WorkflowError, match="technique_rule_catalogue"):
+        _load_profile(write(technique_rule_catalogue=" "))
+    with pytest.raises(WorkflowError, match="accuracy_profile"):
+        _load_profile(write(accuracy_profile="config/scoring/accuracy/taegeuk_1_source_bound_v1.yaml"))
+    with pytest.raises(WorkflowError, match="athlete_foot_length_m"):
+        _load_profile(write(athlete_foot_length_m=26.5))
 
 
 def test_run_outputs_include_the_session_bound_direction_reference(tmp_path: Path) -> None:
@@ -350,29 +381,18 @@ def test_run_outputs_include_the_session_bound_direction_reference(tmp_path: Pat
     assert outputs["athlete_direction_reference_status"].parent == tmp_path / "json"
 
 
-def test_runner_derives_the_direction_reference_before_the_accuracy_diagnostics_stage() -> None:
-    """The 17 direction-bound rules stay closed unless the reference is built first and passed on."""
+def test_runner_derives_the_direction_reference_before_the_rules() -> None:
+    """Direction rules stay closed unless the reference is built first and passed on."""
     source = (ROOT / "src" / "poomsae_scoring" / "application.py").read_text(encoding="utf-8")
     derive_at = source.index("build_athlete_local_direction_reference.py")
-    diagnostics_at = source.index("run_technical_accuracy_diagnostics.py")
+    rules_at = source.index("run_technique_rules.py")
 
-    assert derive_at < diagnostics_at, "the reference must exist before diagnostics consume it"
-    diagnostics_stage = source[diagnostics_at:source.index("analyze_poomsae_movement_evidence.py")]
-    assert "*direction_args" in diagnostics_stage
-    assert '"--direction-reference"' in source[derive_at:diagnostics_at]
-    assert 'outputs["athlete_direction_reference"].is_file()' in source[derive_at:diagnostics_at]
-
-
-def test_runner_feeds_derived_observations_into_the_accuracy_stage() -> None:
-    """The observation stage is worthless if its output never reaches the accuracy stage."""
-    source = (ROOT / "src" / "poomsae_scoring" / "application.py").read_text(encoding="utf-8")
-    derive_at = source.index("run_categorical_poomsae_diagnostics.py")
-    accuracy_at = source.index("build_source_bound_accuracy_decisions.py")
-
-    assert derive_at < accuracy_at, "observations must be derived before accuracy consumes them"
-    accuracy_stage = source[accuracy_at:source.index("build_poomsae_evidence_events.py")]
-    assert '"--observations"' in accuracy_stage
-    assert 'outputs["categorical_diagnostics"]' in accuracy_stage
+    assert derive_at < rules_at, "the reference must exist before the rules consume it"
+    rules_stage = source[rules_at:source.index("render_rule_review.py")]
+    assert "*direction_args" in rules_stage
+    assert 'outputs["decision_evidence_events"]' in rules_stage
+    assert '"--direction-reference"' in source[derive_at:rules_at]
+    assert 'outputs["athlete_direction_reference"].is_file()' in source[derive_at:rules_at]
 
 
 def test_presentation_script_writes_a_report_that_claims_no_score(tmp_path: Path) -> None:

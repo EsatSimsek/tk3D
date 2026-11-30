@@ -46,11 +46,20 @@ _PROFILE_KEYS = {
     "movement_timeline",
     "diagnostic_profile",
     "accuracy_diagnostic_profile",
-    "accuracy_profile",
+    "technique_rule_catalogue",
     "bindings",
     "processing",
     "videos",
 }
+# ``timeline_source: automatic`` makes the stand-alone segmentation write the
+# timeline the rules read; ``movement_timeline`` is then kept only as a comparison
+# reference. ``manual`` (the default) keeps the labelled timeline.
+# ``technique_rule_catalogue`` is the only rule layer. Its foot-length rules decide only
+# when ``athlete_foot_length_m`` was measured with a ruler. ``diagnostic_profile`` only
+# supplies measurements, and ``accuracy_diagnostic_profile`` only the quality settings of
+# the direction reference; neither produces a candidate.
+_OPTIONAL_PROFILE_KEYS = {"timeline_source", "athlete_foot_length_m"}
+_TIMELINE_SOURCES = {"manual", "automatic"}
 _PATH_KEYS = {
     "session",
     "output_root",
@@ -61,7 +70,7 @@ _PATH_KEYS = {
     "movement_timeline",
     "diagnostic_profile",
     "accuracy_diagnostic_profile",
-    "accuracy_profile",
+    "technique_rule_catalogue",
 }
 _POOMSAE_PRESENTATION_SCRIPTS = {
     "scripts/build_browser_review_videos.py",
@@ -222,6 +231,7 @@ def _execute_workflow(
         session_id=session.session_id,
         run_id=run_id,
         process_video=process_video,
+        timeline_source=profile.get("timeline_source", "manual"),
     )
     if profiler is not None:
         binding_elapsed = time.perf_counter() - profiler.started_perf_counter
@@ -263,8 +273,12 @@ def _execute_workflow(
         "--poomsae-spec",
         config_paths["poomsae_spec"],
         "--reference-timeline",
-        config_paths["movement_timeline"],
+        config_paths.get("reference_movement_timeline", config_paths["movement_timeline"]),
         *(arg for video in browser_videos for arg in ("--camera", f"{video['camera_id']}={video['path']}")),
+        *(
+            ("--output-timeline", config_paths["movement_timeline"], "--timeline-id", f"{run_id}-automatic-timeline")
+            if profile.get("timeline_source", "manual") == "automatic" else ()
+        ),
         "--output-json",
         outputs["automatic_segmentation"],
         "--output-csv",
@@ -288,6 +302,7 @@ def _execute_workflow(
         config_paths["movement_timeline"],
         "--diagnostic-profile",
         config_paths["diagnostic_profile"],
+        "--measurements-only",
         "--output-json",
         outputs["wholebody_diagnostics"],
         "--output-csv",
@@ -314,26 +329,37 @@ def _execute_workflow(
         if outputs["athlete_direction_reference"].is_file()
         else ()
     )
+    foot_length = profile.get("athlete_foot_length_m")
     run_stage(
-        "Kapsamlı Taegeuk 1 teknik-doğruluk teşhisleri (puan değil)",
-        "scripts/run_technical_accuracy_diagnostics.py",
+        "Kaynaklı teknik kurallar (inceleme adayı, puan değil)",
+        "scripts/run_technique_rules.py",
         "--pose",
         pose_path,
         "--poomsae-spec",
         config_paths["poomsae_spec"],
         "--timeline",
         config_paths["movement_timeline"],
-        "--profile",
-        config_paths["accuracy_diagnostic_profile"],
-        "--wholebody-diagnostics",
-        outputs["wholebody_diagnostics"],
+        "--catalogue",
+        config_paths["technique_rule_catalogue"],
         *direction_args,
+        *(("--foot-length-m", str(foot_length)) if foot_length is not None else ()),
         "--output-json",
-        outputs["technical_accuracy_diagnostics"],
-        "--coverage-csv",
-        outputs["technical_accuracy_coverage"],
-        "--landmark-coverage-csv",
-        outputs["technical_accuracy_landmark_coverage"],
+        outputs["technique_rules"],
+        "--output-csv",
+        outputs["technique_rules_csv"],
+        "--output-events",
+        outputs["decision_evidence_events"],
+    )
+    run_stage(
+        "Teknik kural görüntüleri",
+        "scripts/render_rule_review.py",
+        "--report",
+        outputs["technique_rules"],
+        *(arg for video in videos for arg in ("--camera", f"{video['camera_id']}={video['path']}")),
+        "--keypoints-2d",
+        keypoints_2d_csv,
+        "--output-dir",
+        outputs["technique_rule_pictures"],
     )
     run_stage(
         "Hareket ve faz kanıtları",
@@ -348,36 +374,6 @@ def _execute_workflow(
         outputs["movement_evidence"],
         "--output-csv",
         outputs["movement_evidence_csv"],
-    )
-    run_stage(
-        "Duraklama, yanlış hareket ve yanlış duruş teşhisleri",
-        "scripts/run_categorical_poomsae_diagnostics.py",
-        "--wholebody-diagnostics",
-        outputs["wholebody_diagnostics"],
-        "--poomsae-spec",
-        config_paths["poomsae_spec"],
-        "--timeline",
-        config_paths["movement_timeline"],
-        "--diagnostic-profile",
-        config_paths["diagnostic_profile"],
-        "--output",
-        outputs["categorical_diagnostics"],
-    )
-    run_stage(
-        "Hareket bazlı teknik uygunluk ve güven füzyonu (puan değil)",
-        "scripts/build_poomsae_technical_conformance.py",
-        "--technical-accuracy-diagnostics",
-        outputs["technical_accuracy_diagnostics"],
-        "--wholebody-diagnostics",
-        outputs["wholebody_diagnostics"],
-        "--categorical-diagnostics",
-        outputs["categorical_diagnostics"],
-        "--poomsae-spec",
-        config_paths["poomsae_spec"],
-        "--timeline",
-        config_paths["movement_timeline"],
-        "--output",
-        outputs["technical_conformance"],
     )
     run_stage(
         "Presentation teşhisleri (puan değil)",
@@ -404,38 +400,6 @@ def _execute_workflow(
         outputs["wholebody_diagnostics"],
         "--output",
         outputs["rule_scoring_readiness"],
-    )
-    run_stage(
-        "Kaynak-bağlı Accuracy kararları",
-        "scripts/build_source_bound_accuracy_decisions.py",
-        "--wholebody-diagnostics",
-        outputs["wholebody_diagnostics"],
-        "--poomsae-spec",
-        config_paths["poomsae_spec"],
-        "--timeline",
-        config_paths["movement_timeline"],
-        "--accuracy-profile",
-        config_paths["accuracy_profile"],
-        "--observations",
-        outputs["categorical_diagnostics"],
-        "--output-json",
-        outputs["accuracy_decisions"],
-    )
-    run_stage(
-        "Kararları görsel kanıt olaylarına dönüştürme",
-        "scripts/build_poomsae_evidence_events.py",
-        "--accuracy-decisions",
-        outputs["accuracy_decisions"],
-        "--poomsae-spec",
-        config_paths["poomsae_spec"],
-        "--timeline",
-        config_paths["movement_timeline"],
-        "--wholebody-diagnostics",
-        outputs["wholebody_diagnostics"],
-        "--technical-accuracy-diagnostics",
-        outputs["technical_accuracy_diagnostics"],
-        "--output",
-        outputs["decision_evidence_events"],
     )
     error_video_args: list[str | Path] = []
     for video in videos:
@@ -466,18 +430,12 @@ def _execute_workflow(
         outputs["movement_evidence"],
         "--readiness",
         outputs["rule_scoring_readiness"],
-        "--wholebody-diagnostics",
-        outputs["wholebody_diagnostics"],
-        "--technical-accuracy-diagnostics",
-        outputs["technical_accuracy_diagnostics"],
-        "--accuracy-decisions",
-        outputs["accuracy_decisions"],
+        "--technique-rules",
+        outputs["technique_rules"],
+        "--technique-rule-pictures",
+        outputs["technique_rule_pictures"],
         "--decision-evidence-events",
         outputs["decision_evidence_events"],
-        "--categorical-diagnostics",
-        outputs["categorical_diagnostics"],
-        "--technical-conformance",
-        outputs["technical_conformance"],
         "--presentation-diagnostics",
         outputs["presentation_diagnostics"],
         "--automatic-segmentation",
@@ -580,11 +538,19 @@ def _execute_workflow(
 def _load_profile(path: Path) -> dict[str, Any]:
     _require_file(path, "workflow profile")
     payload = load_yaml_mapping(path, label="workflow profile")
-    if set(payload) != _PROFILE_KEYS:
+    keys = set(payload) - _OPTIONAL_PROFILE_KEYS
+    if keys != _PROFILE_KEYS:
         raise WorkflowError(
             "Workflow profile keys are invalid; "
-            f"missing={sorted(_PROFILE_KEYS - set(payload))}, unexpected={sorted(set(payload) - _PROFILE_KEYS)}"
+            f"missing={sorted(_PROFILE_KEYS - keys)}, unexpected={sorted(keys - _PROFILE_KEYS)}"
         )
+    payload.setdefault("timeline_source", "manual")
+    if payload["timeline_source"] not in _TIMELINE_SOURCES:
+        raise WorkflowError(f"timeline_source must be one of {sorted(_TIMELINE_SOURCES)}.")
+    foot_length = payload.get("athlete_foot_length_m")
+    if foot_length is not None:
+        if isinstance(foot_length, bool) or not isinstance(foot_length, (int, float)) or not 0.15 <= foot_length <= 0.40:
+            raise WorkflowError("athlete_foot_length_m must be metres measured with a ruler (0.15-0.40).")
     if payload["schema_version"] != 1 or payload["profile_id"] != path.stem:
         raise WorkflowError("Workflow profile schema_version/profile_id is invalid.")
     for key in _PATH_KEYS:
@@ -649,6 +615,7 @@ def _snapshot_configuration(
     session_id: str,
     run_id: str,
     process_video: bool,
+    timeline_source: str = "manual",
 ) -> dict[str, Path]:
     config_root = run_root / "config"
     config_root.mkdir(parents=True, exist_ok=True)
@@ -659,7 +626,7 @@ def _snapshot_configuration(
         "movement_timeline": config_root / "movement_timeline.yaml",
         "diagnostic_profile": config_root / "wholebody_diagnostic_profile.yaml",
         "accuracy_diagnostic_profile": config_root / "technical_accuracy_diagnostic_profile.yaml",
-        "accuracy_profile": config_root / "accuracy_profile.yaml",
+        "technique_rule_catalogue": config_root / "technique_rule_catalogue.yaml",
     }
     copies = {
         "workflow_profile": profile_path,
@@ -667,7 +634,7 @@ def _snapshot_configuration(
         "poomsae_spec": paths["poomsae_spec"],
         "diagnostic_profile": paths["diagnostic_profile"],
         "accuracy_diagnostic_profile": paths["accuracy_diagnostic_profile"],
-        "accuracy_profile": paths["accuracy_profile"],
+        "technique_rule_catalogue": paths["technique_rule_catalogue"],
     }
     for key, source in copies.items():
         shutil.copyfile(source, snapshots[key])
@@ -689,6 +656,12 @@ def _snapshot_configuration(
 
     spec = load_poomsae_spec(snapshots["poomsae_spec"])
     load_movement_timeline(snapshots["movement_timeline"], spec)
+    if timeline_source == "automatic":
+        # The labelled timeline becomes the comparison reference; the automatic
+        # segmentation stage writes the timeline the rules read to the usual path.
+        reference = config_root / "reference_movement_timeline.yaml"
+        snapshots["movement_timeline"].replace(reference)
+        snapshots["reference_movement_timeline"] = reference
     return snapshots
 
 
@@ -772,16 +745,14 @@ def _build_summary(
     config_paths: dict[str, Path],
     outputs: dict[str, Path],
 ) -> dict[str, Any]:
-    decisions = _read_json(outputs["accuracy_decisions"])
     readiness = _read_json(outputs["rule_scoring_readiness"])
     diagnostics = _read_json(outputs["wholebody_diagnostics"])
-    categorical = _read_json(outputs["categorical_diagnostics"])
-    technical_conformance = _read_json(outputs["technical_conformance"])
-    technical_accuracy = _read_json(outputs["technical_accuracy_diagnostics"])
     presentation = _read_json(outputs["presentation_diagnostics"])
     automatic_segmentation = _read_json(outputs["automatic_segmentation"])
+    technique_rules = _read_json(outputs["technique_rules"])
+    rule_summary = technique_rules["summary"]
+    rule_states = rule_summary["state_counts"]
     timeline = yaml.safe_load(config_paths["movement_timeline"].read_text(encoding="utf-8"))
-    summary = decisions.get("summary", {})
     coverage = timeline["coverage"]
     expected_count = len(coverage["observed_movement_ids"]) + len(coverage["missing_movement_ids"])
     selected_ids = list(coverage["observed_movement_ids"])
@@ -792,11 +763,7 @@ def _build_summary(
         selected_ids[0] if len(selected_ids) == 1 else f"{selected_ids[0]}-{selected_ids[-1]}"
     )
     selected_scope_id = "current_recording_" + "_".join(item.lower() for item in selected_ids)
-    diagnostic_summary = diagnostics.get("summary", {})
     diagnostic_coverage = diagnostics.get("coverage", {})
-    categorical_summary = categorical.get("summary", {})
-    technical_summary = technical_conformance.get("summary", {})
-    technical_accuracy_summary = technical_accuracy.get("summary", {})
     presentation_components = presentation.get("components", {})
     presentation_requested = sum(
         int(component.get("requested_metric_count", 0))
@@ -807,13 +774,6 @@ def _build_summary(
         for component in presentation_components.values()
     )
     automatic_summary = automatic_segmentation.get("summary", {})
-    accuracy_score = decisions.get("accuracy_score")
-    partial = decisions.get("observed_scope_provisional_deduction_total")
-    accuracy_evaluation_status = decisions.get("accuracy_evaluation_status")
-    if partial is not None:
-        status = "provisional_observed_scope_analysis_generated"
-    else:
-        status = "diagnostics_only_no_score"
     bindings = {
         "profile": {"path": str(profile_path), "sha256": _sha256(profile_path)},
         "pose": {"path": str(pose_path.resolve()), "sha256": _sha256(pose_path)},
@@ -824,7 +784,7 @@ def _build_summary(
     return {
         "schema_version": 1,
         "workflow": "tk3d_source_bound_poomsae_scoring_v1",
-        "status": status,
+        "status": "rule_candidates_for_review_no_score",
         "mode": "process_video_then_score" if process_video else "score_verified_pose",
         "profile_id": profile["profile_id"],
         "run": {"run_id": run_id, "root": str(run_root.resolve())},
@@ -843,17 +803,17 @@ def _build_summary(
             "missing_movement_ids": coverage["missing_movement_ids"],
         },
         "results": {
-            "result_kind": decisions.get("result_kind"),
-            "accuracy_evaluation_status": accuracy_evaluation_status,
-            "accuracy_score_unavailable_reason": decisions.get("accuracy_score_unavailable_reason"),
-            "accuracy_score": accuracy_score,
-            "official_score_status": decisions.get("official_score_status"),
-            "official_score": decisions.get("official_score"),
-            "provisional_deduction_status": decisions.get("provisional_deduction_status"),
-            "observed_scope_provisional_deduction_total": partial,
-            "confirmed_numeric_minor_count": int(summary.get("confirmed_numeric_minor_count", 0)),
-            "not_measurable_count": int(summary.get("not_measurable_count", 0)),
-            "boundary_uncertain_count": int(summary.get("boundary_uncertain_count", 0)),
+            "result_kind": "technique_rule_review_candidates",
+            "accuracy_score": None,
+            "official_score": None,
+            "technique_rule_catalogue": technique_rules["catalogue"],
+            "technique_rule_count": int(rule_summary["rule_count"]),
+            "technique_rule_deciding_count": int(rule_summary["deciding_rule_count"]),
+            "technique_rule_candidate_group_count": int(rule_summary["candidate_group_count"]),
+            "technique_rule_boundary_count": int(rule_states.get("boundary", 0)),
+            "technique_rule_conforms_count": int(rule_states.get("conforms", 0)),
+            "technique_rule_measured_only_count": int(rule_states.get("measured_only", 0)),
+            "technique_rule_not_measurable_count": int(rule_states.get("not_measurable", 0)),
             "automatic_segmentation_expected_count": int(
                 automatic_summary.get("expected_movement_count", 0)
             ),
@@ -874,52 +834,11 @@ def _build_summary(
             "automatic_segmentation_phase_anchor_mae_frames": automatic_summary.get(
                 "phase_anchor_mae_frames"
             ),
-            "applied_categorical_count": int(summary.get("applied_categorical_count", 0)),
             "wholebody_thresholded_metric_count": int(
                 diagnostic_coverage.get("thresholded_metric_count", 0)
             ),
             "wholebody_measurable_metric_count": int(
                 diagnostic_coverage.get("measurable_metric_count", 0)
-            ),
-            "diagnostic_review_candidate_count": int(
-                diagnostic_summary.get("review_candidate_count", 0)
-            ),
-            "categorical_mismatch_candidate_count": int(
-                categorical_summary.get("mismatch_candidate_count", 0)
-            ),
-            "categorical_pause_observation_count": int(
-                categorical_summary.get("pause_observation_count", 0)
-            ),
-            "technical_conformance_movement_count": int(
-                technical_summary.get("movement_count", 0)
-            ),
-            "technical_conformance_review_required_count": int(
-                technical_summary.get("review_required_count", 0)
-            ),
-            "technical_conformance_mismatch_candidate_count": int(
-                technical_summary.get("mismatch_candidate_count", 0)
-            ),
-            "technical_conformance_consistent_within_measured_scope_count": int(
-                technical_summary.get("consistent_within_measured_scope_count", 0)
-            ),
-            "technical_conformance_expected_criterion_count": int(
-                technical_summary.get("expected_criterion_count", 0)
-            ),
-            "technical_conformance_measurable_criterion_count": int(
-                technical_summary.get("measurable_criterion_count", 0)
-            ),
-            "technical_conformance_threshold_evaluable_criterion_count": int(
-                technical_summary.get("threshold_evaluable_criterion_count", 0)
-            ),
-            "technical_accuracy_rule_count": int(technical_accuracy_summary.get("rule_count", 0)),
-            "technical_accuracy_active_diagnostic_rule_count": int(
-                technical_accuracy_summary.get("active_diagnostic_rule_count", 0)
-            ),
-            "technical_accuracy_temporary_candidate_count": int(
-                technical_accuracy_summary.get("temporary_candidate_count", 0)
-            ),
-            "technical_accuracy_score_effect_count": int(
-                technical_accuracy_summary.get("score_effect_count", 0)
             ),
             "presentation_measurable_proxy_count": presentation_measurable,
             "presentation_requested_proxy_count": presentation_requested,
@@ -928,9 +847,8 @@ def _build_summary(
             "official_scoring_ready": bool(readiness.get("official_scoring_ready", False)),
         },
         "interpretation": (
-            "This workflow emits diagnostics and provisional observed-scope deduction analysis. "
-            "Eligibility for a separate full evaluation does not mean that evaluation ran. "
-            "No Accuracy or official score is produced by this workflow."
+            "The technique-rule catalogue is the only rule layer. Its candidates need expert review. "
+            "No deduction, Accuracy or official score is produced by this workflow."
         ),
         "outputs": {key: str(path.resolve()) for key, path in outputs.items() if key != "summary"},
         "bindings": bindings,
@@ -950,16 +868,13 @@ def _output_paths(run_root: Path) -> dict[str, Path]:
         "wholebody_metrics": run_root / "csv" / "wholebody_metrics.csv",
         "athlete_direction_reference_status": run_root / "json" / "athlete_local_direction_reference_status.json",
         "athlete_direction_reference": run_root / "json" / "athlete_local_direction_reference.json",
-        "technical_accuracy_diagnostics": run_root / "json" / "technical_accuracy_diagnostics_report.json",
-        "technical_accuracy_coverage": run_root / "csv" / "technical_accuracy_coverage_matrix.csv",
-        "technical_accuracy_landmark_coverage": run_root / "csv" / "technical_accuracy_landmark_coverage.csv",
+        "technique_rules": run_root / "json" / "technique_rules_report.json",
+        "technique_rules_csv": run_root / "csv" / "technique_rules.csv",
+        "technique_rule_pictures": run_root / "review" / "technique_rules",
         "movement_evidence": run_root / "json" / "movement_evidence_report.json",
         "movement_evidence_csv": run_root / "csv" / "movement_evidence.csv",
-        "categorical_diagnostics": run_root / "json" / "categorical_diagnostics_report.json",
-        "technical_conformance": run_root / "json" / "technical_conformance_report.json",
         "presentation_diagnostics": run_root / "json" / "presentation_diagnostics_report.json",
         "rule_scoring_readiness": run_root / "json" / "rule_scoring_readiness.json",
-        "accuracy_decisions": run_root / "json" / "source_bound_accuracy_decisions.json",
         "decision_evidence_events": run_root / "json" / "decision_evidence_events.json",
         "annotated_error_video": run_root / "videos" / "poomsae_scoring_annotated.mp4",
         "annotated_error_video_manifest": run_root / "videos" / "poomsae_scoring_annotated_manifest.json",

@@ -10,6 +10,7 @@ from urllib.parse import quote
 
 import cv2
 import numpy as np
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -19,6 +20,7 @@ from src.artifact_io import sha256_file  # noqa: E402
 from src.artifact_contracts import load_run_bound_main_3d_artifact  # noqa: E402
 from src.poomsae_scoring import (  # noqa: E402
     build_automatic_segmentation_diagnostics,
+    build_segmentation_timeline,
     load_movement_timeline,
     load_poomsae_spec,
 )
@@ -37,6 +39,8 @@ def main() -> None:
     parser.add_argument("--camera", action="append", default=[], metavar="NAME=VIDEO", help="Browser-compatible MP4/WebM for the review; repeat per camera.")
     parser.add_argument("--output-json", required=True)
     parser.add_argument("--output-csv", required=True)
+    parser.add_argument("--output-timeline", help="Optional automatic MovementTimeline YAML for the rules (stand-alone, no labels).")
+    parser.add_argument("--timeline-id", help="timeline_id of --output-timeline (default: derived from the pose run).")
     args = parser.parse_args()
 
     pose_path = _resolve(args.pose)
@@ -56,7 +60,8 @@ def main() -> None:
     for path in (pose_path, spec_path, *([timeline_path] if timeline_path else []), *videos.values()):
         if not path.is_file():
             raise SystemExit(f"Input file is missing: {path}")
-    outputs = [output_json, output_csv, *([output_html] if output_html else [])]
+    output_timeline = _resolve(args.output_timeline) if args.output_timeline else None
+    outputs = [output_json, output_csv, *([output_html] if output_html else []), *([output_timeline] if output_timeline else [])]
     if len(set(outputs)) != len(outputs):
         raise SystemExit("Output paths must be distinct")
     for path in outputs:
@@ -89,6 +94,21 @@ def main() -> None:
         "reference_timeline": {"path": str(timeline_path), "sha256": _sha256(timeline_path)} if timeline_path else None,
         "videos": {name: {"path": str(path), "sha256": _sha256(path)} for name, path in videos.items()},
     }
+    automatic = None
+    if output_timeline is not None:
+        automatic = build_segmentation_timeline(
+            report,
+            spec,
+            source_binding={
+                "session_id": pose_payload.get("session_id"),
+                "run_id": pose_payload.get("run_id"),
+                "pose_file": pose_path.name,
+                "pose_file_sha256": pose_sha256,
+            },
+            timeline_id=args.timeline_id or f"automatic-{pose_payload.get('run_id')}",
+        )
+        # The rules read this timeline; reports bound to it name it as theirs.
+        report["output_timeline_id"] = automatic["timeline_id"]
     report["review_binding"] = build_fixation_review_binding(report)
     page = None
     if output_html is not None:
@@ -104,8 +124,14 @@ def main() -> None:
         if rows:
             writer.writeheader()
             writer.writerows(rows)
+    if output_timeline is not None:
+        output_timeline.parent.mkdir(parents=True, exist_ok=True)
+        with output_timeline.open("x", encoding="utf-8", newline="\n") as stream:
+            yaml.safe_dump(automatic, stream, sort_keys=False, allow_unicode=True)
     print(output_json)
     print(output_csv)
+    if output_timeline is not None:
+        print(output_timeline)
     if output_html is not None:
         output_html.parent.mkdir(parents=True, exist_ok=True)
         with output_html.open("x", encoding="utf-8") as stream:

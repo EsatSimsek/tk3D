@@ -302,7 +302,7 @@ _RECORDS: tuple[MetricSpec, ...] = (
     _m("head_target_yaw_error_deg", "deg", _HEAD_FACING, _FIX, "head"),
     _m("head_torso_relative_yaw_deg", "deg", (*_HEAD_FACING, "shoulder:both", "leg:both"), _FIX, _RL, "wholebody_alias", alias_of="head_torso_yaw_mismatch_deg"),
     _m("head_roll_relative_shoulders_deg", "deg", (_EYES, "shoulder:both"), _FIX, _RL, "rule_layer"),
-    _m("head_pitch_relative_torso_deg", "deg", (_BROWS, _CHIN, "torso"), _FIX, _RL, "rule_layer"),
+    _m("head_pitch_relative_torso_deg", "deg", (_BROWS, _CHIN, "ear:both", "torso"), _FIX, _RL, "rule_layer"),
     _m("head_fixation_orientation_dispersion_p95_deg", "deg", ("ear:both",), _HOLD, _RL, "rule_layer"),
     _m("head_post_fixation_drift_deg", "deg", ("ear:both",), _HOLD, _RL, "rule_layer"),
     _m("head_turn_completion_state", "bool", ("ear:both",), _HOLD, "head"),
@@ -369,15 +369,16 @@ _RECORDS: tuple[MetricSpec, ...] = (
     _m("lower_body_fixation_dispersion", "leg_length", _LOWER_SPAN, _HOLD, "lower"),
     _m("lower_body_geometry_quality", "ratio", ("leg:both",), _FIX, "quality_metric"),
     # kick
-    _m("chamber_knee_height_body_ratio", "leg_length", ("hip:kick", "knee:kick", "leg:lead"), _KICK, "lower", applies_to="kick"),
-    _m("chamber_hip_flexion_deg", "deg", ("shoulder:kick", "hip:kick", "knee:kick"), _KICK, "ungated", applies_to="kick"),
+    # Chamber metrics read the chamber frame, chosen from the kicking leg's knee angle.
+    _m("chamber_knee_height_body_ratio", "leg_length", ("leg:kick", "leg:lead"), _KICK, "lower", applies_to="kick"),
+    _m("chamber_hip_flexion_deg", "deg", ("shoulder:kick", "leg:kick"), _KICK, "ungated", applies_to="kick"),
     _m("chamber_knee_flexion_deg", "deg", ("leg:kick",), _KICK, "lower", applies_to="kick"),
-    _m("support_leg_stability", "leg_length", ("ankle:rear", "leg:lead"), _KICK, "lower", applies_to="kick"),
+    _m("support_leg_stability", "leg_length", ("ankle:rear", "leg:lead", "leg:kick"), _KICK, "lower", applies_to="kick"),
     _m("kick_extension_deg", "deg", ("leg:kick",), _KICK, "lower", applies_to="kick"),
     _m("kick_target_height_body_ratio", "leg_length", ("ankle:kick", "hip:kick", "leg:lead"), _KICK, "lower", applies_to="kick"),
     _m("kick_direction_error_deg", "deg", _NONE, _FIX, "lower", "placeholder", applies_to="kick"),
     _m("kick_retraction_state", "bool", ("leg:kick",), _KICK, "lower", applies_to="kick"),
-    _m("kick_landing_stance_restoration", "bool", ("ankle:kick",), _KICK, "stance", applies_to="kick"),
+    _m("kick_landing_stance_restoration", "bool", ("ankle:kick", "ankle:rear"), _KICK, "stance", applies_to="kick"),
     # upper_body
     _m("active_arm_side_match", "bool", _ARM_DISPLACEMENT, _PE, "upper"),
     _m("reaction_or_chamber_arm_side_match", "bool", _NONE, _CONTRACT, "reaction_hand"),
@@ -408,6 +409,7 @@ _RECORDS: tuple[MetricSpec, ...] = (
     _m("fist_or_hand_orientation_proxy_deg", "deg", (*_WRIST_FRAME, *_FORWARD_SIGN), _FIX, "active_hand"),
     _m("fist_target_direction_error_deg", "deg", ("hand_wrist:active", "hand_middle_mcp:active"), _FIX, "active_hand"),
     _m("fist_target_height_error_body_ratio", "torso_length", ("palm:active", "torso", "technique_target:active"), _FIX, "active_hand"),
+    # Across the movement direction, not the shoulder line: an opened torso is correct.
     _m("fist_target_lateral_error_body_ratio", "shoulder_width", ("palm:active", "torso", "technique_target:active"), _FIX, "active_hand"),
     _m("fist_target_depth_error_body_ratio", "arm_length", _NONE, _FIX, "active_hand", "placeholder"),
     _m("hand_shape_observability", "bool", ("hand:active",), _FIX, "active_hand"),
@@ -436,8 +438,8 @@ _RECORDS: tuple[MetricSpec, ...] = (
     _m("fixation_hold_onset_delay_sec", "sec", _HOLD_CHANNELS, _TAIL, "phase"),
     _m("phase_evidence_quality", "ratio", _NONE, _CONTRACT, "quality_metric"),
     # transition
-    _m("expected_direction_change_match", "bool", ("foot:lead", "foot:rear"), _FIX, "phase"),
-    _m("rotation_direction_sign_match", "bool", ("foot:lead", "foot:rear"), _FIX, "phase"),
+    _m("expected_direction_change_match", "bool", (*_HEAD_FACING, "foot:lead"), _FIX, "phase"),
+    _m("rotation_direction_sign_match", "bool", (*_HEAD_FACING, "foot:lead"), _FIX, "phase"),
     _m("moving_foot_match", "bool", _FOOT_DISPLACEMENT, _PF, "stance"),
     _m("support_or_pivot_foot_match", "bool", _FOOT_DISPLACEMENT, _PF, "stance"),
     _m("step_direction_error_deg", "deg", ("foot:lead", "foot:rear"), _FIX, "stance"),
@@ -507,14 +509,20 @@ def _profile_limits(profile: dict[str, Any]) -> dict[str, float]:
         "head_settled_deg": float(thresholds["head_fixation_orientation_dispersion_p95_deg"]["value"]),
         "torso_settled_deg": float(thresholds["torso_fixation_orientation_dispersion_p95_deg"]["value"]),
         "pelvis_settled_deg": float(thresholds["pelvis_fixation_orientation_dispersion_p95_deg"]["value"]),
-        "stance_direction_deg": float(thresholds["stance_axis_target_yaw_error_deg"]["value"]),
         "late_correction_ratio": float(thresholds["late_post_fixation_correction"]["value"]),
         "hand_still_ratio": float(thresholds["active_hand_fixation_stability"]["value"]),
         "foot_still_ratio": float(thresholds["foot_fixation_slip_body_ratio"]["value"]),
         "reaction_hip_ratio": float(thresholds["reaction_hand_target_distance_body_ratio"]["value"]),
         "group_quality_ratio": float(profile["quality_gates"]["min_group_valid_ratio"]),
+        "kick_retraction_deg": float(profile["quality_gates"]["kick_retraction_min_deg"]),
+        "kick_landing_floor_m": float(profile["quality_gates"]["kick_landing_floor_tolerance_m"]),
     }
 
+
+# Taegeuk 1 movement directions are 90 degrees apart, so beyond 45 degrees the athlete
+# faces another direction. This is the spec's geometry, not a judging tolerance.
+MOVEMENT_DIRECTION_SPACING_DEG = 90.0
+FACING_SECTOR_HALF_WIDTH_DEG = MOVEMENT_DIRECTION_SPACING_DEG / 2.0
 
 # Signed relative to the athlete's anatomical right (e.g. right shoulder higher is
 # positive), not to the technique's active side: mirroring the athlete flips their
@@ -591,8 +599,10 @@ def measure_observable_accuracy_metrics(
     hold = None if signals is None else observe_hold(signals, start, fixation, end)
     hold_observed = hold is not None and hold["status"] == "hold_observed"
     hold_frames = post_fixation_hold_frames(segment, profile, hold_onset=hold["onset_frame"] if hold_observed else None)
-    # Only "left the pose before the next movement started" needs the whole tail.
+    # Only "left the pose before the next movement started" needs the whole tail. It
+    # starts at the observed hold: at the fixation anchor the hand is still arriving.
     tail_frames = np.arange(fixation, end + 1, dtype=int)
+    leaving_frames = np.arange(hold["onset_frame"] if hold_observed else fixation, end + 1, dtype=int)
     transition_frames = np.arange(start, fixation + 1, dtype=int)
     windows = {
         FIXATION_ANCHOR: describe_frame_window(FIXATION_ANCHOR, fix_frames, radius_frames=radius),
@@ -647,7 +657,7 @@ def measure_observable_accuracy_metrics(
     def displacement_floor(name: str, expected: float | None, other: float | None) -> tuple[float, dict[str, Any]]:
         floor = limits[name]
         source, unit = NOISE_FLOOR_SOURCES[name]
-        applied = expected is not None and other is not None and max(expected, other) <= floor
+        applied = expected is not None and other is not None and abs(expected - other) <= floor
         return floor, {
             "noise_floor": {
                 "value": floor,
@@ -707,7 +717,7 @@ def measure_observable_accuracy_metrics(
     rear_displacement = _joint_displacement(arrays, prep_frames, fix_frames, f"{rear}_ankle", lead_leg_scale)
     put("lead_leg_side_match", lead in {"left", "right"})
     foot_floor, foot_floor_evidence = displacement_floor("foot_still_ratio", lead_displacement, rear_displacement)
-    below_floor_reason = "displacement_below_noise_floor" if foot_floor_evidence["noise_floor"]["applied"] else None
+    below_floor_reason = "displacement_difference_below_noise_floor" if foot_floor_evidence["noise_floor"]["applied"] else None
     put(
         "moving_foot_side_match",
         _side_displacement_match(contract["expected_moving_foot"], lead, lead_displacement, rear_displacement, noise_floor=foot_floor),
@@ -758,7 +768,7 @@ def measure_observable_accuracy_metrics(
 
     arm_floor, arm_floor_evidence = displacement_floor("hand_still_ratio", *_arm_side_displacements(arrays, prep_frames, exec_frames, active, reaction))
     arm_side = _arm_side_match(arrays, prep_frames, exec_frames, active, reaction, noise_floor=arm_floor)
-    arm_reason = "displacement_below_noise_floor" if arm_floor_evidence["noise_floor"]["applied"] else None
+    arm_reason = "displacement_difference_below_noise_floor" if arm_floor_evidence["noise_floor"]["applied"] else None
     put("active_arm_side_match", arm_side, window=("preparation_anchor", "execution_anchor"), reason=arm_reason, evidence=arm_floor_evidence)
     put("reaction_or_chamber_arm_side_match", active in {"left", "right"} and reaction in {"left", "right"} and active != reaction)
     put("shoulder_elevation_body_ratio", _median_scalar(arrays, fix_frames, lambda a, f: _shoulder_elevation(a, f, active)), window=FIXATION_ANCHOR)
@@ -793,7 +803,6 @@ def measure_observable_accuracy_metrics(
     put("active_hand_fixation_stability", active_hand_dispersion, window=POST_FIXATION_HOLD)
     put("reaction_hand_fixation_stability", reaction_hand_dispersion, window=POST_FIXATION_HOLD)
     put("fist_target_height_error_body_ratio", _technique_target_error(arrays, fix_frames, contract, active, "height"), window=FIXATION_ANCHOR)
-    put("fist_target_lateral_error_body_ratio", _technique_target_error(arrays, fix_frames, contract, active, "lateral"), window=FIXATION_ANCHOR)
     put("fist_target_depth_error_body_ratio", None, reason="missing_numeric_technique_depth_target")
 
     put("preparation_pose_observed", "preparation" in anchors)
@@ -808,7 +817,13 @@ def measure_observable_accuracy_metrics(
     put("reaction_hand_reaches_target_by_fixation", None if reaction_hip is None else reaction_hip <= limits["reaction_hip_ratio"], window=FIXATION_ANCHOR)
     put("head_torso_settle_offset", _settle_offset(arrays, transition_frames, "head", "shoulder", fps, limits["head_settled_deg"], limits["torso_settled_deg"]), window="segment_start_to_fixation")
     put("late_post_fixation_correction", _late_component_correction(arrays, hold_frames, active, active_arm_scale), window=POST_FIXATION_HOLD)
-    put("premature_next_movement_transition", _premature_transition(arrays, tail_frames, active, active_arm_scale, limits["late_correction_ratio"]), window=POST_FIXATION_TAIL)
+    put(
+        "premature_next_movement_transition",
+        _premature_transition(arrays, leaving_frames, active, active_arm_scale, limits["late_correction_ratio"]),
+        evidence={"window": describe_frame_window(
+            POST_FIXATION_TAIL, leaving_frames, starts_at="observed_hold_onset" if hold_observed else "fixation_anchor",
+        )},
+    )
     put("fixation_pose_stability", None if active_hand_dispersion is None or lower_dispersion is None else active_hand_dispersion <= limits["hand_still_ratio"] and lower_dispersion <= limits["foot_still_ratio"], window=POST_FIXATION_HOLD)
     # Final pose conforms when the stance and, where the contract states one, the knee
     # range both match. (It used to report only that the values existed.)
@@ -847,7 +862,7 @@ def measure_observable_accuracy_metrics(
     put("head_late_turn_state", not bool(head_settled) if head_settled is not None else None, window=POST_FIXATION_HOLD)
 
     _direction_metrics(result, put, arrays, contract, fix_frames, direction, active, limits)
-    _kick_metrics(result, put, arrays, contract, anchors, start, end, kick_side, rear, lead_leg_scale)
+    _kick_metrics(result, put, arrays, contract, anchors, start, end, kick_side, rear, lead_leg_scale, limits)
     # Without hold-detector signals there is no hold evidence at all; say so rather than
     # report a landmark failure or a missing hold.
     hold_reason = HOLD_SIGNALS_UNAVAILABLE_REASON if hold is None else hold["reason"]
@@ -882,7 +897,9 @@ def withhold_hold_metrics(result: dict[str, dict[str, Any]], hold: dict[str, Any
     for metric_id, measurement in result.items():
         window = (measurement.get("evidence") or {}).get("window")
         names = {item.get("name") for item in window} if isinstance(window, list) else {(window or {}).get("name")}
-        if POST_FIXATION_HOLD not in names or measurement.get("value") is None:
+        if metric_id != "premature_next_movement_transition" and POST_FIXATION_HOLD not in names:
+            continue
+        if measurement.get("value") is None:
             continue
         if METRIC_REGISTRY[metric_id].quality_group == "quality_metric":
             continue
@@ -913,6 +930,83 @@ def measure_athlete_forward_vector(
     return _unit(np.median(np.asarray(vectors, dtype=float), axis=0))
 
 
+def planted_ready_frames(
+    arrays: dict[str, Any], first_frame: int, fps: float, foot_still_ratio: float, *,
+    maximum_sec: float, minimum_sec: float,
+) -> np.ndarray:
+    """Frames right before ``first_frame`` in which both feet already stand in place.
+
+    A fixed window is not a ready stance: in the first half of a fixed 2 s window the
+    reference recording still showed the athlete walking in and placing the left foot.
+    Goes back from the first movement while both ankles stay within the profile's
+    "did not move" limit of their final position. Empty when the stance is too short
+    or the ankles are not seen.
+    """
+    minimum = max(3, int(round(minimum_sec * fps)))
+    last = np.arange(max(0, first_frame - minimum), first_frame, dtype=int)
+    nothing = np.arange(0, dtype=int)
+    if len(last) < minimum:
+        return nothing
+    sides = ("left", "right")
+    leg = _median_scalar(arrays, last, lambda a, f: _limb_scale(a, f, "leg", "left"))
+    feet = [_median_point(arrays, last, f"{side}_ankle") for side in sides]
+    if leg is None or any(foot is None for foot in feet):
+        return nothing
+    begin = first_frame
+    low = max(0, first_frame - int(round(maximum_sec * fps)))
+    for frame in range(first_frame - 1, low - 1, -1):
+        nearby = np.arange(max(low, frame - 2), min(first_frame, frame + 3), dtype=int)
+        now = [_median_point(arrays, nearby, f"{side}_ankle") for side in sides]
+        if any(
+            point is None or float(np.linalg.norm(point - foot)) > foot_still_ratio * leg
+            for point, foot in zip(now, feet, strict=True)
+        ):
+            break
+        begin = frame
+    frames = np.arange(begin, first_frame, dtype=int)
+    return frames if len(frames) >= minimum else nothing
+
+
+def measure_ready_forward_vector(
+    arrays: dict[str, Any], frames: np.ndarray, min_valid_ratio: float,
+) -> tuple[np.ndarray, dict[str, float]] | None:
+    """Ready-stance facing: the median heading of the torso, pelvis and foot bisector.
+
+    On the refined recording the torso alone had drifted about 6 degrees from the
+    planted feet by the time the first movement started. One drifting cue cannot
+    move the median of three. Needs at least two well-observed cues.
+    """
+
+    def feet(a: dict[str, Any], frame: int) -> np.ndarray | None:
+        axes = [_foot_axis(a, frame, side) for side in ("left", "right")]
+        if any(axis is None for axis in axes):
+            return None
+        flat = [_unit(np.asarray([axis[0], axis[1], 0.0])) for axis in axes]
+        return None if any(axis is None for axis in flat) else _unit(flat[0] + flat[1])
+
+    headings: dict[str, np.ndarray] = {}
+    for name, cue in (("torso", _torso_forward), ("pelvis", _pelvis_forward), ("feet", feet)):
+        values = [value for frame in frames if (value := cue(arrays, int(frame))) is not None]
+        if len(values) >= max(3, min_valid_ratio * len(frames)):
+            heading = _unit(np.median(np.asarray(values), axis=0))
+            if heading is not None:
+                headings[name] = heading
+    if len(headings) < 2:
+        return None
+    base = next(iter(headings.values()))
+    lateral = np.cross(np.asarray([0.0, 0.0, 1.0]), base)
+    angles = {
+        name: float(np.degrees(np.arctan2(np.dot(value, lateral), np.dot(value, base))))
+        for name, value in headings.items()
+    }
+    middle = np.radians(np.median(list(angles.values())))
+    forward = _unit(np.cos(middle) * base + np.sin(middle) * lateral)
+    if forward is None:
+        return None
+    centre = float(np.degrees(middle))
+    return forward, {name: angle - centre for name, angle in angles.items()}
+
+
 def _direction_metrics(result: dict[str, dict[str, Any]], put: Callable[..., None], arrays: dict[str, Any], contract: dict[str, Any], frames: np.ndarray, direction: dict[str, Any] | None, active: str | None, limits: dict[str, float]) -> None:
     ids = (
         "head_target_yaw_error_deg", "torso_target_yaw_error_deg", "pelvis_target_yaw_error_deg",
@@ -921,6 +1015,7 @@ def _direction_metrics(result: dict[str, dict[str, Any]], put: Callable[..., Non
         "fist_target_direction_error_deg", "expected_direction_change_match", "rotation_direction_sign_match",
         "step_direction_error_deg", "head_turn_direction_sign_match", "head_wrong_direction_stable_state",
         "kick_direction_error_deg", "expected_direction_contract_resolved",
+        "fist_target_lateral_error_body_ratio",
     )
     if direction is None:
         for metric_id in ids:
@@ -942,18 +1037,34 @@ def _direction_metrics(result: dict[str, dict[str, Any]], put: Callable[..., Non
     window = "fixation_anchor"
     for metric_id, vector in vectors.items():
         put(metric_id, _horizontal_angle(vector, target), window=window)
-    direction_ok = result["stance_axis_target_yaw_error_deg"]["value"]
+    head_error = result["head_target_yaw_error_deg"]["value"]
+    foot_error = result["front_foot_target_yaw_error_deg"]["value"]
+    # The line between the feet is not a facing direction: the stance width alone
+    # turns it by tens of degrees. Facing is read from the head and the lead foot.
+    for metric_id, limit in (
+        ("expected_direction_change_match", FACING_SECTOR_HALF_WIDTH_DEG),
+        ("rotation_direction_sign_match", MOVEMENT_DIRECTION_SPACING_DEG),
+    ):
+        match = _facing_within(limit, head_error, foot_error)
+        disagree = match is None and head_error is not None and foot_error is not None
+        put(metric_id, match, window=window, **({"reason": "facing_estimates_disagree"} if disagree else {}))
+    put("step_direction_error_deg", result["stance_axis_target_yaw_error_deg"]["value"], window=window)
     put(
-        "expected_direction_change_match",
-        None if direction_ok is None else direction_ok <= limits["stance_direction_deg"],
+        "fist_target_lateral_error_body_ratio",
+        _technique_target_error(arrays, frames, contract, active, "lateral", target=target),
         window=window,
     )
-    put("rotation_direction_sign_match", None if direction_ok is None else direction_ok <= 90.0, window=window)
-    put("step_direction_error_deg", direction_ok, window=window)
-    head_error = result["head_target_yaw_error_deg"]["value"]
     put("head_turn_direction_sign_match", None if head_error is None else head_error <= 90.0, window=window)
     put("head_wrong_direction_stable_state", None if head_error is None else head_error > 90.0, window=window)
     put("expected_direction_contract_resolved", True)
+
+
+def _facing_within(limit_deg: float, *errors: float | None) -> bool | None:
+    """True/False only when every facing estimate agrees; otherwise unmeasurable."""
+    if any(error is None for error in errors):
+        return None
+    inside = [float(error) <= limit_deg for error in errors]
+    return inside[0] if len(set(inside)) == 1 else None
 
 
 def gated_frames(measurement: dict[str, Any], segment: dict[str, Any]) -> tuple[np.ndarray, str]:
@@ -1028,23 +1139,54 @@ def apply_landmark_quality_gate(
             measurement["not_measurable_reason"] = "required_landmark_quality_below_minimum"
 
 
-def _kick_metrics(result: dict[str, dict[str, Any]], put: Callable[..., None], arrays: dict[str, Any], contract: dict[str, Any], anchors: dict[str, int], start: int, end: int, kick_side: str | None, support_side: str | None, leg_scale: float | None) -> None:
+def _kick_metrics(result: dict[str, dict[str, Any]], put: Callable[..., None], arrays: dict[str, Any], contract: dict[str, Any], anchors: dict[str, int], start: int, end: int, kick_side: str | None, support_side: str | None, leg_scale: float | None, limits: dict[str, float]) -> None:
     if "ap_chagi" not in contract["technique_types"] or kick_side not in {"left", "right"}:
         return
-    chamber = int(anchors.get("preparation", start))
-    apex = int(anchors.get("kick_apex", anchors.get("kick_execution", chamber)))
-    rechamber = int(anchors.get("rechamber", apex))
-    landing = int(anchors.get("landing", end))
-    put("chamber_knee_height_body_ratio", _knee_height(arrays, chamber, kick_side, leg_scale))
-    put("chamber_hip_flexion_deg", _hip_flexion(arrays, chamber, kick_side))
-    put("chamber_knee_flexion_deg", _median_scalar(arrays, _window(chamber, start, end, 2), lambda a, f: _leg_angle(a, f, kick_side)) if "preparation" in anchors else None, reason="missing_kick_preparation_anchor")
-    put("support_leg_stability", _joint_span(arrays, np.arange(chamber, apex + 1), f"{support_side}_ankle", leg_scale))
-    put("kick_extension_deg", _median_scalar(arrays, _window(apex, start, end, 2), lambda a, f: _leg_angle(a, f, kick_side)) if "kick_apex" in anchors or "kick_execution" in anchors else None, reason="missing_kick_execution_anchor")
-    if not ("preparation" in anchors and ("kick_apex" in anchors or "kick_execution" in anchors)):
-        put("support_leg_stability", None, reason="missing_kick_phase_anchors")
-    put("kick_target_height_body_ratio", _ankle_height(arrays, apex, kick_side, leg_scale))
-    put("kick_retraction_state", _leg_angle(arrays, rechamber, kick_side) is not None)
-    put("kick_landing_stance_restoration", _pt(arrays, landing, f"{kick_side}_ankle") is not None)
+    # The chamber is the folded knee before the snap: the most flexed knee between the
+    # foot leaving the floor and the kick's highest point. (The movement start is the
+    # athlete still standing, knee straight; reading the chamber there failed every kick.)
+    chamber = _kick_chamber_frame(arrays, anchors, kick_side)
+    apex = anchors.get("kick_apex")
+    rechamber = anchors.get("rechamber")
+    landing = anchors.get("landing")
+    missing = "missing_kick_phase_anchors"
+    put("chamber_knee_height_body_ratio", None if chamber is None else _knee_height(arrays, chamber, kick_side, leg_scale), reason=missing)
+    put("chamber_hip_flexion_deg", None if chamber is None else _hip_flexion(arrays, chamber, kick_side), reason=missing)
+    put("chamber_knee_flexion_deg", None if chamber is None else _median_scalar(arrays, _window(chamber, start, end, 2), lambda a, f: _leg_angle(a, f, kick_side)), reason=missing)
+    put("support_leg_stability", None if chamber is None or apex is None else _joint_span(arrays, np.arange(chamber, int(apex) + 1), f"{support_side}_ankle", leg_scale), reason=missing)
+    put("kick_extension_deg", None if apex is None else _median_scalar(arrays, _window(int(apex), start, end, 2), lambda a, f: _leg_angle(a, f, kick_side)), reason="missing_kick_execution_anchor")
+    put("kick_target_height_body_ratio", None if apex is None else _ankle_height(arrays, int(apex), kick_side, leg_scale), reason=missing)
+    put("kick_retraction_state", _kick_retracted(arrays, apex, rechamber, landing, kick_side, limits["kick_retraction_deg"]), reason=missing)
+    put("kick_landing_stance_restoration", _kick_landed(arrays, landing, end, kick_side, support_side, limits["kick_landing_floor_m"]), reason=missing)
+
+
+def _kick_chamber_frame(arrays: dict[str, Any], anchors: dict[str, int], side: str) -> int | None:
+    lift, apex = anchors.get("kick_execution"), anchors.get("kick_apex")
+    if lift is None or apex is None or int(apex) < int(lift):
+        return None
+    angles = [(_leg_angle(arrays, frame, side), frame) for frame in range(int(lift), int(apex) + 1)]
+    angles = [(angle, frame) for angle, frame in angles if angle is not None]
+    return None if not angles else min(angles)[1]
+
+
+def _kick_retracted(arrays: dict[str, Any], apex: int | None, rechamber: int | None, landing: int | None, side: str, minimum_deg: float) -> bool | None:
+    if apex is None or landing is None or int(landing) <= int(apex):
+        return None
+    extended = _leg_angle(arrays, int(apex), side)
+    folded = [angle for frame in range(int(rechamber if rechamber is not None else apex), int(landing) + 1)
+              if (angle := _leg_angle(arrays, frame, side)) is not None]
+    if extended is None or not folded:
+        return None
+    return extended - min(folded) >= minimum_deg
+
+
+def _kick_landed(arrays: dict[str, Any], landing: int | None, end: int, side: str, support: str | None, tolerance_m: float) -> bool | None:
+    if landing is None or support not in {"left", "right"}:
+        return None
+    frames = range(int(landing), min(int(end), int(landing) + 5) + 1)
+    gaps = [abs(float(kick[2] - base[2])) for frame in frames
+            if (kick := _pt(arrays, frame, f"{side}_ankle")) is not None and (base := _pt(arrays, frame, f"{support}_ankle")) is not None]
+    return None if len(gaps) < 3 else float(np.median(gaps)) <= tolerance_m
 
 
 def _window(anchor: int, start: int, end: int, radius: int) -> np.ndarray:
@@ -1393,21 +1535,20 @@ def _side_displacement_match(
     noise_floor: float,
     support: bool = False,
 ) -> bool | None:
-    """Which side moved more; None when neither side moved more than the noise floor.
+    """Which side moved more; None when the difference is within the noise floor.
 
     ``noise_floor`` is the profile's own "did not move" limit in the displacement's
-    unit. Comparing two displacements that are both inside it would turn jitter
-    into a left/right verdict, so the comparison is reported as unmeasurable.
+    unit. A smaller difference would turn jitter into a left/right verdict. Turning on
+    the spot also moves an ankle without a step: on the real M01 the ankles moved 5.5
+    and 7.9 cm while the athlete pivoted in place.
     """
     if expected is None:
         return None
     if expected != measured_side or expected_disp is None or other_disp is None:
         return None
-    if max(expected_disp, other_disp) <= noise_floor:
+    if abs(expected_disp - other_disp) <= max(noise_floor, 1e-8):
         return None
-    if abs(expected_disp - other_disp) <= 1e-8:
-        return None
-    return expected_disp <= other_disp if support else expected_disp >= other_disp
+    return (expected_disp < other_disp) if support else (expected_disp > other_disp)
 
 
 def _joint_displacement(arrays: dict[str, Any], before: np.ndarray, after: np.ndarray, joint: str, scale: float | None) -> float | None:
@@ -1501,7 +1642,7 @@ def _arm_side_displacements(arrays: dict[str, Any], before: np.ndarray, after: n
 
 def _arm_side_match(arrays: dict[str, Any], before: np.ndarray, after: np.ndarray, active: str | None, reaction: str | None, *, noise_floor: float) -> bool | None:
     active_move, reaction_move = _arm_side_displacements(arrays, before, after, active, reaction)
-    if active_move is None or reaction_move is None or max(active_move, reaction_move) <= noise_floor:
+    if active_move is None or reaction_move is None or abs(active_move - reaction_move) <= noise_floor:
         return None
     return active_move >= reaction_move
 
@@ -1664,7 +1805,10 @@ def _wrist_components(arrays: dict[str, Any], frames: np.ndarray, side: str | No
         if any(point is None for point in (elbow, wrist, middle, index, pinky)):
             continue
         forearm, hand = _unit(wrist - elbow), _unit(middle - wrist)
-        palm_lateral = _unit(index - pinky)
+        # The knuckle line slants (the index knuckle is further out), so only its part
+        # square to the hand is sideways; the raw line reads a straight wrist as bent.
+        knuckles = index - pinky
+        palm_lateral = None if hand is None else _unit(knuckles - float(np.dot(knuckles, hand)) * hand)
         palm_normal = _unit(np.cross(hand, palm_lateral)) if hand is not None and palm_lateral is not None else None
         total = _angle(forearm, hand)
         if total is None or palm_normal is None or palm_lateral is None:
@@ -1693,7 +1837,15 @@ def _hand_dispersion(arrays: dict[str, Any], frames: np.ndarray, side: str | Non
     return float(np.percentile(np.linalg.norm(np.asarray(values) - centre, axis=1), 95) / scale)
 
 
-def _technique_target_error(arrays: dict[str, Any], frames: np.ndarray, contract: dict[str, Any], side: str | None, component: str) -> float | None:
+def _technique_target_error(
+    arrays: dict[str, Any], frames: np.ndarray, contract: dict[str, Any], side: str | None, component: str,
+    *, target: np.ndarray | None = None,
+) -> float | None:
+    """Vertical error, or the lateral error across the movement direction ``target``."""
+    forward = None if target is None else _unit(np.asarray([target[0], target[1], 0.0], dtype=float))
+    if component != "height" and forward is None:
+        return None
+    lateral = None if forward is None else np.cross(forward, np.asarray([0.0, 0.0, 1.0]))
     values = []
     for frame in frames:
         hand = _hand_centre(arrays, int(frame), side)
@@ -1701,20 +1853,18 @@ def _technique_target_error(arrays: dict[str, Any], frames: np.ndarray, contract
         if hand is None or sc is None or hc is None:
             continue
         if contract["active_hand_expected_height"] == "above_forehead":
-            target = _cluster(arrays, int(frame), tuple(range(17, 27)))
+            point = _cluster(arrays, int(frame), tuple(range(17, 27)))
         elif contract["active_hand_expected_height"] == "below_pelvis":
-            target = (hc + _pt(arrays, int(frame), f"{side}_knee")) / 2.0 if side in {"left", "right"} and _pt(arrays, int(frame), f"{side}_knee") is not None else None
+            point = (hc + _pt(arrays, int(frame), f"{side}_knee")) / 2.0 if side in {"left", "right"} and _pt(arrays, int(frame), f"{side}_knee") is not None else None
         else:
-            target = (sc + hc) / 2.0
-        if target is None:
+            point = (sc + hc) / 2.0
+        if point is None:
             continue
         scale = _body_scale(arrays, int(frame)) if component == "height" else _shoulder_width(arrays, int(frame))
         if scale is None:
             continue
-        lateral = _orientation_line(arrays, int(frame), "shoulder")
-        if component != "height" and lateral is None:
-            continue
-        values.append(abs(float(hand[2] - target[2])) / scale if component == "height" else abs(float(np.dot(hand - target, lateral))) / scale)
+        offset = float(hand[2] - point[2]) if component == "height" else float(np.dot(hand - point, lateral))
+        values.append(abs(offset) / scale)
     return None if len(values) < 3 else float(np.median(values))
 
 

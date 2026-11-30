@@ -707,6 +707,18 @@ def test_wholebody_diagnostics_use_133_points_and_fail_closed() -> None:
     }
     report = build_wholebody_diagnostics(payload, spec, timeline, profile)
 
+    # The workflow only measures: same values and evidence coverage, no limit or candidate.
+    measured = build_wholebody_diagnostics(payload, spec, timeline, profile, screening=False)
+    assert report["candidate_events"] and measured["candidate_events"] == []
+    assert measured["summary"]["review_candidate_count"] == 0
+    assert measured["summary"]["within_screening_range_count"] == 0
+    assert measured["coverage"] == report["coverage"]
+    for with_limits, values_only in zip(report["movements"], measured["movements"], strict=True):
+        for old, new in zip(with_limits["metrics"], values_only["metrics"], strict=True):
+            assert new["value"] == old["value"]
+            assert new["screening_rule"] is None
+            assert new["screening_status"] in {"measured_diagnostic_only", "not_measurable"}
+
     assert report["status"] == "wholebody_diagnostics_only"
     assert report["numeric_score_enabled"] is False
     assert report["accuracy_score"] is None
@@ -742,6 +754,17 @@ def test_wholebody_diagnostics_use_133_points_and_fail_closed() -> None:
     assert first_metrics["hand_foot_settle_difference_sec"]["measurement_evidence"]["scope"] == "preparation_to_fixation"
     assert first_metrics["fixation_wrist_jitter_ratio"]["measurement_evidence"]["scope"] == "fixation_to_segment_end"
     assert first_metrics["pelvis_weight_transfer_ratio"]["measurement_evidence"]["scope"] == "preparation_and_fixation_windows"
+    for metric_id in ("hand_foot_settle_difference_sec", "fixation_wrist_jitter_ratio", "wrist_forearm_alignment_deg"):
+        assert first_metrics[metric_id]["screening_rule"] is None, metric_id
+    # Weight transfer is screened only where a foot moves; M06 keeps the M05 stance.
+    weight = {
+        movement["movement_id"]: metric["screening_rule"]
+        for movement in report["movements"]
+        for metric in movement["metrics"]
+        if metric["metric_id"] == "pelvis_weight_transfer_ratio"
+    }
+    assert weight["M01"]["operator"] == "min"
+    assert weight["M06"] is None
     not_measurable = [
         metric
         for movement in report["movements"]
@@ -956,7 +979,7 @@ def test_wholebody_eolgul_makki_emits_measurable_forehead_distance() -> None:
     for index in range(23 + 17, 23 + 27):  # eyebrow line -> forehead centre
         points[:, index] = [0.0, 0.0, 1.58]
     # Left block fist ~0.88 fist-widths from the forehead centre.
-    left_hand = {96: [0.09, 0.05, 1.58], 100: [0.063, 0.05, 1.58], 104: [0.037, 0.05, 1.58], 108: [0.01, 0.05, 1.58]}
+    left_hand = {91: [0.05, -0.03, 1.55], 96: [0.09, 0.05, 1.58], 100: [0.063, 0.05, 1.58], 104: [0.037, 0.05, 1.58], 108: [0.01, 0.05, 1.58]}
     for index, value in left_hand.items():
         points[:, index] = value
     payload = {
@@ -976,10 +999,54 @@ def test_wholebody_eolgul_makki_emits_measurable_forehead_distance() -> None:
     assert forehead["screening_status"] == "measured_diagnostic_only"
 
 
-def test_source_bound_accuracy_uses_uncertainty_and_keeps_partial_score_null() -> None:
+def _source_bound_profile_without_blocks() -> dict:
+    """The shipped profile with its measurement blocks lifted, to test the decision maths."""
+    profile = load_source_bound_accuracy_profile(SOURCE_BOUND_ACCURACY_PATH)
+    for rule in profile["numeric_rules"]:
+        rule.pop("measurement_block_reason", None)
+    return profile
+
+
+def test_source_bound_rules_never_decide_from_a_mismatched_measurement() -> None:
     spec = load_poomsae_spec(DRAFT_SPEC_PATH)
     timeline = load_movement_timeline(DRAFT_TIMELINE_PATH, spec)
     profile = load_source_bound_accuracy_profile(SOURCE_BOUND_ACCURACY_PATH)
+    blocked = {rule["rule_id"] for rule in profile["numeric_rules"] if "measurement_block_reason" in rule}
+    # The foot-to-foot axis is not the movement direction, and a skin-to-skin gap
+    # cannot be read from joint centres.
+    assert blocked == {
+        "HIST-2014-AP-SEOGI-BACK-FOOT-30",
+        "HIST-2014-APKUBI-BACK-FOOT-30",
+        "HIST-2014-ARAE-FIST-THIGH-ONE-TO-TWO",
+        "HIST-2014-EOLGUL-FIST-FOREHEAD-ONE",
+    }
+    diagnostics = {
+        "status": "wholebody_diagnostics_only",
+        "poomsae": {"poomsae_id": spec["poomsae_id"], "version": spec["version"]},
+        "movement_timeline_id": timeline["timeline_id"],
+        "movements": [{
+            "movement_id": "M01",
+            "metrics": [
+                {"metric_id": "back_foot_yaw_to_stance_direction_deg", "value": 66.0, "uncertainty_95": 1.0},
+                {"metric_id": "arae_fist_to_thigh_fist_ratio", "value": 5.8, "uncertainty_95": 0.1},
+            ],
+        }],
+    }
+    report = build_source_bound_accuracy_decisions(diagnostics, spec, reviewed_timeline(timeline), profile)
+    assert {item["decision_status"] for item in report["numeric_decisions"]} == {"not_measurable"}
+    assert {item["reason"] for item in report["numeric_decisions"]} == {"measurement_definition_mismatch"}
+    assert report["observed_scope_provisional_deduction_total"] == 0.0
+
+    broken = deepcopy(profile)
+    broken["numeric_rules"][0]["measurement_block_reason"] = ""
+    with pytest.raises(ScoringContractError, match="measurement_block_reason"):
+        build_source_bound_accuracy_decisions(diagnostics, spec, reviewed_timeline(timeline), broken)
+
+
+def test_source_bound_accuracy_uses_uncertainty_and_keeps_partial_score_null() -> None:
+    spec = load_poomsae_spec(DRAFT_SPEC_PATH)
+    timeline = load_movement_timeline(DRAFT_TIMELINE_PATH, spec)
+    profile = _source_bound_profile_without_blocks()
     diagnostics = {
         "status": "wholebody_diagnostics_only",
         "poomsae": {"poomsae_id": spec["poomsae_id"], "version": spec["version"]},
@@ -1468,7 +1535,7 @@ def test_derive_categorical_observations_flags_only_gaps_at_or_above_three_secon
 def test_source_bound_accuracy_eolgul_forehead_rule_fires_and_gates_boundary() -> None:
     spec = load_poomsae_spec(DRAFT_SPEC_PATH)
     timeline = synthetic_prefix_timeline(spec, 13)
-    profile = load_source_bound_accuracy_profile(SOURCE_BOUND_ACCURACY_PATH)
+    profile = _source_bound_profile_without_blocks()
 
     def diagnostics_with_eolgul(value: float, uncertainty: float) -> dict:
         return {
