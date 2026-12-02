@@ -24,6 +24,7 @@ def _summary(
             "wholebody_measurable_metric_count": wholebody_measurable,
             "wholebody_thresholded_metric_count": 100,
             "technique_rule_candidate_group_count": 1,
+            "technique_rule_deviation_group_count": 1,
             "technique_rule_boundary_count": 4,
             "technique_rule_not_measurable_count": not_measurable,
             "rule_scoring_ready": rule_ready,

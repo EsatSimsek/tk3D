@@ -27,9 +27,12 @@ sys.path.insert(0, str(ROOT))
 
 from src.poomsae_scoring import load_poomsae_spec  # noqa: E402
 from src.poomsae_scoring.contracts import ScoringContractError, load_yaml_mapping  # noqa: E402
+from src.poomsae_scoring.picture_readings import load_picture_readings  # noqa: E402
 from src.poomsae_scoring.rule_events import STATE_LABELS, format_value, reason_label  # noqa: E402
 from src.poomsae_scoring.technique_rule_measures import RULE_MEASURES  # noqa: E402
 from src.poomsae_scoring.technique_rules import (  # noqa: E402
+    DECIDING_MODES,
+    DEVIATION,
     FOOT_LENGTH_UNIT,
     PERFORMANCE_MEASURES,
     check_catalogue_matches_spec,
@@ -52,6 +55,8 @@ CROPS = {  # joints that set the crop, margin as a share of its size, width / he
 MODES = {
     "limit": ("SINIRI DENETLER", "#A32E2A"),
     "detection": ("AÇIK HATAYI ARAR", "#A35A12"),
+    "picture": ("HATA RESMİNE BAKAR", "#8A3B73"),
+    "deviation": ("SAPMAYI GÖSTERİR", "#0F766E"),
     "measure": ("YALNIZ ÖLÇER", "#2F5F9E"),
     "none": ("ÖLÇMEZ", "#6B6B6B"),
 }
@@ -131,7 +136,11 @@ def describe_check(rule: dict[str, Any]) -> tuple[str, str, str]:
     if check["mode"] == "measure":
         parts.append(f"Neden: {reason_label(check['reason'])}.")
     elif check["unit"] == FOOT_LENGTH_UNIT:
-        parts.append("Cetvelle ölçülen ayak boyu gerekir.")
+        parts.append("Sporcunun ayak boyu ya da ayak boyu aralığı gerekir.")
+    if check["mode"] == "picture":
+        parts.append("Resim kadar kötü değilse yalnız ölçüm gösterir.")
+    if check["mode"] == DEVIATION:
+        parts.append("Açık sapmayı gösterir, hata saymaz.")
     return label, colour, " ".join(parts)
 
 
@@ -589,7 +598,7 @@ def build_catalogue(
     width = 757.0  # A4 landscape minus the margins and the frame padding
     rules, decisions = catalogue["rules"], catalogue["decisions"]
     modes = Counter(rule["check"]["mode"] for rule in rules)
-    deciding = modes["limit"] + modes["detection"]
+    deciding = sum(modes[mode] for mode in DECIDING_MODES)
     numbers = question_numbers(text)
 
     def label(value: str, colour: str, detail: str = "") -> Any:
@@ -605,7 +614,8 @@ def build_catalogue(
         pdf.p(f"{text['date']} · {len(rules)} kural · {len(spec['movements'])} hareket · {len(decisions)} karar · "
               f"kod kataloğu {catalogue['version']}", "note"),
         pdf.box("<b>Durum: taslak, uzman onayı bekliyor.</b> Bütün kurallar sistemde kayıtlı ve bu belge doğrudan "
-                f"sistemin kataloğundan üretildi. {len(rules)} kuralın {deciding} tanesi hata adayı gösterebilir. "
+                f"sistemin kataloğundan üretildi. {len(rules)} kuralın {deciding} tanesi hata adayı, "
+                f"{modes[DEVIATION]} tanesi yalnız sapma gösterebilir. "
                 "Sistem <b>puan veya kesinti üretmez</b>; her adayı uzman incelemelidir.", width, "#1B4965"),
         Spacer(1, 5),
         pdf.box("<b>Uzmana önce yalnız uzman formunu gönderin.</b> Bu belgenin 5. bölümünde sistemin sonuçları var; "
@@ -618,13 +628,21 @@ def build_catalogue(
              "tamamı sınırın dışında olmalı; aralık sınırı içine alırsa sonuç “sınırda” olur.", str(modes["limit"])],
             [label(*MODES["detection"]), "Yanlış ayak, el, yön veya bölge gibi açık bir hatayı arar ve hata adayı "
              "gösterebilir. Eşiği yalnız olayı yakalamak içindir, hakem toleransı değildir.", str(modes["detection"])],
+            [label(*MODES["picture"]), "Kılavuzun −0,1 hata resmiyle karşılaştırır. Hata adayı yalnız ölçüm payıyla "
+             "birlikte resimden de kötüyse gösterilir; yalnız değer kötüyse sonuç “sınırda” olur. Resim kadar kötü "
+             "değilse “uygun” demez, yalnız ölçümü gösterir. Sınırlar resimlerden okundu (bölüm 3.11), kaynakta yazmaz.",
+             str(modes["picture"])],
+            [label(*MODES[DEVIATION]), "Eğitim kaynağının ya da kılavuzun doğru tarifinden açık ayrılığı gösterir. Hata "
+             "adayı değildir, çünkü kaynak bunu hata diye yazmaz. Sınır kaynakta yazmaz; Kukkiwon gösterisinden ya da "
+             "başka bir kaynaktan hesaplandı. Değer sınırı geçer ama ölçüm payı yetmezse sonuç “sınırda” olur.",
+             str(modes[DEVIATION])],
             [label(*MODES["measure"]), "Değeri gösterir, hata kararı vermez. Nedeni kuralın yanında yazar.",
              str(modes["measure"])],
             [label(*MODES["none"]), "Bu sistem ölçmez. Nedeni kuralın yanında yazar.", str(modes["none"])],
         ], [150, width - 200, 50]),
         Spacer(1, 6),
         pdf.table(["İskeletten ölçülebilir mi?", *(value[0] for value in MODES.values()), "Toplam"], matrix,
-                  [157, 120, 120, 120, 120, 120]),
+                  [117, 92, 100, 112, 104, 84, 62, 86]),
         pdf.p("“Kısmi” kurallar dolaylı ölçülür ya da el, yüz noktaları veya hakem kontrolü ister. Ölçülebilir olmak, "
               "ölçümün doğrulandığı anlamına gelmez.", "note"),
         PageBreak(),
@@ -691,6 +709,16 @@ def build_catalogue(
             pdf.table(["Kural", "Doğru uygulama", "Hata", "Dayanak ve kaynak", "Sistem ne yapıyor?"], rows,
                       [40, 195, 156, 134, 232]),
         ]
+    story += [
+        PageBreak(),
+        pdf.p("3.11 Hata resimlerinden okunan sınırlar", "section"),
+        pdf.p("2014 kılavuzundaki (B) çizimlerde eklemler iskelet gibi işaretlendi ve kuralın ölçüsü çizimden hesaplandı. "
+              "Sınır, en hoşgörülü okumaya okuma payı dışa doğru eklenip sporcunun lehine yuvarlanarak bulunur (üç okuması olan AS-01 yuvarlanmaz). Doğru "
+              "çizim her zaman sınırların içindedir. Yüzde, gövde boyunun (omuz–kalça) yüzdesidir. Bu sayılar kaynakta "
+              "yazmaz ve uzman onayı bekler (K-01). Noktaların koordinatları guideline_picture_readings.yaml dosyasında.", "note"),
+        pdf.table(["Kural", "Ölçü", "Sayfa", "Doğru çizim", "Hata resmi (az / alçak / içeri)", "Hata resmi (çok / yüksek / dışarı)",
+                   "Okuma payı", "Sınır"], _picture_rows(pdf, rules), [40, 212, 40, 82, 124, 130, 52, 77]),
+    ]
     decision_rows = []
     for key, value in decisions.items():
         owner = key in text["owner_decisions"]
@@ -711,8 +739,8 @@ def build_catalogue(
         pdf.p(f"Koşu: {run_name}. Tek sporcunun M01–M06 kaydı. Bu sonuçlar puan değildir ve uzman değerlendirmesiyle "
               "henüz karşılaştırılmadı. “Uygun”, yalnız ölçülen kural için geçerlidir; hareketin hatasız olduğunu göstermez."),
         pdf.p("Bölüm A: hareketler", "h2"),
-        pdf.table(["Soru", "Hata adayı", "Sınırda", "Uygun", "Yalnız ölçüm", "Ölçülemedi"], _result_rows(pdf, text, report),
-                  [60, 236, 215, 62, 92, 92]),
+        pdf.table(["Soru", "Hata adayı", "Sapma", "Sınırda", "Uygun", "Yalnız ölçüm", "Ölçülemedi"],
+                  _result_rows(pdf, text, report), [54, 180, 130, 220, 48, 62, 63]),
         pdf.p("Bölüm B: görüntülü sorular", "h2"),
         pdf.table(["Soru", "Kural sonuçları", "İnceleme notu (kural sonucu değildir)"],
                   _question_rows(pdf, text, report), [130, 313, 314]),
@@ -726,6 +754,29 @@ def build_catalogue(
         *(pdf.p(f"• {item}") for item in text["limits"]),
     ]
     return story
+
+
+def _picture_rows(pdf: _Pdf, rules: list[dict[str, Any]]) -> list[list[Any]]:
+    checks = {rule["id"]: rule["check"] for rule in rules}
+    rows = []
+    for rule_id, reading in load_picture_readings(RULES_DIR / "guideline_picture_readings.yaml").items():
+        unit = checks[rule_id]["unit"]
+
+        def shown(values: list[float], unit: str = unit) -> str:
+            return "; ".join(format_value(value, None, unit) for value in values) or "–"
+
+        values, limits = reading["values"], dict(zip(
+            [side for side in ("low", "high") if side in reading["values"]], reading["limits"], strict=True,
+        ))
+        limit = " / ".join(
+            f"{format_value(limits[side], None, unit)} {word}" for side, word in (("low", "altı"), ("high", "üstü")) if side in limits
+        )
+        rows.append([
+            pdf.p(rule_id, "cellb"), RULE_MEASURES[checks[rule_id]["measure"]].label,
+            "s." + ", ".join(str(page) for page in reading["pages"]), shown(values["correct"]),
+            shown(values.get("low", [])), shown(values.get("high", [])), format_value(reading["margin"], None, unit), limit,
+        ])
+    return rows
 
 
 def _source_title(source: dict[str, str]) -> str:
@@ -756,10 +807,10 @@ def _result_rows(pdf: _Pdf, text: dict[str, Any], report: dict[str, Any]) -> lis
         counts = Counter(item["state"] for item in section["results"])
         listed = {
             state: "; ".join(_with_value(item) for item in section["results"] if item["state"] == state) or "–"
-            for state in ("candidate", "boundary")
+            for state in ("candidate", DEVIATION, "boundary")
         }
         rows.append([
-            pdf.p(f"A{number} · {movement_id}", "cellb"), listed["candidate"], listed["boundary"],
+            pdf.p(f"A{number} · {movement_id}", "cellb"), listed["candidate"], listed[DEVIATION], listed["boundary"],
             str(counts["conforms"]), str(counts["measured_only"] + counts["unit_unverified"]),
             str(counts["not_measurable"]),
         ])

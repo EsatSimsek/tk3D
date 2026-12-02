@@ -1,0 +1,281 @@
+"""Every rule that can flag something finds its own error, and an ideal athlete has none.
+
+This checks the rules, not the accuracy of the measurements on a recording.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from src.poomsae_scoring.picture_readings import load_picture_readings
+from src.poomsae_scoring.rule_events import REASON_LABELS
+from src.poomsae_scoring.technique_rules import (
+    DECIDING_MODES,
+    DEVIATION,
+    _evaluate_performance,
+    load_technique_rules,
+)
+from tests.ideal_athlete import ARM, FOOT, LEG, OTHER, SIGN, UP, Ideal, unit
+
+RULES = Path(__file__).resolve().parents[1] / "config" / "scoring" / "technique_rules"
+
+
+@pytest.fixture(scope="module")
+def ideal() -> Ideal:
+    result = Ideal()
+    assert len(result.segments) == 18
+    return result
+
+
+@pytest.fixture(scope="module")
+def catalogue() -> dict:
+    return load_technique_rules(RULES / "taegeuk_1_technique_rules_v1.yaml")
+
+
+def _early_feet(a: Ideal, p: np.ndarray, movement: str, frames: int) -> None:
+    own = np.arange(a.segments[movement]["start_frame"], a.segments[movement]["anchors"]["fixation"])
+    source = np.minimum(own + frames, a.segments[movement]["anchors"]["fixation"])
+    for joint in FOOT["left"] + FOOT["right"]:
+        p[own, joint] = a.points[source, joint]
+
+
+def _step(a: Ideal, p: np.ndarray, movement: str) -> None:
+    segment = a.segments[movement]
+    a.move_foot(p, slice(segment["start_frame"], segment["anchors"]["fixation"] - 20), a.lead(movement), forward=-0.5)
+
+
+def _high_block(a: Ideal, p: np.ndarray, forward: float, up: float, outward: float) -> None:
+    window, side = a.window("M13"), a.active("M13")
+    right, ahead, _ = a.axes(p, window)
+    for joint in (ARM[side][1], ARM[side][2]):
+        p[window, joint] += forward * ahead + up * UP + SIGN[side] * outward * right
+
+
+def _raise_toes(a: Ideal, p: np.ndarray) -> None:
+    """Pull the kicking foot back until the ankle makes a right angle or less."""
+    _, apex, _ = a.kick("M14")
+    window, side = slice(apex - 2, apex + 3), a.lead("M14")
+    _, knee, ankle = LEG[side]
+    shank = unit(p[window, knee] - p[window, ankle])
+    above = unit(UP - np.sum(UP * shank, axis=1, keepdims=True) * shank)
+    p[window, FOOT[side][1]] = p[window, ankle] + 0.15 * (np.cos(np.radians(70)) * shank + np.sin(np.radians(70)) * above)
+
+
+def _apex(a: Ideal, radius: int = 2) -> slice:
+    return slice(a.kick("M14")[1] - radius, a.kick("M14")[1] + radius + 1)
+
+
+WRISTS = ((9, 10), (7, 8), *((91 + local, 112 + local) for local in range(21)))
+FEET = tuple(zip(FOOT["left"], FOOT["right"], strict=True))
+Edit = Callable[[Ideal, np.ndarray], None]
+# One deliberate error per rule: the movement (or READY) and the edit that makes it.
+ERRORS: dict[str, tuple[str, Edit]] = {
+    "G-02": ("M01", lambda a, p: a.arm(p, a.window("M01"), "left", (0.30, 0.20, 1.50), (0.15, 0.40, 1.65))),
+    "G-03": ("M04", lambda a, p: a.swap(p, a.window("M04"), FEET)),
+    "G-06": ("M02", lambda a, p: a.turn_head(p, a.window("M02"), 90.0)),
+    "G-12": ("M03", lambda a, p: a.lower_head(p, a.window("M03"), 45.0)),
+    "HZ-01": ("READY", lambda a, p: a.move_foot(p, a.ready(), "left", outward=0.45)),
+    "HZ-02": ("READY", lambda a, p: a.turn_foot(p, a.ready(), "right", 80.0)),
+    "HZ-03": ("READY", lambda a, p: a.bend_knee(p, a.ready(), "left", 0.20)),
+    "HZ-05": ("READY", lambda a, p: a.turn_head(p, a.ready(), 90.0)),
+    "HZ-06": ("READY", lambda a, p: a.hand(p, a.ready(), "left", bend=70.0)),
+    "AS-01": ("M02", lambda a, p: a.move_foot(p, a.whole("M02"), a.lead("M02"), forward=-1.3 * a.foot)),
+    "AS-02": ("M01", lambda a, p: a.turn_foot(p, a.window("M01"), a.lead("M01"), 85.0)),
+    "AS-03": ("M01", lambda a, p: a.turn_foot(p, a.window("M01"), OTHER[a.lead("M01")], 70.0)),
+    "AS-04": ("M02", lambda a, p: a.bend_knee(p, a.window("M02"), "left", 0.20)),
+    "AS-05": ("M01", lambda a, p: a.move_foot(p, a.window("M01"), a.lead("M01"), outward=0.30)),
+    "AG-01": ("M05", lambda a, p: a.move_foot(p, a.whole("M05"), a.lead("M05"), forward=-1.5 * a.foot)),
+    "AG-02": ("M05", lambda a, p: a.turn_foot(p, a.window("M05"), a.lead("M05"), 85.0)),
+    "AG-03": ("M05", lambda a, p: a.turn_foot(p, a.window("M05"), OTHER[a.lead("M05")], 70.0)),
+    "AG-04": ("M05", lambda a, p: p.__setitem__(
+        (a.window("M05"), FOOT[OTHER[a.lead("M05")]][3]), p[a.window("M05"), FOOT[OTHER[a.lead("M05")]][3]] + 0.1 * UP)),
+    "AG-05": ("M05", lambda a, p: a.move_foot(p, a.window("M05"), a.lead("M05"), outward=0.40)),
+    "AG-06": ("M05", lambda a, p: a.lean(p, a.window("M05"), 45.0)),
+    "AG-09": ("M05", lambda a, p: a.bend_knee(p, a.window("M05"), OTHER[a.lead("M05")], 0.25)),
+    "AM-03": ("M05", lambda a, p: a.arm(p, a.window("M05"), "left", (0.25, 0.45, 1.40), (0.25, 0.75, 1.45))),
+    "AM-05": ("M01", lambda a, p: a.arm(p, a.window("M01"), "left", (0.45, 0.10, 1.15), (0.70, 0.15, 0.95))),
+    "AM-06": ("M01", lambda a, p: a.pull(p, "M01", 0.28)),
+    "MA-03": ("M07", lambda a, p: a.arm(p, a.window("M07"), a.active("M07"), (0.45, 0.10, 1.25), (0.60, 0.15, 1.38))),
+    "MA-04": ("M07", lambda a, p: a.arm(p, a.window("M07"), a.active("M07"), (0.15, 0.35, 1.50), (0.02, 0.40, 1.68))),
+    "MA-05": ("M07", lambda a, p: a.arm(p, a.window("M07"), a.active("M07"), (0.10, 0.28, 1.40), (0.00, 0.55, 1.38))),
+    "MA-06": ("M07", lambda a, p: a.hand(p, a.window("M07"), a.active("M07"), bend=115.0)),
+    "MA-07": ("M07", lambda a, p: a.arm(p, a.window("M07"), a.active("M07"), (0.35, 0.25, 1.55), (0.05, 0.40, 1.40))),
+    "MA-08": ("M07", lambda a, p: a.pull(p, "M07", 0.28)),
+    "EM-03": ("M13", lambda a, p: _high_block(a, p, 0.30, 0.0, 0.0)),
+    "EM-04": ("M13", lambda a, p: _high_block(a, p, 0.0, -0.25, 0.0)),
+    "EM-05": ("M13", lambda a, p: _high_block(a, p, 0.0, 0.0, -0.35)),
+    "EM-06": ("M13", lambda a, p: a.pull(p, "M13", 0.28)),
+    "JR-03": ("M02", lambda a, p: a.hand(p, a.window("M02"), a.active("M02"), roll=90.0)),
+    "JR-04": ("M02", lambda a, p: a.arm(p, a.window("M02"), "right", (0.12, 0.28, 0.95), (0.0, 0.55, 0.60))),
+    "JR-05": ("M02", lambda a, p: a.arm(p, a.window("M02"), "right", (0.45, 0.20, 1.30), (0.65, 0.35, 1.28))),
+    "JR-06": ("M02", lambda a, p: a.hand(p, a.window("M02"), a.active("M02"), bend=70.0)),
+    "JR-08": ("M02", lambda a, p: a.pull(p, "M02", 0.28)),
+    "JR-10": ("M02", lambda a, p: a.swap(p, a.window("M02"), WRISTS)),
+    "JR-11": ("M08", lambda a, p: a.swap(p, a.window("M08"), WRISTS)),
+    "AC-02": ("M14", lambda a, p: a.fold_leg(p, slice(a.kick("M14")[0], a.kick("M14")[2]), a.lead("M14"), 120.0)),
+    "AC-04": ("M14", lambda a, p: _raise_toes(a, p)),
+    "AC-06": ("M14", lambda a, p: a.bend_knee(p, _apex(a), OTHER[a.lead("M14")], 0.25)),
+    "AC-07": ("M14", lambda a, p: a.fold_leg(p, slice(a.kick("M14")[1], a.kick("M14")[2]), a.lead("M14"), 150.0)),
+    "AC-09": ("M14", lambda a, p: a.swap(p, a.window("M14"), FEET)),
+    "AC-11": ("M14", lambda a, p: a.lean(p, _apex(a), -50.0)),
+    "SQ-02": ("M07", lambda a, p: p.__setitem__(
+        (a.window("M07"), slice(None), slice(0, 2)),
+        2.0 * p[a.window("M07")][:, [11, 12], :2].mean(axis=1, keepdims=True) - p[a.window("M07"), :, :2])),
+    "SQ-03": ("M12", lambda a, p: _step(a, p, "M12")),
+    "SQ-10": ("M02", lambda a, p: _early_feet(a, p, "M02", 16)),
+}
+TIMED = {"G-05", "G-09"}  # durations: no pose can show them, tested on the timeline
+
+
+def test_every_rule_that_can_flag_has_an_error_to_find(catalogue: dict) -> None:
+    flagging = {rule["id"] for rule in catalogue["rules"] if rule["check"]["mode"] in DECIDING_MODES | {DEVIATION}}
+    assert set(ERRORS) | TIMED == flagging
+    assert not set(ERRORS) & TIMED
+
+
+def test_the_ideal_athlete_is_measured_and_has_no_error(ideal: Ideal, catalogue: dict) -> None:
+    results = ideal.evaluate(catalogue)
+    rules = {rule["id"]: rule for rule in catalogue["rules"]}
+    flagged = {
+        key: (result["state"], result["value"], result["uncertainty"]) for key, result in results.items()
+        if result["state"] in {"candidate", DEVIATION}
+        or (result["state"] == "boundary" and rules[key[1]]["check"]["mode"] in {"picture", DEVIATION})
+    }
+    assert flagged == {}
+    # An error that cannot be measured would also look like "no error".
+    seen = {key[1] for key, result in results.items() if result["value"] is not None}
+    assert set(ERRORS) <= seen, sorted(set(ERRORS) - seen)
+
+
+@pytest.mark.parametrize("rule_id", sorted(ERRORS))
+def test_each_rule_finds_its_own_error(ideal: Ideal, catalogue: dict, rule_id: str) -> None:
+    movement, edit = ERRORS[rule_id]
+    points = ideal.points.copy()
+    edit(ideal, points)
+    result = ideal.evaluate(catalogue, points)[movement, rule_id]
+    mode = next(rule["check"]["mode"] for rule in catalogue["rules"] if rule["id"] == rule_id)
+    assert result["state"] == (DEVIATION if mode == DEVIATION else "candidate"), (
+        result["state"], result["reason"], result["value"], result["uncertainty"], result["limits"],
+    )
+    assert result["score_effect"] is None and result["deduction_points"] is None
+
+
+def test_a_performance_over_ninety_seconds_is_found(ideal: Ideal, catalogue: dict) -> None:
+    rule = next(item for item in catalogue["rules"] if item["id"] == "G-09")
+    ordered = sorted(ideal.segments.values(), key=lambda item: item["start_frame"])
+    frames = ordered[-1]["anchors"]["fixation"] - ordered[0]["start_frame"]
+    assert _evaluate_performance(rule, ordered, frames / 89.0, True)["state"] == "conforms"
+    assert _evaluate_performance(rule, ordered, frames / 90.0, True)["state"] == "boundary"
+    assert _evaluate_performance(rule, ordered, frames / 91.0, True)["state"] == "candidate"
+    assert _evaluate_performance(rule, ordered, frames / 91.0, False)["state"] == "not_in_recording"
+
+
+# --- limits taken from the guideline pictures -------------------------------------------
+
+
+def test_picture_limits_come_from_the_stored_readings(catalogue: dict) -> None:
+    readings = load_picture_readings(RULES / "guideline_picture_readings.yaml")
+    rules = {rule["id"]: rule for rule in catalogue["rules"]}
+    pictures = {key for key, rule in rules.items() if rule["check"]["mode"] == "picture"}
+    assert set(readings) == pictures
+    for rule_id, reading in readings.items():
+        check = rules[rule_id]["check"]
+        assert (check["operator"], check["limits"]) == (reading["operator"], reading["limits"]), rule_id
+        assert any(f"s.{page}" in rules[rule_id]["source"] for page in reading["pages"]), rule_id
+    # A described form without its own picture borrows the limit of the picture that shows the same fault.
+    borrowed = {
+        "HZ-03": "AC-06", "AS-04": "AC-06", "AG-09": "AC-06", "HZ-06": "JR-06",
+        "AS-02": "HZ-02", "AG-02": "HZ-02", "MA-03": "JR-05",
+    }
+    for rule_id, picture in borrowed.items():
+        assert rules[rule_id]["check"]["limits"] == readings[picture]["limits"], rule_id
+    assert rules["AC-11"]["check"]["limits"] == [max(abs(limit) for limit in readings["AG-06"]["limits"])]
+
+
+def test_only_one_pictured_error_is_left_unchecked(catalogue: dict) -> None:
+    pictured = {rule["id"]: rule["check"] for rule in catalogue["rules"] if rule["basis"] == "pictured_minor_2014"}
+    assert len(pictured) == 26
+    unchecked = {key: check["reason"] for key, check in pictured.items() if check["mode"] not in DECIDING_MODES}
+    assert unchecked == {"AM-04": "same_picture_as_another_rule"}
+
+
+def test_every_rule_that_only_measures_says_why(catalogue: dict) -> None:
+    open_decisions = {key for key, value in catalogue["decisions"].items() if value["status"] == "open"}
+    for rule in catalogue["rules"]:
+        if rule["check"]["mode"] != "measure":
+            continue
+        assert rule["check"]["reason"] in REASON_LABELS, rule["id"]
+        if rule["check"]["reason"] == "open_expert_decision":
+            assert set(rule["decisions"]) & open_decisions, rule["id"]
+
+
+# --- measurement allowances -------------------------------------------------------------
+
+KICK_RULES = {"AC-02", "AC-04", "AC-06", "AC-07", "AC-11"}  # read at the fastest moment
+# These angles cannot go below 0 or above 180 degrees, so their spread on a perfect pose is
+# too small; the allowance is the spread near the limit, worked out from the bone lengths.
+NEAR_LIMIT = {
+    "G-06": 13.7, "HZ-05": 13.7, "HZ-03": 6.4, "AS-04": 6.4, "AG-09": 6.4, "HZ-06": 17.6, "MA-06": 17.6,
+    "JR-03": 26.2, "JR-06": 17.6, "AC-02": 12.8, "AC-06": 12.8, "AC-07": 10.4,
+}
+
+
+def _shifted(ideal: Ideal, seed: int, metres: float) -> np.ndarray:
+    """Every point keeps one wrong offset during a movement: averaging frames cannot remove it."""
+    rng = np.random.default_rng(seed)
+    points = ideal.points.copy()
+    starts = sorted(segment["start_frame"] for segment in ideal.segments.values())
+    for first, last in zip([0, *starts], [*starts, len(points)], strict=True):
+        points[first:last] += rng.normal(0.0, metres, points.shape[1:])
+    return points
+
+
+def test_allowances_cover_a_realistic_point_error(ideal: Ideal, catalogue: dict) -> None:
+    checks = {rule["id"]: rule["check"] for rule in catalogue["rules"] if rule["id"] in ERRORS}
+    baseline = ideal.evaluate(catalogue)
+    changes: dict[str, list[float]] = {}
+    for metres in (0.01, 0.02):
+        for seed in range(10):
+            for key, result in ideal.evaluate(catalogue, _shifted(ideal, 700 + seed, metres)).items():
+                rule_id = key[1]
+                if rule_id in checks and (rule_id in KICK_RULES) == (metres == 0.02) and (
+                    result["value"] is not None and baseline[key]["value"] is not None
+                ):
+                    changes.setdefault(rule_id, []).append(result["value"] - baseline[key]["value"])
+    assert set(changes) == set(checks)
+    for rule_id, values in changes.items():
+        needed = 1.96 * float(np.std(values)) * (100.0 * ideal.foot if checks[rule_id]["unit"] == "foot_length" else 1.0)
+        # Ten runs give the spread to about 20 percent.
+        assert checks[rule_id]["uncertainty"] >= needed / 1.25, (rule_id, needed)
+        assert checks[rule_id]["uncertainty"] >= NEAR_LIMIT.get(rule_id, 0.0), rule_id
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_a_realistic_point_error_raises_no_false_alarm(ideal: Ideal, catalogue: dict, seed: int) -> None:
+    points = _shifted(ideal, 900 + seed, 0.01)
+    points += np.random.default_rng(seed).normal(0.0, 0.01, points.shape)  # and it trembles
+    results = ideal.evaluate(catalogue, points)
+    assert {key for key, result in results.items() if result["state"] in {"candidate", DEVIATION}} == set()
+
+
+@pytest.mark.parametrize("degrees", [10.0, 30.0, 45.0])
+def test_the_head_tilt_is_the_real_tilt_of_the_head(ideal: Ideal, catalogue: dict, degrees: float) -> None:
+    """The line from an ear to the nose runs sideways too and showed 27 degrees for a tilt of 40."""
+    points = ideal.points.copy()
+    ideal.lower_head(points, ideal.window("M03"), degrees)
+    assert ideal.evaluate(catalogue, points)["M03", "G-12"]["value"] == pytest.approx(degrees, abs=1.0)
+
+
+def test_the_ideal_athlete_passes_every_rule_that_can_pass(ideal: Ideal, catalogue: dict) -> None:
+    """A limit as small as its own allowance could never say that a correct athlete is right."""
+    modes = {rule["id"]: rule["check"]["mode"] for rule in catalogue["rules"]}
+    unsure = {
+        key: (result["value"], result["uncertainty"], result["limits"])
+        for key, result in ideal.evaluate(catalogue).items()
+        if modes[key[1]] == "detection" and result["state"] == "boundary"
+    }
+    assert unsure == {}

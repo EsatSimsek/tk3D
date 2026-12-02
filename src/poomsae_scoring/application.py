@@ -17,7 +17,13 @@ import yaml
 
 from src.artifact_io import load_json_object, sha256_file, write_json_exclusive
 from src.performance import PerformanceCollector, basic_environment_identity, write_performance_report
-from src.poomsae_scoring.contracts import load_movement_timeline, load_poomsae_spec, load_yaml_mapping
+from src.poomsae_scoring.contracts import (
+    ScoringContractError,
+    load_movement_timeline,
+    load_poomsae_spec,
+    load_yaml_mapping,
+)
+from src.poomsae_scoring.technique_rules import parse_foot_length
 from src.poomsae_scoring.timeline_review import timeline_review_status
 from src.run_outputs import (
     initialize_run_state,
@@ -54,8 +60,9 @@ _PROFILE_KEYS = {
 # ``timeline_source: automatic`` makes the stand-alone segmentation write the
 # timeline the rules read; ``movement_timeline`` is then kept only as a comparison
 # reference. ``manual`` (the default) keeps the labelled timeline.
-# ``technique_rule_catalogue`` is the only rule layer. Its foot-length rules decide only
-# when ``athlete_foot_length_m`` was measured with a ruler. ``diagnostic_profile`` only
+# ``technique_rule_catalogue`` is the only rule layer. Its foot-length rules need
+# ``athlete_foot_length_m``: one ruler value or a [low, high] range; a range decides only
+# when every length in it agrees. ``diagnostic_profile`` only
 # supplies measurements, and ``accuracy_diagnostic_profile`` only the quality settings of
 # the direction reference; neither produces a candidate.
 _OPTIONAL_PROFILE_KEYS = {"timeline_source", "athlete_foot_length_m"}
@@ -329,7 +336,7 @@ def _execute_workflow(
         if outputs["athlete_direction_reference"].is_file()
         else ()
     )
-    foot_length = profile.get("athlete_foot_length_m")
+    foot_length = parse_foot_length(profile.get("athlete_foot_length_m"))
     run_stage(
         "Kaynaklı teknik kurallar (inceleme adayı, puan değil)",
         "scripts/run_technique_rules.py",
@@ -342,7 +349,7 @@ def _execute_workflow(
         "--catalogue",
         config_paths["technique_rule_catalogue"],
         *direction_args,
-        *(("--foot-length-m", str(foot_length)) if foot_length is not None else ()),
+        *(("--foot-length-m", *map(str, foot_length)) if foot_length is not None else ()),
         "--output-json",
         outputs["technique_rules"],
         "--output-csv",
@@ -547,10 +554,10 @@ def _load_profile(path: Path) -> dict[str, Any]:
     payload.setdefault("timeline_source", "manual")
     if payload["timeline_source"] not in _TIMELINE_SOURCES:
         raise WorkflowError(f"timeline_source must be one of {sorted(_TIMELINE_SOURCES)}.")
-    foot_length = payload.get("athlete_foot_length_m")
-    if foot_length is not None:
-        if isinstance(foot_length, bool) or not isinstance(foot_length, (int, float)) or not 0.15 <= foot_length <= 0.40:
-            raise WorkflowError("athlete_foot_length_m must be metres measured with a ruler (0.15-0.40).")
+    try:
+        parse_foot_length(payload.get("athlete_foot_length_m"))
+    except ScoringContractError as exc:
+        raise WorkflowError(f"athlete_foot_length_m is invalid: {exc}") from exc
     if payload["schema_version"] != 1 or payload["profile_id"] != path.stem:
         raise WorkflowError("Workflow profile schema_version/profile_id is invalid.")
     for key in _PATH_KEYS:
@@ -810,6 +817,7 @@ def _build_summary(
             "technique_rule_count": int(rule_summary["rule_count"]),
             "technique_rule_deciding_count": int(rule_summary["deciding_rule_count"]),
             "technique_rule_candidate_group_count": int(rule_summary["candidate_group_count"]),
+            "technique_rule_deviation_group_count": int(rule_summary["deviation_group_count"]),
             "technique_rule_boundary_count": int(rule_states.get("boundary", 0)),
             "technique_rule_conforms_count": int(rule_states.get("conforms", 0)),
             "technique_rule_measured_only_count": int(rule_states.get("measured_only", 0)),

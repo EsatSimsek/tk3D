@@ -1,10 +1,15 @@
 # Taegeuk 1 teknik kuralları: kaynak, dayanak ve ölçüm tek yerde.
 # mode: limit = kaynaktaki sayı; detection = kaynaktaki açık hata (eşik yalnız olayı algılar,
-#       hakem toleransı değildir); measure = yalnız ölçüm; none = iskeletten ölçülemez.
-# uncertainty alanı ölçüm payıdır (mühendislik tahmini). Puan etkisi yoktur.
+#       hakem toleransı değildir); picture = resmî hata resmi (aday yalnız resimden de kötüyse;
+#       değilse yalnız ölçüm, "uygun" denmez; sınırların okumaları guideline_picture_readings.yaml'da); deviation = karar veremeyen kaynağın doğru tarifinden
+#       açık sapma (hata adayı değildir; sınır bu kayıttan değil, gösteriden ya da anatomiden gelir);
+#       measure = yalnız ölçüm; none = iskeletten ölçülemez.
+# uncertainty alanı ölçüm payıdır (mühendislik tahmini). Puan etkisi yoktur. Karar ya da sapma gösteren kurallarda
+#       pay, her eklem eksen başına 1 cm (tekmede 2 cm) kaydığında ölçümün %95 değişiminden küçük olamaz; bunu
+#       tests/test_rule_error_coverage.py denetler. Elle işaretlemeyle karşılaştırmada bu kayma yaklaşık 0,7 cm çıktı.
 schema_version: 1
 catalogue_id: taegeuk1-technique-rules-v1
-version: 1.2.0
+version: 1.6.0
 status: draft_pending_expert_review
 poomsae_id: taegeuk_1_jang
 policy:
@@ -67,7 +72,7 @@ sources:
   C:
     title: Kukkiwon, 유급자 품새 교육 | 태극 1장
     date: '2025-01-16'
-    access: İngilizce altyazısının tamamı okundu
+    access: İngilizce altyazısının ve Korece otomatik altyazısının anlatım bölümü okundu
   D:
     title: Kukkiwon Taekwondo Textbook (eski baskı)
     date: eski baskı
@@ -75,7 +80,7 @@ sources:
   V:
     title: Kukkiwon, 품새_태극1장
     date: '2022-01-06'
-    access: seçilen kareler incelendi
+    access: seçilen kareler incelendi; 8 hareketin el-ayak zamanı kare kare okundu (M01–M05, M07, M08, M10)
   L1:
     title: Lee Kyu-hyun, duruşlar (mookas 7093)
     date: '2008'
@@ -108,12 +113,19 @@ sources:
     title: KTA 2026 품새 경기규칙 (ATKDCoach/poomsae-coach projesinin aktarımı)
     date: '2025-11-28'
     access: belgenin aslı okunmadı; yalnız karşılaştırma için
+  H:
+    title: Hara ve ark., Predicting the location of the hip joint centres (Scientific Reports 6:37707)
+    date: '2016'
+    access: denklem tablosu okundu; yalnız AM-06, MA-08, EM-06 ve JR-08 sınırı için
+  M:
+    title: MIL-STD-1472D, rahat bakış çizgisi (bir Virginia Tech tezinin aktarımı)
+    date: '1989'
+    access: yalnız arama özeti; yalnız G-12 sınırı için
 decisions:
   K-01:
     topic: 2014 ölçüleri puan keser mi?
     status: open
-    note: 'Puan kesilmiyor. 2014 kılavuzunun −0,1 örneklerinden yalnız beşi (AS-03, AG-01, AG-03, AG-04, MA-05)
-      inceleme adayı olabilir.'
+    note: 'Puan kesilmiyor. 2014 kılavuzundaki 26 resimli −0,1 örneğinin 25 tanesi inceleme adayı olabilir. AM-04 ile AM-05 aynı resim olduğu için yalnız AM-05 denetlenir. Resimlerden okunan sınırlar kaynakta yazmaz.'
   K-02:
     topic: Gövde ne kadar açık olmalı?
     status: open
@@ -131,9 +143,8 @@ decisions:
       bu hizayı ve önde 2/3 ağırlığı destekliyor; tolerans vermiyor.'
   K-05:
     topic: Tekmede destek dizi
-    status: open
-    note: 'Destek dizinin açısı yalnız ölçülüyor (AC-06). Öneri: düz diz esas alınsın, hata açısını uzman
-      belirlesin.'
+    status: adopted
+    note: 'Düz destek dizi esas alındı: kılavuz resmi, 2008 tanımı ve 2022 gösterisi aynı yönde. Aday, yalnız bükülü diz resminden de kötüyse gösterilir (AC-06). Eski kitaptaki hafif bükülme bu sınıra girmez.'
   K-06:
     topic: Tekmede destek topuğu
     status: open
@@ -166,22 +177,21 @@ decisions:
   K-13:
     topic: Ayak boyu ve yumruk ölçüsü
     status: adopted
-    note: Gerçek kayıtta iskeletin ayak boyu yöne göre 21–29 cm arasında değişti. Ayak boyu cetvelle ölçülüp girilmeden
-      ayak birimli kural karar vermez. Yumruk birimi hiç kullanılmaz.
+    note: Ayak boyu cetvelle ölçülen bir değer ya da ayakkabı numarasından bulunan bir aralık olarak girilir. Aralıkta
+      kural yalnız aralığın tamamı aynı sonucu verirse karar verir. Gerçek kayıtta iskeletin ayak boyu yöne göre
+      21–29 cm değiştiğinden ayak boyu iskeletten alınmaz. Yumruk birimi hiç kullanılmaz.
   K-14:
     topic: Ap-gubi genişliği
-    status: open
-    note: 'Yalnız topuk ortaları arasındaki mesafe ölçülüyor (AG-05); iskelette ayağın iç kenarı yok. Hangi
-      ölçünün kullanılacağını uzman belirlesin.'
+    status: adopted
+    note: 'İki tanım ortada ayrılıyor, uçlarda ayrılmıyor. AG-05 yalnız hata resminden de dar ya da geniş duruşu aday gösterir; aradaki değerler yalnız ölçülür.'
   K-15:
     topic: Alt blok hazırlığı
     status: open
     note: 'Hazırlık konumu yalnız ölçülüyor (AM-01, AM-02). Omuz mu göğüs mü olacağını uzman belirlesin.'
   K-16:
     topic: Alt blok bitiş mesafesi
-    status: open
-    note: 'Yalnız yumruk merkezinden uyluk eksenine mesafe ölçülüyor (AM-03). Yumruk ve karış ölçüleri birbirine
-      çevrilmiyor.'
+    status: adopted
+    note: 'Ölçülen nokta ve birim farklı, ama hata resimlerindeki uçlar iki tanıma da uymuyor. AM-03 yalnız resimden de alçak ya da yüksek bloğu aday gösterir; aradaki değerler yalnız ölçülür.'
   K-17:
     topic: Yumruğun dönme zamanı
     status: open
@@ -455,7 +465,7 @@ rules:
     limits:
     - 45.0
     unit: deg
-    uncertainty: 12.0
+    uncertainty: 14.0
     target: Baş hareket yönünde (göz değil, baş ölçülür)
     reason: null
     params: {}
@@ -581,6 +591,36 @@ rules:
     target: Sayısal sınır yok
     reason: open_expert_decision
     params: {}
+- id: G-12
+  section: G
+  measurable: partial
+  basis: training_2008
+  correct: Bakış göz hizasında ileridedir. 2008 tanımı bunu her teknik için yazar; kitapta gözler hedefe yönelir.
+    Kılavuz çizimlerinde ve Kukkiwon gösterisinde baş diktir.
+  error: Baş öne eğik, sporcu aşağı bakıyor. Güncel kuraldaki bakış hatasına (−0,3) girip girmediğine hakem karar
+    verir.
+  source: L1; L2; L3; D s.58; V; A s.25 (örnek 5); M (sınır)
+  applies_to:
+    scope: movement
+    stances: []
+    techniques: []
+    movements: []
+  decisions: []
+  error_group: head_down
+  check:
+    # Rahat bakış çizgisi yataydan 15° aşağıdadır (M); bu kadar eğim sapma sayılmaz. Yalnız baş ölçülür, göz
+    # ölçülemez. Kulak ile burnun yükseklik farkı başın kendi derinliğine bölünür: kulak–burun çizgisi yana da
+    # açıldığı için onun eğimi başın eğiminden küçüktür. Elle işaretlemeyle fark en çok 12° çıktı (M01–M04).
+    mode: deviation
+    measure: head_down_deg
+    operator: max
+    limits:
+    - 15.0
+    unit: deg
+    uncertainty: 23.0
+    target: Hazır duruşa göre en çok 15° aşağıda (göz ölçülmez)
+    reason: no_clear_deviation
+    params: {}
 - id: HZ-01
   section: HZ
   measurable: 'yes'
@@ -596,14 +636,17 @@ rules:
   decisions: []
   error_group: hz_01
   check:
-    mode: measure
+    # Sınırın okumaları: guideline_picture_readings.yaml
+    mode: picture
     measure: ready_foot_gap_cm
-    operator: null
-    limits: null
-    unit: cm
+    operator: range
+    limits:
+    - 0.9
+    - 2.7
+    unit: foot_length
     uncertainty: 3.0
-    target: İç kenarlar arası bir ayak boyu (ölçüm ayak ortalarından)
-    reason: skeleton_has_no_surface_or_edge_points
+    target: 'İç kenarlar 1 ayak boyu (resim: ortalar 0,9 altı, 2,7 üstü)'
+    reason: not_as_bad_as_error_picture
     params: {}
 - id: HZ-02
   section: HZ
@@ -620,22 +663,25 @@ rules:
   decisions: []
   error_group: hz_02
   check:
-    mode: measure
+    # Sınırın okumaları: guideline_picture_readings.yaml
+    mode: picture
     measure: ready_toe_out_deg
-    operator: null
-    limits: null
+    operator: range
+    limits:
+    - -45.0
+    - 50.0
     unit: deg
     uncertainty: 12.0
-    target: 0°; tolerans yok
-    reason: source_has_no_tolerance
+    target: 'Ayaklar düz ileri (resim: 45° içe, 50° dışa)'
+    reason: not_as_bad_as_error_picture
     params: {}
 - id: HZ-03
   section: HZ
   measurable: 'yes'
   basis: correct_form_2014
   correct: Bacaklar düzdür.
-  error: Hata şekli verilmemiş.
-  source: B s.4
+  error: Dizler açıkça bükülü. Bu duruş için hata resmi yok.
+  source: B s.4, 33 (sınır)
   applies_to:
     scope: ready
     stances: []
@@ -644,14 +690,16 @@ rules:
   decisions: []
   error_group: hz_03
   check:
-    mode: measure
+    # Kılavuzun en az bükülü diz resmi (AC-06, s.33) sınır alındı.
+    mode: deviation
     measure: least_knee_angle_deg
-    operator: null
-    limits: null
+    operator: min
+    limits:
+    - 160.0
     unit: deg
-    uncertainty: 5.0
-    target: Düz (yaklaşık 180°); tolerans yok
-    reason: source_has_no_tolerance
+    uncertainty: 7.0
+    target: 'Dizler düz; en az 160° (bükülü diz resminden)'
+    reason: no_clear_deviation
     params: {}
 - id: HZ-04
   section: HZ
@@ -694,22 +742,24 @@ rules:
   decisions: []
   error_group: hz_05
   check:
-    mode: measure
+    # G-06 ile aynı eşik: baş başka bir yöne dönük.
+    mode: detection
     measure: head_direction_error_deg
-    operator: null
-    limits: null
+    operator: max
+    limits:
+    - 45.0
     unit: deg
-    uncertainty: 12.0
-    target: 0° (göz değil, baş ölçülür)
-    reason: indirect_measurement_only
+    uncertainty: 14.0
+    target: 'Baş karşıya dönük (göz ölçülmez)'
+    reason: null
     params: {}
 - id: HZ-06
   section: HZ
   measurable: partial
   basis: training_2008
   correct: Bilekler düzdür.
-  error: Hata şekli verilmemiş.
-  source: L1
+  error: Bilek açıkça bükülü. Hazır duruş için hata resmi yok.
+  source: L1; B s.23 (sınır)
   applies_to:
     scope: ready
     stances: []
@@ -718,14 +768,16 @@ rules:
   decisions: []
   error_group: hz_06
   check:
-    mode: measure
+    # Kılavuzun bükük bilek resmi (JR-06, s.23) sınır alındı.
+    mode: deviation
     measure: ready_wrist_bend_deg
-    operator: null
-    limits: null
+    operator: max
+    limits:
+    - 35.0
     unit: deg
-    uncertainty: 8.0
-    target: 0° (düz)
-    reason: advisory_source
+    uncertainty: 18.0
+    target: 'Bilekler düz; en çok 35° (bükük bilek resminden)'
+    reason: no_clear_deviation
     params: {}
 - id: AS-01
   section: AS
@@ -733,7 +785,7 @@ rules:
   basis: pictured_minor_2014
   correct: 'Toplam uzunluk 3 ayak boyu: arka ayak, bir ayak boyu boşluk, ön ayak. 2025 eğitimi de iki ayak arasında
     yaklaşık bir ayak boyu ister; dar durmak dengeyi zayıflatır.'
-  error: Ayaklar birbirine çok yakın ya da çok uzak.
+  error: İki ayak arasındaki boşluk hata resimlerindeki gibi çok kısa ya da çok uzun.
   source: B s.5; C 10:18–11:12, 19:43
   applies_to:
     scope: movement
@@ -745,22 +797,25 @@ rules:
   - K-13
   error_group: as_01
   check:
-    mode: measure
-    measure: stance_length_cm
-    operator: null
-    limits: null
+    # Sınırın okumaları: guideline_picture_readings.yaml
+    mode: picture
+    measure: toe_to_toe_cm
+    operator: range
+    limits:
+    - 1.29
+    - 3.07
     unit: foot_length
     uncertainty: 4.0
-    target: 3 ayak boyu; tolerans yok
-    reason: source_has_no_tolerance
+    target: 2 ayak boyu (resimden okunan hata 1,29 altı, 3,07 üstü)
+    reason: not_as_bad_as_error_picture
     params: {}
 - id: AS-02
   section: AS
   measurable: 'yes'
   basis: correct_form_2014
   correct: Ön ayak düz ileri bakar.
-  error: Hata şekli verilmemiş.
-  source: B s.5
+  error: Ön ayak açıkça içe ya da dışa dönük. Bu duruş için hata resmi yok.
+  source: B s.5, 4 (sınır)
   applies_to:
     scope: movement
     stances:
@@ -770,14 +825,17 @@ rules:
   decisions: []
   error_group: as_02
   check:
-    mode: measure
+    # Kılavuzun içe ve dışa dönük ayak resimleri (HZ-02, s.4) sınır alındı.
+    mode: deviation
     measure: front_foot_outward_deg
-    operator: null
-    limits: null
+    operator: range
+    limits:
+    - -45.0
+    - 50.0
     unit: deg
     uncertainty: 12.0
-    target: 0°; tolerans yok
-    reason: source_has_no_tolerance
+    target: 'Ön ayak ileri; 45° içe ile 50° dışa arası (resimden)'
+    reason: no_clear_deviation
     params: {}
 - id: AS-03
   section: AS
@@ -811,8 +869,8 @@ rules:
   measurable: 'yes'
   basis: correct_form_2014
   correct: İki diz de düzdür.
-  error: Hata şekli verilmemiş.
-  source: B s.5; D s.144; L1
+  error: Bir diz açıkça bükülü. Bu duruş için hata resmi yok.
+  source: B s.5, 33 (sınır); D s.144; L1
   applies_to:
     scope: movement
     stances:
@@ -822,14 +880,16 @@ rules:
   decisions: []
   error_group: as_04
   check:
-    mode: measure
+    # Kılavuzun en az bükülü diz resmi (AC-06, s.33) sınır alındı.
+    mode: deviation
     measure: least_knee_angle_deg
-    operator: null
-    limits: null
+    operator: min
+    limits:
+    - 160.0
     unit: deg
-    uncertainty: 5.0
-    target: Düz (yaklaşık 180°); tolerans yok
-    reason: source_has_no_tolerance
+    uncertainty: 7.0
+    target: 'Dizler düz; en az 160° (bükülü diz resminden)'
+    reason: no_clear_deviation
     params: {}
 - id: AS-05
   section: AS
@@ -847,14 +907,16 @@ rules:
   decisions: []
   error_group: as_05
   check:
-    mode: measure
+    # Sınırın okumaları: guideline_picture_readings.yaml
+    mode: picture
     measure: heel_gap_cm
-    operator: null
-    limits: null
-    unit: cm
-    uncertainty: 3.0
-    target: İç kenarlar aynı çizgide (ölçüm topuk ortalarından)
-    reason: skeleton_has_no_surface_or_edge_points
+    operator: max
+    limits:
+    - 0.9
+    unit: foot_length
+    uncertainty: 4.0
+    target: 'İç kenarlar aynı çizgide (resim: 0,9 ayak boyu üstü)'
+    reason: not_as_bad_as_error_picture
     params: {}
 - id: AS-06
   section: AS
@@ -940,8 +1002,8 @@ rules:
   measurable: 'yes'
   basis: correct_form_2014
   correct: Ön ayak ileri bakar.
-  error: Hata şekli verilmemiş.
-  source: B s.7
+  error: Ön ayak açıkça içe ya da dışa dönük. Bu duruş için hata resmi yok.
+  source: B s.7, 4 (sınır)
   applies_to:
     scope: movement
     stances:
@@ -951,14 +1013,17 @@ rules:
   decisions: []
   error_group: ag_02
   check:
-    mode: measure
+    # Kılavuzun içe ve dışa dönük ayak resimleri (HZ-02, s.4) sınır alındı.
+    mode: deviation
     measure: front_foot_outward_deg
-    operator: null
-    limits: null
+    operator: range
+    limits:
+    - -45.0
+    - 50.0
     unit: deg
     uncertainty: 12.0
-    target: 0°; tolerans yok
-    reason: source_has_no_tolerance
+    target: 'Ön ayak ileri; 45° içe ile 50° dışa arası (resimden)'
+    reason: no_clear_deviation
     params: {}
 - id: AG-03
   section: AG
@@ -1003,13 +1068,15 @@ rules:
   decisions: []
   error_group: ag_04
   check:
+    # Hata resminde topuk yaklaşık 7,7 cm yukarıda (0,29 ayak boyu), doğru çizimde yerde. 5 cm, yere basan
+    # ayağın ölçüm payını aşar; aday ancak ölçüm 8 cm'yi geçince çıkar.
     mode: detection
     measure: rear_heel_lift_cm
     operator: max
     limits:
-    - 3.0
+    - 5.0
     unit: cm
-    uncertainty: 2.0
+    uncertainty: 3.0
     target: Topuk yerde
     reason: null
     params: {}
@@ -1031,14 +1098,17 @@ rules:
   - K-14
   error_group: ag_05
   check:
-    mode: measure
+    # Sınırın okumaları: guideline_picture_readings.yaml
+    mode: picture
     measure: heel_gap_cm
-    operator: null
-    limits: null
-    unit: cm
-    uncertainty: 3.0
-    target: İç kenarlar arası 1–2 yumruk (ölçüm topuk ortalarından)
-    reason: skeleton_has_no_surface_or_edge_points
+    operator: range
+    limits:
+    - 0.1
+    - 1.5
+    unit: foot_length
+    uncertainty: 5.0
+    target: 'Arada 1–2 yumruk (resim: 0,1 altı, 1,5 ayak boyu üstü)'
+    reason: not_as_bad_as_error_picture
     params: {}
 - id: AG-06
   section: AG
@@ -1056,14 +1126,17 @@ rules:
   decisions: []
   error_group: ag_06
   check:
-    mode: measure
-    measure: torso_lean_deg
-    operator: null
-    limits: null
+    # Sınırın okumaları: guideline_picture_readings.yaml
+    mode: picture
+    measure: torso_lean_forward_deg
+    operator: range
+    limits:
+    - -30.0
+    - 25.0
     unit: deg
-    uncertainty: 3.0
-    target: 0° (dik); tolerans yok
-    reason: source_has_no_tolerance
+    uncertainty: 5.0
+    target: 'Dik gövde (resim: 25° öne ya da 30° geriye eğik)'
+    reason: not_as_bad_as_error_picture
     params: {}
 - id: AG-07
   section: AG
@@ -1120,10 +1193,10 @@ rules:
 - id: AG-09
   section: AG
   measurable: 'yes'
-  basis: book_definition
+  basis: training_2008
   correct: Arka diz düzdür.
-  error: Hata şekli verilmemiş.
-  source: D s.146; L1
+  error: Arka diz açıkça bükülü. Bu duruş için hata resmi yok.
+  source: L1; D s.146; B s.33 (sınır)
   applies_to:
     scope: movement
     stances:
@@ -1133,14 +1206,17 @@ rules:
   decisions: []
   error_group: ag_09
   check:
-    mode: measure
+    # Kılavuzun en az bükülü diz resmi (AC-06, s.33) sınır alındı.
+    # Kitap da düz diz ister ama hatayı yazmaz; karar vermesin diye dayanak 2008 tanımıdır.
+    mode: deviation
     measure: rear_knee_angle_deg
-    operator: null
-    limits: null
+    operator: min
+    limits:
+    - 160.0
     unit: deg
-    uncertainty: 5.0
-    target: Düz (yaklaşık 180°); tolerans yok
-    reason: source_has_no_tolerance
+    uncertainty: 7.0
+    target: 'Arka diz düz; en az 160° (bükülü diz resminden)'
+    reason: no_clear_deviation
     params: {}
 - id: AG-10
   section: AG
@@ -1239,14 +1315,17 @@ rules:
   - K-16
   error_group: am_03
   check:
-    mode: measure
-    measure: fist_thigh_axis_cm
-    operator: null
-    limits: null
-    unit: cm
-    uncertainty: 4.0
-    target: Uyluk yüzeyinden 1–2 yumruk (ölçüm kemik çizgisinden)
-    reason: skeleton_has_no_surface_or_edge_points
+    # Sınırın okumaları: guideline_picture_readings.yaml
+    mode: picture
+    measure: fist_thigh_axis_pct
+    operator: range
+    limits:
+    - 20.0
+    - 100.0
+    unit: percent
+    uncertainty: 8.0
+    target: 'Uyluktan 2 yumruk (resim: gövdenin %20 altı, %100 üstü)'
+    reason: not_as_bad_as_error_picture
     params: {}
 - id: AM-04
   section: AM
@@ -1271,7 +1350,7 @@ rules:
     unit: deg
     uncertainty: 5.0
     target: Düz (yaklaşık 180°); tolerans yok
-    reason: source_has_no_tolerance
+    reason: same_picture_as_another_rule
     params: {}
 - id: AM-05
   section: AM
@@ -1289,22 +1368,26 @@ rules:
   decisions: []
   error_group: block_arm_line
   check:
-    mode: measure
-    measure: arm_leg_lateral_cm
-    operator: null
-    limits: null
-    unit: cm
-    uncertainty: 4.0
-    target: Bacağın yanıyla aynı hizada; tolerans yok
-    reason: source_has_no_tolerance
+    # Sınırın okumaları: guideline_picture_readings.yaml
+    mode: picture
+    measure: arm_leg_lateral_pct
+    operator: range
+    limits:
+    - -30.0
+    - 35.0
+    unit: percent
+    uncertainty: 8.0
+    target: 'Bacağın yanı hizasında (resim: %30 içeri, %35 dışarı)'
+    reason: not_as_bad_as_error_picture
     params: {}
 - id: AM-06
   section: AM
   measurable: partial
   basis: correct_form_2014
-  correct: 'Bitiş: çekilen yumruk belin yanındadır (hikite).'
-  error: Hata şekli verilmemiş.
-  source: B s.16
+  correct: 'Bitiş: çekilen yumruk belin yanındadır (hikite). 2008 tanımında dış bilek kalça kemiğinin üst kenarına
+    değer; yumruklar beldeyken dirsekler geriye bakar.'
+  error: Yumruk belin yanına çekilmemiş, önde kalmış. Kılavuzda hata resmi yok.
+  source: B s.16; L1; L2; H (sınır)
   applies_to:
     scope: movement
     stances: []
@@ -1314,14 +1397,18 @@ rules:
   decisions: []
   error_group: am_06
   check:
-    mode: measure
-    measure: hikite_distance_cm
-    operator: null
-    limits: null
+    # 2008 tanımında bilek kalça kemiğinin üst kenarına değer, yani leğenin en ön noktasını geçemez. H'ye göre
+    # bu nokta kalça ekleminin 4,6–5,2 cm önündedir (bacak 90–100 cm). Denklem hatası (+1,0) ve ayakta yaklaşık
+    # 10° leğen eğimi (+1,4) eklenip sporcunun lehine 8 cm'ye yuvarlandı.
+    mode: deviation
+    measure: hikite_forward_cm
+    operator: max
+    limits:
+    - 8.0
     unit: cm
     uncertainty: 4.0
-    target: Belin yanında (kalça eklemine mesafe gösterilir)
-    reason: indirect_measurement_only
+    target: Bilek belin yanında; kalça ekleminden en çok 8 cm önde
+    reason: no_clear_deviation
     params: {}
 - id: AM-07
   section: AM
@@ -1432,8 +1519,8 @@ rules:
   basis: correct_form_2014
   correct: 'Bitiş: bloklayan el ve bilek gövdenin orta çizgisindedir; 2008 tanımında bilek solar pleksusla (mide
     boşluğu) aynı hizadadır; 2025 eğitiminde de kol orta çizginin önünde durur.'
-  error: Hata şekli verilmemiş.
-  source: B s.18; C 13:18–13:24; L2
+  error: Blok yapan el orta çizgiden açıkça uzak. Bu blok için hata resmi yok.
+  source: B s.18, 23 (sınır); C 13:18–13:24; L2
   applies_to:
     scope: movement
     stances: []
@@ -1443,14 +1530,17 @@ rules:
   decisions: []
   error_group: ma_03
   check:
-    mode: measure
-    measure: fist_lateral_cm
-    operator: null
-    limits: null
-    unit: cm
-    uncertainty: 4.0
-    target: 0 cm (orta çizgi); tolerans yok
-    reason: source_has_no_tolerance
+    # Kılavuzun orta çizgi dışındaki yumruk resimleri (JR-05, s.23) sınır alındı.
+    mode: deviation
+    measure: fist_lateral_pct
+    operator: range
+    limits:
+    - -20.0
+    - 50.0
+    unit: percent
+    uncertainty: 8.0
+    target: 'Orta çizgi; %20 içeri ile %50 dışarı arası (resimden)'
+    reason: no_clear_deviation
     params: {}
 - id: MA-04
   section: MA
@@ -1468,14 +1558,17 @@ rules:
   decisions: []
   error_group: ma_04
   check:
-    mode: measure
-    measure: fist_from_shoulder_cm
-    operator: null
-    limits: null
-    unit: cm
-    uncertainty: 4.0
-    target: 0 cm (omuz hizası; ölçüm yumruk merkezinden)
-    reason: skeleton_has_no_surface_or_edge_points
+    # Sınırın okumaları: guideline_picture_readings.yaml
+    mode: picture
+    measure: fist_trunk_height_pct
+    operator: range
+    limits:
+    - 75.0
+    - 120.0
+    unit: percent
+    uncertainty: 8.0
+    target: 'Omuz hizası, yaklaşık %92 (resim: %75 altı, %120 üstü)'
+    reason: not_as_bad_as_error_picture
     params: {}
 - id: MA-05
   section: MA
@@ -1501,7 +1594,7 @@ rules:
     - 90.0
     - 120.0
     unit: deg
-    uncertainty: 5.0
+    uncertainty: 8.0
     target: 90–120°
     reason: null
     params: {}
@@ -1521,14 +1614,16 @@ rules:
   decisions: []
   error_group: ma_06
   check:
-    mode: measure
+    # Sınırın okumaları: guideline_picture_readings.yaml
+    mode: picture
     measure: wrist_bend_deg
-    operator: null
-    limits: null
+    operator: max
+    limits:
+    - 85.0
     unit: deg
-    uncertainty: 8.0
-    target: 0° (düz); tolerans yok
-    reason: source_has_no_tolerance
+    uncertainty: 18.0
+    target: 'Bilek düz (resim: 85° üstü)'
+    reason: not_as_bad_as_error_picture
     params: {}
 - id: MA-07
   section: MA
@@ -1546,22 +1641,25 @@ rules:
   decisions: []
   error_group: ma_07
   check:
-    mode: measure
+    # Hata resmi doğru çizimden ölçüyle ayrılmıyor. Eşik açık hatadır: aşağı bakan dirsek bilekten yukarıda olamaz.
+    mode: detection
     measure: elbow_above_wrist_cm
-    operator: null
-    limits: null
+    operator: max
+    limits:
+    - 0.0
     unit: cm
     uncertainty: 3.0
-    target: 'Dirsek aşağı bakar (negatif: bilekten aşağıda)'
-    reason: source_has_no_tolerance
+    target: 'Dirsek bilekten aşağıda'
+    reason: null
     params: {}
 - id: MA-08
   section: MA
   measurable: partial
   basis: correct_form_2014
-  correct: 'Bitiş: çekilen yumruk belin yanındadır (hikite).'
-  error: Hata şekli verilmemiş.
-  source: B s.18
+  correct: 'Bitiş: çekilen yumruk belin yanındadır (hikite). 2008 tanımında dış bilek kalça kemiğinin üst kenarına
+    değer; yumruklar beldeyken dirsekler geriye bakar.'
+  error: Yumruk belin yanına çekilmemiş, önde kalmış. Kılavuzda hata resmi yok.
+  source: B s.18; L1; L2; H (sınır)
   applies_to:
     scope: movement
     stances: []
@@ -1571,14 +1669,18 @@ rules:
   decisions: []
   error_group: ma_08
   check:
-    mode: measure
-    measure: hikite_distance_cm
-    operator: null
-    limits: null
+    # 2008 tanımında bilek kalça kemiğinin üst kenarına değer, yani leğenin en ön noktasını geçemez. H'ye göre
+    # bu nokta kalça ekleminin 4,6–5,2 cm önündedir (bacak 90–100 cm). Denklem hatası (+1,0) ve ayakta yaklaşık
+    # 10° leğen eğimi (+1,4) eklenip sporcunun lehine 8 cm'ye yuvarlandı.
+    mode: deviation
+    measure: hikite_forward_cm
+    operator: max
+    limits:
+    - 8.0
     unit: cm
     uncertainty: 4.0
-    target: Belin yanında (kalça eklemine mesafe gösterilir)
-    reason: indirect_measurement_only
+    target: Bilek belin yanında; kalça ekleminden en çok 8 cm önde
+    reason: no_clear_deviation
     params: {}
 - id: MA-09
   section: MA
@@ -1672,14 +1774,17 @@ rules:
   decisions: []
   error_group: em_03
   check:
-    mode: measure
+    # Sınırın okumaları: guideline_picture_readings.yaml
+    mode: picture
     measure: wrist_brow_cm
-    operator: null
-    limits: null
+    operator: range
+    limits:
+    - 1.0
+    - 25.0
     unit: cm
     uncertainty: 4.0
-    target: Alnın ortasından bir yumruk (ölçüm kaş hizasına)
-    reason: skeleton_has_no_surface_or_edge_points
+    target: 'Alından bir yumruk (resim: 1 cm altı, 25 cm üstü)'
+    reason: not_as_bad_as_error_picture
     params: {}
 - id: EM-04
   section: EM
@@ -1697,14 +1802,17 @@ rules:
   decisions: []
   error_group: em_04
   check:
-    mode: measure
-    measure: forearm_above_brow_cm
-    operator: null
-    limits: null
-    unit: cm
-    uncertainty: 4.0
-    target: Alın hizası; tolerans yok
-    reason: source_has_no_tolerance
+    # Sınırın okumaları: guideline_picture_readings.yaml
+    mode: picture
+    measure: forearm_above_brow_pct
+    operator: range
+    limits:
+    - -10.0
+    - 30.0
+    unit: percent
+    uncertainty: 8.0
+    target: 'Alın hizası (resim: %10 aşağıda, %30 yukarıda)'
+    reason: not_as_bad_as_error_picture
     params: {}
 - id: EM-05
   section: EM
@@ -1722,22 +1830,26 @@ rules:
   decisions: []
   error_group: em_05
   check:
-    mode: measure
-    measure: wrist_head_midline_cm
-    operator: null
-    limits: null
-    unit: cm
-    uncertainty: 4.0
-    target: 0 cm (alnın orta çizgisi); tolerans yok
-    reason: source_has_no_tolerance
+    # Sınırın okumaları: guideline_picture_readings.yaml
+    mode: picture
+    measure: wrist_head_midline_pct
+    operator: range
+    limits:
+    - -30.0
+    - 20.0
+    unit: percent
+    uncertainty: 8.0
+    target: 'Alnın orta çizgisi (resim: %30 içeri, %20 dışarı)'
+    reason: not_as_bad_as_error_picture
     params: {}
 - id: EM-06
   section: EM
   measurable: partial
   basis: correct_form_2014
-  correct: 'Bitiş: çekilen yumruk belin yanındadır (hikite).'
-  error: Hata şekli verilmemiş.
-  source: B s.17
+  correct: 'Bitiş: çekilen yumruk belin yanındadır (hikite). 2008 tanımında dış bilek kalça kemiğinin üst kenarına
+    değer; yumruklar beldeyken dirsekler geriye bakar.'
+  error: Yumruk belin yanına çekilmemiş, önde kalmış. Kılavuzda hata resmi yok.
+  source: B s.17; L1; H (sınır)
   applies_to:
     scope: movement
     stances: []
@@ -1747,14 +1859,18 @@ rules:
   decisions: []
   error_group: em_06
   check:
-    mode: measure
-    measure: hikite_distance_cm
-    operator: null
-    limits: null
+    # 2008 tanımında bilek kalça kemiğinin üst kenarına değer, yani leğenin en ön noktasını geçemez. H'ye göre
+    # bu nokta kalça ekleminin 4,6–5,2 cm önündedir (bacak 90–100 cm). Denklem hatası (+1,0) ve ayakta yaklaşık
+    # 10° leğen eğimi (+1,4) eklenip sporcunun lehine 8 cm'ye yuvarlandı.
+    mode: deviation
+    measure: hikite_forward_cm
+    operator: max
+    limits:
+    - 8.0
     unit: cm
     uncertainty: 4.0
-    target: Belin yanında (kalça eklemine mesafe gösterilir)
-    reason: indirect_measurement_only
+    target: Bilek belin yanında; kalça ekleminden en çok 8 cm önde
+    reason: no_clear_deviation
     params: {}
 - id: EM-07
   section: EM
@@ -1864,26 +1980,27 @@ rules:
   measurable: partial
   basis: correct_form_2014
   correct: 'Bitiş: kol öne uzanır, avuç aşağı bakar. Kılavuzda yumruk ancak son anda döner.'
-  error: Hata şekli verilmemiş (dönüş zamanı için bkz. K-17).
-  source: B s.23; L3; L4
+  error: Avuç aşağıya değil, daha çok yana bakıyor. Hata resmi yok (dönüş zamanı için bkz. K-17).
+  source: B s.23; L3; L4 (sınır, aşağı ile yanın ortası)
   applies_to:
     scope: movement
     stances: []
     techniques:
     - momtong_jireugi
     movements: []
-  decisions:
-  - K-17
+  decisions: []
   error_group: jr_03
   check:
-    mode: measure
+    # Avuç 45°'den sonra aşağıdan çok yana bakar. Dönüşün zamanı (K-17) ölçülmez, yalnız bitiş ölçülür.
+    mode: deviation
     measure: palm_from_down_deg
-    operator: null
-    limits: null
+    operator: max
+    limits:
+    - 45.0
     unit: deg
-    uncertainty: 15.0
-    target: 0° (avuç aşağı); tolerans yok
-    reason: source_has_no_tolerance
+    uncertainty: 27.0
+    target: 'Avuç aşağı; en çok 45° (aşağı ile yan arası)'
+    reason: no_clear_deviation
     params: {}
 - id: JR-04
   section: JR
@@ -1901,14 +2018,17 @@ rules:
   decisions: []
   error_group: jr_04
   check:
-    mode: measure
+    # Sınırın okumaları: guideline_picture_readings.yaml
+    mode: picture
     measure: fist_trunk_height_pct
-    operator: null
-    limits: null
+    operator: range
+    limits:
+    - -15.0
+    - 105.0
     unit: percent
     uncertainty: 8.0
-    target: Solar pleksus yüksekliği (iskelette bu nokta yok)
-    reason: indirect_measurement_only
+    target: 'Solar pleksus, yaklaşık %69 (resim: %−15 altı, %105 üstü)'
+    reason: not_as_bad_as_error_picture
     params: {}
 - id: JR-05
   section: JR
@@ -1926,14 +2046,17 @@ rules:
   decisions: []
   error_group: jr_05
   check:
-    mode: measure
-    measure: fist_lateral_cm
-    operator: null
-    limits: null
-    unit: cm
-    uncertainty: 4.0
-    target: 0 cm (orta çizgi); tolerans yok
-    reason: source_has_no_tolerance
+    # Sınırın okumaları: guideline_picture_readings.yaml
+    mode: picture
+    measure: fist_lateral_pct
+    operator: range
+    limits:
+    - -20.0
+    - 50.0
+    unit: percent
+    uncertainty: 9.0
+    target: 'Orta çizgi (resim: %20 içeri, %50 dışarı)'
+    reason: not_as_bad_as_error_picture
     params: {}
 - id: JR-06
   section: JR
@@ -1951,14 +2074,16 @@ rules:
   decisions: []
   error_group: jr_06
   check:
-    mode: measure
+    # Sınırın okumaları: guideline_picture_readings.yaml
+    mode: picture
     measure: wrist_bend_deg
-    operator: null
-    limits: null
+    operator: max
+    limits:
+    - 35.0
     unit: deg
-    uncertainty: 8.0
-    target: 0° (düz); tolerans yok
-    reason: source_has_no_tolerance
+    uncertainty: 18.0
+    target: 'Bilek düz (resim: 35° üstü)'
+    reason: not_as_bad_as_error_picture
     params: {}
 - id: JR-07
   section: JR
@@ -1989,9 +2114,10 @@ rules:
   section: JR
   measurable: partial
   basis: correct_form_2014
-  correct: 'Bitiş: çekilen yumruk belin yanındadır (hikite).'
-  error: Hata şekli verilmemiş.
-  source: B s.23
+  correct: 'Bitiş: çekilen yumruk belin yanındadır (hikite). 2008 tanımında dış bilek kalça kemiğinin üst kenarına
+    değer; yumruklar beldeyken dirsekler geriye bakar.'
+  error: Yumruk belin yanına çekilmemiş, önde kalmış. Kılavuzda hata resmi yok.
+  source: B s.23; L1; L3; H (sınır)
   applies_to:
     scope: movement
     stances: []
@@ -2001,14 +2127,18 @@ rules:
   decisions: []
   error_group: jr_08
   check:
-    mode: measure
-    measure: hikite_distance_cm
-    operator: null
-    limits: null
+    # 2008 tanımında bilek kalça kemiğinin üst kenarına değer, yani leğenin en ön noktasını geçemez. H'ye göre
+    # bu nokta kalça ekleminin 4,6–5,2 cm önündedir (bacak 90–100 cm). Denklem hatası (+1,0) ve ayakta yaklaşık
+    # 10° leğen eğimi (+1,4) eklenip sporcunun lehine 8 cm'ye yuvarlandı.
+    mode: deviation
+    measure: hikite_forward_cm
+    operator: max
+    limits:
+    - 8.0
     unit: cm
     uncertainty: 4.0
-    target: Belin yanında (kalça eklemine mesafe gösterilir)
-    reason: indirect_measurement_only
+    target: Bilek belin yanında; kalça ekleminden en çok 8 cm önde
+    reason: no_clear_deviation
     params: {}
 - id: JR-09
   section: JR
@@ -2195,14 +2325,16 @@ rules:
   decisions: []
   error_group: ac_02
   check:
-    mode: measure
+    # Sınırın okumaları: guideline_picture_readings.yaml
+    mode: picture
     measure: kick_extension_deg
-    operator: null
-    limits: null
+    operator: min
+    limits:
+    - 155.0
     unit: deg
-    uncertainty: 5.0
-    target: Tam uzanır (yaklaşık 180°); tolerans yok
-    reason: source_has_no_tolerance
+    uncertainty: 13.0
+    target: 'Bacak tam uzanır (resim: 155° altı)'
+    reason: not_as_bad_as_error_picture
     params: {}
 - id: AC-03
   section: AC
@@ -2245,14 +2377,16 @@ rules:
   decisions: []
   error_group: ac_04
   check:
-    mode: measure
+    # Sınırın okumaları: guideline_picture_readings.yaml
+    mode: picture
     measure: kick_ankle_angle_deg
-    operator: null
-    limits: null
+    operator: min
+    limits:
+    - 120.0
     unit: deg
-    uncertainty: 10.0
-    target: Ayak üstü düz; parmaklar iskelette ayrıntılı görünmez
-    reason: indirect_measurement_only
+    uncertainty: 22.0
+    target: 'Ayak üstü düz (resim: 120° altı; parmaklar ölçülmez)'
+    reason: not_as_bad_as_error_picture
     params: {}
 - id: AC-05
   section: AC
@@ -2297,14 +2431,16 @@ rules:
   - K-05
   error_group: ac_06
   check:
-    mode: measure
+    # Sınırın okumaları: guideline_picture_readings.yaml
+    mode: picture
     measure: kick_support_knee_deg
-    operator: null
-    limits: null
+    operator: min
+    limits:
+    - 160.0
     unit: deg
-    uncertainty: 5.0
-    target: Düz (yaklaşık 180°); açı sınırı uzmandan
-    reason: open_expert_decision
+    uncertainty: 13.0
+    target: 'Destek dizi düz (resim: 160° altı)'
+    reason: not_as_bad_as_error_picture
     params: {}
 - id: AC-07
   section: AC
@@ -2312,8 +2448,8 @@ rules:
   basis: correct_form_2014
   correct: Tekmeden sonra diz göğüs hizasında yeniden bükülür, ayak dengeyle indirilir. 2025 eğitiminde baldır uyluğa
     değer ve diz düşmez.
-  error: Hata şekli verilmemiş.
-  source: B s.33; C 15:46–16:28; V 30,7 sn
+  error: Tekmeden sonra diz yeniden bükülmüyor. Hata resmi yok.
+  source: B s.33; C 15:46–16:28 (sınır, dik açı); V 30,7 sn
   applies_to:
     scope: movement
     stances: []
@@ -2323,14 +2459,16 @@ rules:
   decisions: []
   error_group: ac_07
   check:
-    mode: measure
+    # 2025 eğitiminde baldır uyluğa değer. Dik açıya bile kapanmayan diz açıkça yeniden bükülmemiştir.
+    mode: deviation
     measure: kick_rechamber_knee_deg
-    operator: null
-    limits: null
+    operator: max
+    limits:
+    - 90.0
     unit: deg
-    uncertainty: 5.0
-    target: Diz göğüs hizasında yeniden bükülür; tolerans yok
-    reason: source_has_no_tolerance
+    uncertainty: 11.0
+    target: 'Diz yeniden bükülür; en çok 90° (dik açı)'
+    reason: no_clear_deviation
     params: {}
 - id: AC-08
   section: AC
@@ -2415,8 +2553,8 @@ rules:
   measurable: 'yes'
   basis: training_2008
   correct: Tekme sırasında gövde geriye yatmaz, sağa veya sola bükülmez.
-  error: Sayısal sınır yok.
-  source: L5
+  error: Tekmede gövde açıkça eğik. Tekme için hata resmi yok.
+  source: L5; B s.7 (sınır)
   applies_to:
     scope: movement
     stances: []
@@ -2426,14 +2564,16 @@ rules:
   decisions: []
   error_group: ac_11
   check:
-    mode: measure
+    # Kılavuzun geriye eğik gövde resmi (AG-06, s.7) sınır alındı; en hoşgörülü yön odur.
+    mode: deviation
     measure: kick_torso_lean_deg
-    operator: null
-    limits: null
+    operator: max
+    limits:
+    - 30.0
     unit: deg
-    uncertainty: 3.0
-    target: 0° (dik)
-    reason: advisory_source
+    uncertainty: 4.0
+    target: 'Gövde dik; en çok 30° (eğik gövde resminden)'
+    reason: no_clear_deviation
     params: {}
 - id: AC-12
   section: AC
@@ -2692,5 +2832,34 @@ rules:
     target: null
     reason: informational_only
     params: {}
-disclaimer: Bütün sonuçlar yalnız inceleme içindir. Hata adayı puan kesintisi değildir; uzman onayı ve gerçek kayıtlarla
-  doğrulama gerekir. Ölçüm payları mühendislik tahminidir, bağımsız ölçümle doğrulanmadı.
+- id: SQ-10
+  section: SQ
+  measurable: 'yes'
+  basis: advice_2025
+  correct: El tekniği, adım ve ağırlık aktarımıyla birlikte biter. Kukkiwon 2025 eğitiminde M01 bloğu ap-seogi'ye
+    geçerken, M05 bloğu ağırlık aktarımıyla yapılır; 2008 tanımında bütün hareketler aynı anda olur.
+  error: Önce adım bitiyor, el tekniği sonra geliyor. Kaynaklar kesinti yazmaz.
+  source: C 9:47–9:57, 12:15–12:27; L2; L3; V 13,2–23,3 sn (sınır)
+  applies_to:
+    scope: movement
+    stances: []
+    techniques: []
+    movements: [M01, M02, M03, M04, M05, M07, M08, M09, M10, M11, M13, M15, M17, M18]
+  decisions: []
+  error_group: hand_after_feet
+  check:
+    # Kukkiwon gösterisinde (30 kare/sn) okunan 8 harekette el, ön ayak bastıktan 0,07–0,13 sn sonra durdu. En
+    # uzun değere iki okumanın birer karesi (+0,07) eklendi. Sistem iki ayağın da yerleşmesini bekler; bu,
+    # sporcunun lehinedir. Adımsız M06 ve M12 ile tekmeden sonra basılan M14 ve M16 kapsam dışıdır.
+    mode: deviation
+    measure: hand_after_feet_sec
+    operator: max
+    limits:
+    - 0.2
+    unit: sec
+    uncertainty: 0.15
+    target: Birlikte biter; Kukkiwon gösterisinde fark en çok 0,13 sn
+    reason: no_clear_deviation
+    params: {}
+disclaimer: Bütün sonuçlar yalnız inceleme içindir. Hata adayı puan kesintisi, sapma ise hata değildir; uzman onayı
+  ve gerçek kayıtlarla doğrulama gerekir. Ölçüm payları mühendislik tahminidir, bağımsız ölçümle doğrulanmadı.

@@ -11,6 +11,7 @@ import cv2
 import numpy as np
 
 from src.artifact_io import sha256_file
+from src.poomsae_scoring.rule_events import EVENT_KINDS
 from src.poomsae_scoring.video_cards import draw_evidence_panel, draw_pause_banner
 
 _sha256 = sha256_file
@@ -144,6 +145,7 @@ def render_decision_evidence_video(
                         draw_pause_banner(
                             frozen,
                             seconds_left,
+                            pane_height,
                             review_only=reading_pauses[frame_index] == "review_only",
                         )
                         writer.write(frozen)
@@ -201,7 +203,7 @@ def _reading_pause_anchors(events: list[dict[str, Any]]) -> dict[int, str]:
         if event.get("decision_status") == "confirmed_source_bound_minor" and points is not None:
             if float(points) > 0.0:
                 anchors[frame] = "deduction_candidate"
-        elif event.get("event_kind") == "technique_rule_candidate" or _is_unverified_measurement_highlight(event):
+        elif event.get("event_kind") in EVENT_KINDS.values() or _is_unverified_measurement_highlight(event):
             anchors.setdefault(frame, "review_only")
     return anchors
 

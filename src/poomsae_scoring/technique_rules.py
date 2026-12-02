@@ -6,12 +6,16 @@ source, how binding that source is, and exactly one check:
 * ``limit``     a number printed in a decidable source;
 * ``detection`` a categorical error the source names (wrong foot, hand, direction);
   its threshold only detects the event and is not a judging tolerance;
+* ``picture``   an official error picture; better than the picture is never a pass;
+* ``deviation`` a clear departure from what a training source or the guideline text
+  describes as correct. The source names no error, so it is never a candidate; its
+  limit comes from outside the recording (a demonstration, anatomy);
 * ``measure``   the value is shown, because the source gives no tolerance or an
   expert decision is open;
 * ``none``      nothing in the video skeleton can measure it.
 
-The loader refuses a ``limit``/``detection`` check on an advisory source or on a
-rule with an open expert decision. An error is only a review candidate: no result
+The loader refuses a check that creates candidates on an advisory source, a deviation
+on a deciding one, and either of them on a rule with an open expert decision. An error is only a review candidate: no result
 here carries points, whatever the source says about deductions.
 """
 
@@ -36,6 +40,7 @@ from src.poomsae_scoring.contracts import (
 from src.poomsae_scoring.technical_accuracy import validate_athlete_local_direction_reference
 from src.poomsae_scoring.technical_accuracy_metrics import (
     FACING_SECTOR_HALF_WIDTH_DEG,
+    _centres,
     _resolve_landmark_token,
 )
 from src.poomsae_scoring.technique_rule_measures import (
@@ -45,6 +50,7 @@ from src.poomsae_scoring.technique_rule_measures import (
     RuleContext,
     RuleMeasure,
     measure_window,
+    ready_head,
 )
 from src.poomsae_scoring.wholebody_diagnostics import _pose_arrays
 
@@ -66,7 +72,10 @@ CHECK_KEYS = {
     "mode", "measure", "operator", "limits", "unit", "uncertainty", "target", "reason", "params",
 }
 SCOPES = {"movement", "ready", "performance"}
-MODES = {"limit", "detection", "measure", "none"}
+DECIDING_MODES = {"limit", "detection", "picture"}
+DEVIATION = "deviation"
+MODES = DECIDING_MODES | {DEVIATION, "measure", "none"}
+PICTURE_BASIS = "pictured_minor_2014"
 OPERATORS = {"min": 1, "max": 1, "range": 2}
 DECISION_STATES = {"resolved", "adopted", "open"}
 MEASURABLE = {"yes", "partial", "no"}
@@ -77,6 +86,7 @@ NONE_REASONS = {
 PERFORMANCE_MEASURES = {"total_duration_sec": ("Poomsae süresi", "sec")}
 FOOT_LENGTH_UNIT = "foot_length"
 FOOT_LENGTH_RANGE_M = (0.15, 0.40)
+FOOT_LENGTH_STEPS = 41  # a 2 cm range is checked every 0.5 mm
 DIRECTIONS = {"initial_forward", "initial_left", "initial_right", "initial_backward"}
 
 
@@ -189,7 +199,10 @@ def _validate_rule(
         _text(check["target"], f"{label}.target")
         _text(check["reason"], f"{label}.reason")
         return
-    if not bases[rule["basis"]]["decidable"]:
+    decidable = bases[rule["basis"]]["decidable"]
+    if mode == DEVIATION and decidable:
+        raise ScoringContractError(f"{label}: basis {rule['basis']} can decide and does not need a deviation")
+    if mode != DEVIATION and not decidable:
         raise ScoringContractError(f"{label}: basis {rule['basis']} is advisory and cannot create candidates")
     still_open = sorted(item for item in rule["decisions"] if decisions[item]["status"] == "open")
     if still_open:
@@ -203,6 +216,44 @@ def _validate_rule(
         raise ScoringContractError(f"{label}: range limits are inverted")
     if check["uncertainty"] <= 0.0:
         raise ScoringContractError(f"{label}: a deciding check needs a measurement allowance above zero")
+    if mode == "picture" and rule["basis"] != PICTURE_BASIS:
+        raise ScoringContractError(f"{label}: only a rule with an official error picture can use it")
+    if mode in {"picture", DEVIATION}:
+        _text(check["reason"], f"{label}.reason")
+
+
+def parse_foot_length(value: Any) -> tuple[float, float] | None:
+    """One ruler length or a [low, high] range (for example from the shoe size), in metres."""
+    if value is None:
+        return None
+    items = list(value) if isinstance(value, (list, tuple)) else [value]
+    numbers = [_number(item, "foot_length_m") for item in items]
+    low_limit, high_limit = FOOT_LENGTH_RANGE_M
+    if len(numbers) not in {1, 2} or not low_limit <= numbers[0] <= numbers[-1] <= high_limit:
+        raise ScoringContractError(
+            f"foot_length_m must be one length or an ordered [low, high] range within {FOOT_LENGTH_RANGE_M} metres"
+        )
+    return numbers[0], numbers[-1]
+
+
+def in_foot_lengths(
+    value_cm: float, uncertainty_cm: float, local_cm: list[float], foot_length: tuple[float, float],
+) -> tuple[float, float, float]:
+    """Value, allowance and largest local scale error in foot lengths.
+
+    The allowance covers the result of every foot length in the range, so a decision
+    only stands when the whole range agrees. The skeleton's own foot length against
+    the athlete's shows the local scale error.
+    """
+    lower, upper, errors = [], [], []
+    for scale in 100.0 * np.linspace(*foot_length, FOOT_LENGTH_STEPS):
+        relative = max(abs(length / scale - 1.0) for length in local_cm)
+        allowance = math.hypot(uncertainty_cm, relative * abs(value_cm))
+        lower.append((value_cm - allowance) / scale)
+        upper.append((value_cm + allowance) / scale)
+        errors.append(relative)
+    value = value_cm / (50.0 * sum(foot_length))
+    return value, max(value - min(lower), max(upper) - value), max(errors)
 
 
 def rule_applies_to_movement(rule: dict[str, Any], movement: dict[str, Any]) -> bool:
@@ -225,7 +276,7 @@ def evaluate_technique_rules(
     catalogue_payload: dict[str, Any],
     *,
     direction_reference: dict[str, Any] | None,
-    foot_length_m: float | None = None,
+    foot_length_m: float | list[float] | tuple[float, ...] | None = None,
 ) -> dict[str, Any]:
     """Evaluate every catalogue rule on every movement it applies to."""
     spec = validate_poomsae_spec(poomsae_spec)
@@ -234,10 +285,7 @@ def evaluate_technique_rules(
     if catalogue["poomsae_id"] != spec["poomsae_id"]:
         raise ScoringContractError("technique rule catalogue Poomsae id does not match")
     check_catalogue_matches_spec(catalogue, spec)
-    if foot_length_m is not None:
-        foot_length_m = _number(foot_length_m, "foot_length_m")
-        if not FOOT_LENGTH_RANGE_M[0] <= foot_length_m <= FOOT_LENGTH_RANGE_M[1]:
-            raise ScoringContractError(f"foot_length_m must be within {FOOT_LENGTH_RANGE_M} metres")
+    foot_length = parse_foot_length(foot_length_m)
     gates = catalogue["quality_gates"]
     arrays = _pose_arrays(pose_payload, timeline, {
         "min_used_cameras": gates["min_used_cameras"],
@@ -255,20 +303,21 @@ def evaluate_technique_rules(
     ordered = sorted(segments.values(), key=lambda item: item["start_frame"])
     next_start = {a["movement_id"]: int(b["start_frame"]) for a, b in zip(ordered, ordered[1:], strict=False)}
     fps = float(timeline["fps"])
-    foot_reference = _skeleton_foot_length(arrays)
+    foot_reference, trunk_reference = _skeleton_foot_length(arrays), _skeleton_trunk_length(arrays)
 
     sections: list[dict[str, Any]] = []
-    ready = _ready_context(arrays, ordered, direction, fps, gates, foot_reference)
+    ready = _ready_context(arrays, ordered, direction, fps, gates, foot_reference, trunk_reference)
+    head = {} if ready is None else ready_head(ready)
     ready_rules = [rule for rule in catalogue["rules"] if rule["applies_to"]["scope"] == "ready"]
     sections.append({
         "movement_id": "READY", "movement_label": "Başlangıç hazır duruşu", "present": ready is not None,
-        "results": [_evaluate(rule, ready, gates, foot_length_m, {}) for rule in ready_rules],
+        "results": [_evaluate(rule, ready, gates, foot_length, {}) for rule in ready_rules],
     })
     for movement in spec["movements"]:
         segment = segments.get(movement["movement_id"])
         ctx = None if segment is None else _movement_context(
             arrays, movement, segment, direction, next_start.get(movement["movement_id"]), fps, gates,
-            foot_reference,
+            foot_reference, trunk_reference, head,
         )
         blocks = {} if ctx is None else _movement_blocks(ctx, gates)
         sections.append({
@@ -277,7 +326,7 @@ def evaluate_technique_rules(
             "fixation_frame": None if ctx is None else ctx.fixation,
             "blocks": sorted(blocks),
             "results": [
-                _evaluate(rule, ctx, gates, foot_length_m, blocks)
+                _evaluate(rule, ctx, gates, foot_length, blocks)
                 for rule in catalogue["rules"] if rule_applies_to_movement(rule, movement)
             ],
         })
@@ -294,7 +343,7 @@ def evaluate_technique_rules(
             result["movement_id"] = section["movement_id"]
             result["basis_label"] = basis_labels[result["basis"]]
     rows = [result for section in sections for result in section["results"]]
-    groups = group_candidates(rows)
+    groups, deviations = group_results(rows, "candidate"), group_results(rows, DEVIATION)
     covered = {result["rule_id"] for result in rows}
     if covered != {rule["id"] for rule in catalogue["rules"]}:
         raise ScoringContractError("every catalogue rule must appear in the report")
@@ -305,20 +354,23 @@ def evaluate_technique_rules(
         "poomsae": {"poomsae_id": spec["poomsae_id"], "version": spec["version"]},
         "movement_timeline_id": timeline["timeline_id"],
         "direction_reference_status": "session_bound_diagnostic" if direction else "missing",
-        "foot_length_m": foot_length_m,
+        "foot_length_range_m": None if foot_length is None else list(foot_length),
         "score": None,
         "deductions": [],
         "summary": {
             "rule_count": len(catalogue["rules"]),
-            "deciding_rule_count": sum(r["check"]["mode"] in {"limit", "detection"} for r in catalogue["rules"]),
+            "deciding_rule_count": sum(r["check"]["mode"] in DECIDING_MODES for r in catalogue["rules"]),
+            "deviation_rule_count": sum(r["check"]["mode"] == DEVIATION for r in catalogue["rules"]),
             "measured_only_rule_count": sum(r["check"]["mode"] == "measure" for r in catalogue["rules"]),
             "unmeasured_rule_count": sum(r["check"]["mode"] == "none" for r in catalogue["rules"]),
             "result_count": len(rows),
             "state_counts": dict(sorted(Counter(row["state"] for row in rows).items())),
             "candidate_count": sum(row["state"] == "candidate" for row in rows),
             "candidate_group_count": len(groups),
+            "deviation_group_count": len(deviations),
         },
         "candidate_groups": groups,
+        "deviation_groups": deviations,
         "sections": sections,
         "sources": {
             key: {name: source[name] for name in ("title", "date")} for key, source in catalogue["sources"].items()
@@ -339,11 +391,11 @@ def check_catalogue_matches_spec(catalogue: dict[str, Any], spec: dict[str, Any]
         raise ScoringContractError(f"PoomsaeSpec directions differ from the rule catalogue: {wrong}")
 
 
-def group_candidates(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Merge candidates of one movement that share a root cause."""
+def group_results(rows: list[dict[str, Any]], state: str) -> list[dict[str, Any]]:
+    """Merge the results of one movement that have this state and share a root cause."""
     groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for row in rows:
-        if row["state"] == "candidate":
+        if row["state"] == state:
             groups.setdefault((row["movement_id"], row["error_group"]), []).append(row)
     return [
         {"movement_id": movement_id, "error_group": group, "rule_ids": [row["rule_id"] for row in members]}
@@ -367,13 +419,23 @@ def _skeleton_foot_length(arrays: dict[str, Any]) -> float | None:
     return None if len(lengths) < 10 else float(np.median(lengths))
 
 
+def _skeleton_trunk_length(arrays: dict[str, Any]) -> float | None:
+    """The recording's median shoulder-to-hip length: the athlete's own scale against a drawing."""
+    lengths = [
+        float(np.linalg.norm(shoulders - hips))
+        for shoulders, hips in (_centres(arrays, frame) for frame in range(len(arrays["points"])))
+        if shoulders is not None and hips is not None
+    ]
+    return None if len(lengths) < 10 else float(np.median(lengths))
+
+
 def _target(direction: dict[str, Any] | None, name: str) -> np.ndarray | None:
     return None if direction is None else np.asarray(direction[f"{name}_vector"], dtype=float)
 
 
 def _ready_context(
     arrays: dict, ordered: list[dict], direction: dict | None, fps: float, gates: dict,
-    foot_reference: float | None,
+    foot_reference: float | None, trunk_reference: float | None,
 ) -> RuleContext | None:
     if not ordered:
         return None
@@ -385,13 +447,15 @@ def _ready_context(
     return RuleContext(
         arrays=arrays, anchors={}, start=start, end=end, fixation=(start + end) // 2, fps=fps,
         lead="left", rear="right", active="right", reaction="left", target=forward,
-        initial_forward=forward, foot_length_reference_m=foot_reference, min_valid_ratio=gates["min_valid_ratio"],
+        initial_forward=forward, foot_length_reference_m=foot_reference, trunk_length_m=trunk_reference,
+        min_valid_ratio=gates["min_valid_ratio"],
     )
 
 
 def _movement_context(
     arrays: dict, movement: dict, segment: dict, direction: dict | None, following: int | None,
-    fps: float, gates: dict, foot_reference: float | None,
+    fps: float, gates: dict, foot_reference: float | None, trunk_reference: float | None,
+    head: dict[str, float],
 ) -> RuleContext:
     sided = [item for item in movement["techniques"] if item["side"] in {"left", "right"}]
     kick = next((item["side"] for item in sided if item["technique_id"] == "ap_chagi"), None)
@@ -407,7 +471,8 @@ def _movement_context(
         active=hand["side"], reaction=other[hand["side"]], kick=kick,
         target=_target(direction, movement["direction"]),
         initial_forward=_target(direction, "initial_forward"), technique=hand["technique_id"],
-        next_start=following, foot_length_reference_m=foot_reference, min_valid_ratio=gates["min_valid_ratio"],
+        next_start=following, foot_length_reference_m=foot_reference, trunk_length_m=trunk_reference,
+        ready_head=head, min_valid_ratio=gates["min_valid_ratio"],
     )
 
 
@@ -447,8 +512,8 @@ def _base(rule: dict[str, Any]) -> dict[str, Any]:
 
 
 def _evaluate(
-    rule: dict[str, Any], ctx: RuleContext | None, gates: dict[str, Any], foot_length_m: float | None,
-    blocks: dict[str, str],
+    rule: dict[str, Any], ctx: RuleContext | None, gates: dict[str, Any],
+    foot_length: tuple[float, float] | None, blocks: dict[str, str],
 ) -> dict[str, Any]:
     result, check = _base(rule), rule["check"]
     if check["mode"] == "none":
@@ -480,25 +545,38 @@ def _evaluate(
     }
     result = {**result, "evidence": evidence}
     if check["unit"] == FOOT_LENGTH_UNIT:
-        if foot_length_m is None:
+        if foot_length is None:
             return {
-                **result, "state": "unit_unverified", "reason": "athlete_foot_length_not_measured",
+                **result, "state": "unit_unverified", "reason": "athlete_foot_length_unknown",
                 "value": value, "unit": "cm", "uncertainty": uncertainty,
                 "interval": [value - uncertainty, value + uncertainty],
             }
-        scale = 100.0 * foot_length_m
-        # The skeleton's own foot length against the ruler shows the local scale error.
         local = _local_foot_length_cm(ctx, gates)
         if local is None:
             return {**result, "state": "not_measurable", "reason": "local_foot_scale_not_measurable"}
-        relative = max(abs(length / scale - 1.0) for length in local)
-        uncertainty = math.hypot(uncertainty, relative * abs(value))
-        evidence["local_foot_scale_error"] = relative
-        value, uncertainty = value / scale, uncertainty / scale
+        value, uncertainty, evidence["local_foot_scale_error"] = in_foot_lengths(value, uncertainty, local, foot_length)
+        evidence["foot_length_range_m"] = list(foot_length)
     result.update(value=value, uncertainty=uncertainty, interval=[value - uncertainty, value + uncertainty])
-    if check["mode"] == "measure":
-        return {**result, "state": "measured_only", "reason": check["reason"]}
-    return {**result, "state": classify_interval(check["operator"], check["limits"], result["interval"])}
+    return {**result, **_decide(check, value, result["interval"])}
+
+
+def _decide(check: dict[str, Any], value: float, interval: list[float]) -> dict[str, Any]:
+    """State of a measured value.
+
+    A printed limit or a clear error also says what is right. An error picture and a
+    described form do not: their limit is far on the wrong side, so a value within it
+    is only measured, never passed. Beyond it, the value itself must be past the
+    limit; a wide interval alone (a hidden hand) says nothing about the athlete.
+    """
+    mode = check["mode"]
+    if mode in {"limit", "detection"}:
+        return {"state": classify_interval(check["operator"], check["limits"], interval)}
+    if mode in {"picture", DEVIATION}:
+        if classify_interval(check["operator"], check["limits"], interval) == "candidate":
+            return {"state": "candidate" if mode == "picture" else DEVIATION}
+        if classify_interval(check["operator"], check["limits"], [value, value]) == "candidate":
+            return {"state": "boundary", "reason": f"possible_{'error' if mode == 'picture' else DEVIATION}"}
+    return {"state": "measured_only", "reason": check["reason"]}
 
 
 def classify_interval(operator: str, limits: list[float], interval: list[float]) -> str:
@@ -518,12 +596,13 @@ def _read(ctx: RuleContext, measure: RuleMeasure, gates: dict[str, Any]) -> dict
         raw = measure.fn(ctx)
         if raw is None:
             return None
-        value, extra = raw if isinstance(raw, tuple) else (raw, 0.0)
+        value, extra, *window = raw if isinstance(raw, tuple) else (raw, 0.0)
         if not (np.isfinite(value) and np.isfinite(extra)):
             return None
+        start, end = window[0] if window else (ctx.start, ctx.end)
         return {
             "value": float(value), "extra": float(extra), "spread": 0.0, "shift": 0.0, "sample_count": None,
-            "valid_ratio": None, "start_frame": ctx.start, "end_frame": ctx.end,
+            "valid_ratio": None, "start_frame": start, "end_frame": end,
         }
     if measure.kind != WINDOW:
         raise ScoringContractError(f"unknown measure kind: {measure.kind}")
@@ -563,9 +642,7 @@ def _evaluate_performance(rule: dict[str, Any], ordered: list[dict], fps: float,
     value = (int(ordered[-1]["anchors"].get("fixation", ordered[-1]["end_frame"])) - int(ordered[0]["start_frame"])) / fps
     interval = [value - check["uncertainty"], value + check["uncertainty"]]
     result.update(value=value, uncertainty=check["uncertainty"], interval=interval)
-    if check["mode"] == "measure":
-        return {**result, "state": "measured_only", "reason": check["reason"]}
-    return {**result, "state": classify_interval(check["operator"], check["limits"], interval)}
+    return {**result, **_decide(check, value, interval)}
 
 
 def _contract(ctx: RuleContext) -> dict[str, Any]:

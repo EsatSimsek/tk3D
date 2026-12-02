@@ -15,6 +15,7 @@ from src.poomsae_scoring.report_style import REPORT_CSS
 _METRICS = (
     ("wholebody_measurement_coverage", "WholeBody ölçüm kapsamı"),
     ("technique_rule_candidate_group_count", "Hata adayı olayı"),
+    ("technique_rule_deviation_group_count", "Sapma olayı"),
     ("technique_rule_boundary_count", "Sınırda kalan kural"),
     ("technique_rule_not_measurable_count", "Ölçülemeyen kural"),
 )
@@ -148,8 +149,8 @@ def _entry(summary: dict[str, Any], *, is_current: bool) -> dict[str, Any]:
         **{
             key: _number(results.get(key))
             for key in (
-                "technique_rule_candidate_group_count", "technique_rule_boundary_count",
-                "technique_rule_not_measurable_count",
+                "technique_rule_candidate_group_count", "technique_rule_deviation_group_count",
+                "technique_rule_boundary_count", "technique_rule_not_measurable_count",
             )
         },
     }

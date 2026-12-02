@@ -1,0 +1,226 @@
+# 2014 kılavuzunun (kaynak B) −0,1 hata resimlerinden okunan noktalar.
+# Koordinatlar, 72 dpi sayfanın 2 katına çizilmiş hâlindeki pikseldir (x sağa, y aşağı).
+# Çizimdeki eklemler iskelet gibi işaretlendi ve kuralın kullandığı ölçü çizimden de hesaplandı.
+#
+#   correct : doğru çizim; sınırların içinde kalmak zorundadır
+#   low/high: hata resimleri (alt ve üst yön). Aynı resmin birden çok okuması nokta belirsizliğini gösterir.
+#   margin  : okuma payı. Sınır, en hoşgörülü okumaya bu pay dışa doğru eklenip "step" adımına, yine dışa doğru
+#             (sporcunun lehine) yuvarlanarak bulunur. Kataloğun sınırları testte buradan yeniden hesaplanır.
+#
+# Bunlar basılı sayılar değildir ve uzman onayı bekler (K-01).
+schema_version: 1
+source: B
+rules:
+  HZ-01:
+    formula: foot_centres
+    margin: 0.07
+    step: 0.1
+    correct:
+      - {page: 4, points: {left_heel: [860, 316], left_big: [866, 362], left_small: [842, 354], right_heel: [939, 316], right_big: [935, 362], right_small: [959, 354], foot_start: [871, 330], foot_end: [928, 330]}}
+    low:
+      - {page: 4, points: {left_heel: [319, 995], left_big: [322, 1029], left_small: [302, 1024], right_heel: [360, 995], right_big: [356, 1029], right_small: [376, 1024], foot_start: [317, 975], foot_end: [364, 975]}}
+      - {page: 4, points: {left_heel: [319, 995], left_big: [322, 1029], left_small: [302, 1024], right_heel: [360, 995], right_big: [356, 1029], right_small: [376, 1024], foot_start: [315, 988], foot_end: [315, 1032]}}
+    high:
+      - {page: 4, points: {left_heel: [675, 966], left_big: [675, 1003], left_small: [654, 996], right_heel: [783, 966], right_big: [780, 1003], right_small: [800, 995], foot_start: [680, 970], foot_end: [727, 970]}}
+      - {page: 4, points: {left_heel: [675, 966], left_big: [675, 1003], left_small: [654, 996], right_heel: [783, 966], right_big: [780, 1003], right_small: [800, 995], foot_start: [665, 961], foot_end: [665, 1006]}}
+  HZ-02:
+    formula: foot_heading
+    margin: 5.0
+    step: 5.0
+    correct:
+      - {page: 4, points: {heel: [860, 316], big: [866, 362], small: [842, 354], outward: [-1, 0]}}
+    low:
+      - {page: 4, points: {heel: [694, 1393], big: [722, 1415], small: [703, 1424], outward: [-1, 0]}}
+      - {page: 4, points: {heel: [770, 1393], big: [741, 1415], small: [760, 1423], outward: [1, 0]}}
+    high:
+      - {page: 4, points: {heel: [308, 1392], big: [293, 1424], small: [278, 1411], outward: [-1, 0]}}
+      - {page: 4, points: {heel: [368, 1391], big: [384, 1422], small: [399, 1409], outward: [1, 0]}}
+  AS-01:
+    # Boşluk + ön ayak (ayak boyu). Üç bağımsız okuma: yandan görünüş, taban izi ve şablon (AD-063). Bağımsız
+    # okumalar olduğu için en hoşgörülü değere yalnız okuma payı eklendi, ayrıca yuvarlanmadı.
+    formula: value
+    margin: 0.07
+    step: 0.01
+    correct:
+      - {page: 5, value: 2.0}
+    low:
+      - {page: 5, value: 1.36}
+      - {page: 5, value: 1.37}
+      - {page: 5, value: 1.52}
+    high:
+      - {page: 5, value: 2.58}
+      - {page: 5, value: 2.98}
+      - {page: 5, value: 3.0}
+  AS-05:
+    formula: heel_gap
+    margin: 0.07
+    step: 0.1
+    correct:
+      - {page: 5, points: {first_heel: [0, 288], second_heel: [0, 315], across: [0, 1], foot_start: [893, 0], foot_end: [953, 0]}}
+    high:
+      - {page: 5, points: {first_heel: [293, 1363], second_heel: [318, 1447], across: [1, 0], foot_start: [0, 1400], foot_end: [0, 1438]}}
+      - {page: 5, points: {first_heel: [293, 1363], second_heel: [318, 1447], across: [1, 0], foot_start: [0, 1440], foot_end: [0, 1474]}}
+  AG-05:
+    # Resimde boşluk yumrukla gösterilir: dar olanda ayaklar arasında boşluk yok, geniş olanda 3 yumruk var.
+    # Topuk ortaları arası = boşluk + bir topuk genişliği (6–7 cm); yumruk 8–10 cm, ayak boyu 27 cm alındı.
+    formula: value
+    margin: 0.07
+    step: 0.1
+    correct:
+      - {page: 7, value: 0.55}
+      - {page: 7, value: 1.0}
+    low:
+      - {page: 7, value: 0.22}
+      - {page: 7, value: 0.26}
+    high:
+      - {page: 7, value: 1.11}
+      - {page: 7, value: 1.37}
+  AG-06:
+    # Boyun kökünden kalça ortasına. Artı öne, eksi geriye eğik.
+    formula: lean
+    margin: 5.0
+    step: 5.0
+    correct:
+      - {page: 7, points: {top: [655, 232], bottom: [660, 332], forward: [1, 0]}}
+    low:
+      - {page: 7, points: {top: [797, 1303], bottom: [834, 1385], forward: [1, 0]}}
+    high:
+      - {page: 7, points: {top: [390, 1298], bottom: [361, 1385], forward: [1, 0]}}
+  AM-03:
+    formula: axis_distance
+    margin: 8.0
+    step: 5.0
+    correct:
+      - {page: 16, points: {shoulder: [718, 275], hip_level: [718, 386], hip: [765, 386], knee: [818, 445], point: [841, 372]}}
+    low:
+      - {page: 16, points: {shoulder: [283, 750], hip_level: [283, 849], hip: [320, 848], knee: [368, 893], point: [367, 848]}}
+      - {page: 16, points: {shoulder: [283, 750], hip_level: [283, 849], hip: [312, 838], knee: [378, 895], point: [367, 848]}}
+    high:
+      - {page: 16, points: {shoulder: [712, 750], hip_level: [712, 849], hip: [742, 848], knee: [790, 893], point: [820, 803]}}
+      - {page: 16, points: {shoulder: [712, 750], hip_level: [712, 843], hip: [733, 838], knee: [808, 893], point: [820, 803]}}
+  AM-05:
+    # Bilek kol ucunda tam görünmediği için içeri yönde yumruk merkezi de okundu. Artı dışarı.
+    formula: side_offset
+    margin: 3.0
+    step: 5.0
+    correct:
+      - {page: 16, points: {shoulder: [0, 275], hip_level: [0, 386], point: [1012, 360], line: [1010, 460], outward: [1, 0]}}
+    low:
+      - {page: 16, points: {shoulder: [0, 1250], hip_level: [0, 1349], point: [297, 1322], line: [307, 1415], outward: [1, 0]}}
+      - {page: 16, points: {shoulder: [0, 1250], hip_level: [0, 1349], point: [286, 1335], line: [308, 1415], outward: [1, 0]}}
+    high:
+      - {page: 16, points: {shoulder: [0, 1250], hip_level: [0, 1349], point: [783, 1318], line: [758, 1420], outward: [1, 0]}}
+      - {page: 16, points: {shoulder: [0, 1250], hip_level: [0, 1349], point: [788, 1318], line: [758, 1420], outward: [1, 0]}}
+  MA-04:
+    # Omuz çizgisi resimde kesikli çizgiyle verilmiş. Kalça düzeyi kemerden hesaplandı (omuz–kemer x 1,42).
+    formula: trunk_height
+    margin: 3.0
+    step: 5.0
+    correct:
+      - {page: 18, points: {shoulder: [0, 281], hip_level: [0, 426], point: [855, 292]}}
+    low:
+      - {page: 18, points: {shoulder: [0, 1228], hip_level: [0, 1340], point: [580, 1250]}}
+    high:
+      - {page: 18, points: {shoulder: [0, 1228], hip_level: [0, 1340], point: [279, 1211]}}
+  MA-06:
+    formula: bend
+    margin: 8.0
+    step: 5.0
+    correct: []
+    high:
+      - {page: 18, points: {start: [885, 870], joint: [925, 852], end: [922, 835]}}
+  EM-03:
+    # Alından bileğin ortasına yatay uzaklık. Ölçek çizimdeki baş boyudur: saçla birlikte 24 cm (çocuktan
+    # yetişkine ±%10, paya katıldı).
+    formula: head_scaled_cm
+    margin: 4.0
+    step: 1.0
+    correct:
+      - {page: 17, points: {first: [912, 205], second: [884, 205], crown: [0, 188], chin: [0, 244]}}
+    low:
+      - {page: 17, points: {first: [737, 1163], second: [725, 1163], crown: [0, 1153], chin: [0, 1205]}}
+    high:
+      - {page: 17, points: {first: [325, 1161], second: [283, 1161], crown: [0, 1150], chin: [0, 1200]}}
+  EM-04:
+    formula: above_line
+    margin: 6.0
+    step: 5.0
+    correct:
+      - {page: 17, points: {shoulder: [0, 262], hip_level: [0, 382], line: [0, 204], point: [712, 197]}}
+    low:
+      - {page: 17, points: {shoulder: [0, 755], hip_level: [0, 864], line: [0, 702], point: [228, 705]}}
+    high:
+      - {page: 17, points: {shoulder: [0, 755], hip_level: [0, 864], line: [0, 705], point: [475, 682]}}
+  EM-05:
+    # Alnın orta çizgisine göre bilek. Artı, blok yapan kolun tarafı.
+    formula: side_offset
+    margin: 4.0
+    step: 5.0
+    correct:
+      - {page: 17, points: {shoulder: [0, 262], hip_level: [0, 382], point: [697, 198], line: [703, 0], outward: [1, 0]}}
+    low:
+      - {page: 17, points: {shoulder: [0, 755], hip_level: [0, 864], point: [650, 695], line: [673, 0], outward: [1, 0]}}
+    high:
+      - {page: 17, points: {shoulder: [0, 755], hip_level: [0, 864], point: [890, 688], line: [876, 0], outward: [1, 0]}}
+  JR-04:
+    # Omuz çizgisi resimde kesikli çizgiyle verilmiş; kalça düzeyinin belirsizliği iki okumayla gösterildi.
+    formula: trunk_height
+    margin: 5.0
+    step: 5.0
+    correct:
+      - {page: 23, points: {shoulder: [0, 272], hip_level: [0, 367], point: [843, 301]}}
+    low:
+      - {page: 23, points: {shoulder: [0, 744], hip_level: [0, 839], point: [334, 837]}}
+      - {page: 23, points: {shoulder: [0, 744], hip_level: [0, 831], point: [334, 837]}}
+    high:
+      - {page: 23, points: {shoulder: [0, 744], hip_level: [0, 839], point: [701, 749]}}
+      - {page: 23, points: {shoulder: [0, 744], hip_level: [0, 847], point: [701, 749]}}
+  JR-05:
+    # Orta çizgi resimde kesikli çizgiyle verilmiş. İkinci okumada ölçek gövde yerine omuz genişliğinden alındı
+    # (omuz eklemleri arası 74 piksel = 36 cm, gövde 54 cm). Artı, yumruk atan elin tarafı.
+    formula: side_offset
+    margin: 2.5
+    step: 5.0
+    correct:
+      - {page: 23, points: {shoulder: [0, 265], hip_level: [0, 380], point: [963, 303], line: [962, 0], outward: [-1, 0]}}
+    low:
+      - {page: 23, points: {shoulder: [0, 1212], hip_level: [0, 1341], point: [359, 1250], line: [343, 0], outward: [-1, 0]}}
+      - {page: 23, points: {shoulder: [0, 1212], hip_level: [0, 1323], point: [359, 1250], line: [343, 0], outward: [-1, 0]}}
+    high:
+      - {page: 23, points: {shoulder: [0, 1212], hip_level: [0, 1341], point: [766, 1250], line: [818, 0], outward: [-1, 0]}}
+      - {page: 23, points: {shoulder: [0, 1212], hip_level: [0, 1323], point: [766, 1250], line: [818, 0], outward: [-1, 0]}}
+  JR-06:
+    formula: bend
+    margin: 10.0
+    step: 5.0
+    correct: []
+    high:
+      - {page: 23, points: {start: [960, 757], joint: [1012, 773], end: [1034, 786]}}
+      - {page: 23, points: {start: [960, 757], joint: [1012, 773], end: [1031, 790]}}
+  AC-02:
+    formula: joint_angle
+    margin: 5.0
+    step: 5.0
+    correct:
+      - {page: 33, points: {start: [828, 316], joint: [783, 286], end: [722, 243]}}
+    low:
+      - {page: 33, points: {start: [385, 1292], joint: [337, 1254], end: [262, 1208]}}
+      - {page: 33, points: {start: [371, 1279], joint: [337, 1254], end: [290, 1233]}}
+      - {page: 33, points: {start: [362, 1277], joint: [337, 1254], end: [290, 1233]}}
+  AC-04:
+    formula: joint_angle
+    margin: 13.0
+    step: 5.0
+    correct:
+      - {page: 33, points: {start: [783, 286], joint: [725, 240], end: [711, 205]}}
+    low:
+      - {page: 33, points: {start: [340, 780], joint: [282, 745], end: [273, 703]}}
+  AC-06:
+    formula: joint_angle
+    margin: 5.0
+    step: 5.0
+    correct:
+      - {page: 33, points: {start: [866, 370], joint: [868, 440], end: [869, 505]}}
+    low:
+      - {page: 33, points: {start: [899, 1310], joint: [893, 1375], end: [899, 1440]}}
+      - {page: 33, points: {start: [905, 1290], joint: [893, 1375], end: [899, 1440]}}

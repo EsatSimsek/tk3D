@@ -23,17 +23,28 @@ from src.poomsae_scoring import (
 from src.poomsae_scoring.automatic_segmentation import build_segmentation_timeline, detect_automatic_segments
 from src.poomsae_scoring.error_video import _index_events, _reading_pause_anchors
 from src.poomsae_scoring.review_report import build_review_html
-from src.poomsae_scoring.rule_events import REASON_LABELS, STATE_LABELS, build_rule_events
+from src.poomsae_scoring.rule_events import (
+    EVENT_KINDS,
+    REASON_LABELS,
+    STATE_LABELS,
+    build_rule_events,
+    format_value,
+)
 from src.poomsae_scoring.synthetic_performance import Scenario, generate_performance
 from src.poomsae_scoring.technique_rule_measures import RULE_MEASURES
 from src.poomsae_scoring.technique_rules import (
+    DECIDING_MODES,
+    DEVIATION,
     check_catalogue_matches_spec,
     classify_interval,
     evaluate_technique_rules,
-    group_candidates,
+    group_results,
+    in_foot_lengths,
     load_technique_rules,
+    parse_foot_length,
     validate_technique_rules,
 )
+from tests.ideal_athlete import Ideal
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOGUE_PATH = ROOT / "config" / "scoring" / "technique_rules" / "taegeuk_1_technique_rules_v1.yaml"
@@ -91,7 +102,7 @@ def test_spec_and_catalogue_directions_match_the_textbook(spec: dict, catalogue:
 
 def test_catalogue_covers_every_rule_and_never_carries_points(catalogue: dict) -> None:
     rules = catalogue["rules"]
-    assert len(rules) == 93
+    assert len(rules) == 95
     assert catalogue["policy"] == {
         "score_effect": None, "deductions_enabled": False, "candidate_meaning": "review_candidate_not_deduction",
     }
@@ -100,13 +111,30 @@ def test_catalogue_covers_every_rule_and_never_carries_points(catalogue: dict) -
     for rule in rules:
         if rule["measurable"] == "no":
             assert rule["check"]["mode"] == "none", rule["id"]
-        if rule["check"]["mode"] in {"limit", "detection"}:
+        if rule["check"]["mode"] in DECIDING_MODES:
             assert catalogue["bases"][rule["basis"]]["decidable"], rule["id"]
             assert all(catalogue["decisions"][item]["status"] != "open" for item in rule["decisions"]), rule["id"]
     # Numbers that decide must be numbers printed in a source (K-03, K-08, K-09, WT 16-3.1).
     assert {rule["id"]: rule["check"]["limits"] for rule in rules if rule["check"]["mode"] == "limit"} == {
         "G-05": [3.0], "G-09": [90.0], "AS-03": [30.0], "AG-01": [4.0, 4.5], "AG-03": [30.0], "MA-05": [90.0, 120.0],
     }
+    # Read from an official error picture, not printed: never a pass (AD-063). Their limits come
+    # from the stored readings (tests/test_rule_error_coverage.py).
+    pictures = {rule["id"]: rule for rule in rules if rule["check"]["mode"] == "picture"}
+    assert len(pictures) == 19 and pictures["AS-01"]["check"]["limits"] == [1.29, 3.07]
+    assert all(rule["check"]["reason"] in REASON_LABELS for rule in pictures.values())
+    # A training source describes the correct form but no error: never a candidate (AD-064).
+    deviations = {rule["id"]: rule for rule in rules if rule["check"]["mode"] == DEVIATION}
+    assert {key: rule["check"]["limits"] for key, rule in deviations.items()} == {
+        "G-12": [15.0], "AM-06": [8.0], "MA-08": [8.0], "EM-06": [8.0], "JR-08": [8.0], "SQ-10": [0.2],
+        "HZ-03": [160.0], "AS-04": [160.0], "AG-09": [160.0], "HZ-06": [35.0], "AS-02": [-45.0, 50.0],
+        "AG-02": [-45.0, 50.0], "MA-03": [-20.0, 50.0], "AC-11": [30.0], "JR-03": [45.0], "AC-07": [90.0],
+    }
+    for rule in deviations.values():
+        assert not catalogue["bases"][rule["basis"]]["decidable"], rule["id"]
+        assert "(sınır" in rule["source"], f"{rule['id']} must name where its limit comes from"
+    # No step (M06, M12) and the landing after a kick (M14, M16) are outside the timing rule.
+    assert set(BOOK_DIRECTIONS) - set(deviations["SQ-10"]["applies_to"]["movements"]) == {"M06", "M12", "M14", "M16"}
 
 
 def _decide(rule: dict, measure: str, unit: str) -> None:
@@ -116,15 +144,23 @@ def _decide(rule: dict, measure: str, unit: str) -> None:
 @pytest.mark.parametrize(("mutate", "match"), [
     (lambda p: _decide(_rule(p, "JR-12"), "torso_opening_deg", "deg"), "advisory"),
     (lambda p: (_decide(_rule(p, "AG-10"), "torso_opening_deg", "deg"),
-                p["bases"]["correct_form_2014"].update(decidable=True)), "open expert decisions"),
+                _rule(p, "AG-10").update(basis="book_definition")), "open expert decisions"),
     (lambda p: _rule(p, "AS-03")["check"].update(measure="invented_deg"), "unknown measure"),
     (lambda p: _rule(p, "AS-03")["check"].update(unit="cm"), "does not match"),
     (lambda p: _rule(p, "AS-03")["check"].update(unit="foot_length"), "does not match"),
     (lambda p: _rule(p, "AS-03")["check"].update(uncertainty=0.0), "above zero"),
     (lambda p: _rule(p, "AS-03")["check"].update(limits=[20.0, 30.0]), "do not match"),
-    (lambda p: _rule(p, "AS-04")["check"].update(operator="min", limits=[170.0]), "cannot carry a limit"),
+    (lambda p: _rule(p, "AC-01")["check"].update(operator="min", limits=[170.0]), "cannot carry a limit"),
     (lambda p: _rule(p, "MA-05")["check"].update(limits=[120.0, 90.0]), "inverted"),
     (lambda p: _rule(p, "AS-07")["check"].update(reason="because"), "known reason"),
+    (lambda p: _rule(p, "G-06")["check"].update(mode="picture", reason="any"), "official error picture"),
+    (lambda p: _rule(p, "AS-01")["check"].update(reason=None), "non-empty string"),
+    (lambda p: _rule(p, "SQ-10").update(basis="book_definition"), "does not need a deviation"),
+    (lambda p: _rule(p, "SQ-10")["check"].update(reason=None), "non-empty string"),
+    (lambda p: _rule(p, "SQ-10")["check"].update(uncertainty=0.0), "above zero"),
+    (lambda p: _rule(p, "SQ-10")["check"].update(mode="detection"), "advisory"),
+    (lambda p: _rule(p, "G-12").update(decisions=["K-02"]), "open expert decisions"),
+    (lambda p: _rule(p, "AS-01")["check"].update(uncertainty=0.0), "above zero"),
     (lambda p: _rule(p, "AS-03").update(source="Z s.1"), "unknown sources"),
     (lambda p: _rule(p, "AS-03").update(decisions=["K-99"]), "unknown decisions"),
     (lambda p: p["rules"].append(deepcopy(p["rules"][0])), "duplicate technique rule"),
@@ -155,11 +191,11 @@ def test_one_root_cause_becomes_one_candidate_group() -> None:
     def row(movement: str, rule: str, group: str, state: str = "candidate") -> dict:
         return {"movement_id": movement, "rule_id": rule, "error_group": group, "state": state}
 
-    groups = group_candidates([
+    groups = group_results([
         row("M06", "G-03", "foot_placement"), row("M06", "SQ-03", "foot_placement"),
         row("M06", "MA-05", "ma_05"), row("M12", "SQ-03", "foot_placement"),
         row("M12", "G-03", "foot_placement", "boundary"),
-    ])
+    ], "candidate")
     assert [(item["movement_id"], item["rule_ids"]) for item in groups] == [
         ("M06", ["G-03", "SQ-03"]), ("M06", ["MA-05"]), ("M12", ["SQ-03"]),
     ]
@@ -188,6 +224,16 @@ class Performance:
         self.segments = {item["movement_id"]: item for item in self.timeline["segments"]}
         for movement_id, elbow, shoulder, wrist in (("M07", 7, 5, 9), ("M09", 8, 6, 10)):
             self.bend_elbow(self.points, movement_id, elbow, shoulder, wrist, 105.0)
+        # Its wrists are bent and its kicking knee never folds again: real errors for the rules.
+        for side in ("left", "right"):
+            Ideal.hand(self.points, slice(0, len(self.points)), side)
+        for movement_id in ("M14", "M16"):
+            anchors = self.segments[movement_id]["anchors"]
+            kick = next(
+                item["side"] for movement in spec["movements"] if movement["movement_id"] == movement_id
+                for item in movement["techniques"] if item["technique_id"] == "ap_chagi"
+            )
+            Ideal.fold_leg(self.points, slice(anchors["kick_apex"] + 8, anchors["landing"] - 1), kick, 60.0)
 
     def frames(self, movement_id: str, radius: int = 12) -> slice:
         segment = self.segments[movement_id]
@@ -241,10 +287,11 @@ def test_a_correct_full_performance_has_no_candidate(performance: Performance, c
     results = _results(report)
 
     assert _candidates(report) == set()
-    assert report["candidate_groups"] == []
+    assert report["candidate_groups"] == [] and report["deviation_groups"] == []
+    assert all(item["state"] != DEVIATION for item in results.values())
     assert report["score"] is None and report["deductions"] == []
     assert all(item["score_effect"] is None and item["deduction_points"] is None for item in results.values())
-    assert report["summary"]["rule_count"] == 93
+    assert report["summary"]["rule_count"] == 95
     # Every movement's direction, foot and hand are confirmed, M07-M10 included.
     for movement_id in BOOK_DIRECTIONS:
         assert results[movement_id, "SQ-02"]["state"] == "conforms", movement_id
@@ -279,6 +326,240 @@ def test_foot_length_rules_decide_only_with_a_consistent_ruler_length(performanc
         performance.evaluate(catalogue, foot_length_m=26.5)
 
 
+def test_a_foot_length_is_one_value_or_an_ordered_range() -> None:
+    assert parse_foot_length(None) is None
+    assert parse_foot_length(0.265) == parse_foot_length([0.265]) == (0.265, 0.265)
+    assert parse_foot_length([0.26, 0.28]) == parse_foot_length((0.26, 0.28)) == (0.26, 0.28)
+    for wrong in ([0.28, 0.26], [0.26, 0.27, 0.28], [], [0.26, 0.45], 26.5, True, "0.26", [0.26, None]):
+        with pytest.raises(ScoringContractError, match="foot_length_m"):
+            parse_foot_length(wrong)
+
+
+def test_a_foot_length_range_decides_only_when_every_length_agrees(catalogue: dict) -> None:
+    limits = _rule(catalogue, "AG-01")["check"]["limits"]
+    assert limits == [4.0, 4.5]
+
+    def decide(value: float, foot_length: tuple[float, float], local: list[float]) -> tuple[str, float, float]:
+        centre, allowance, _ = in_foot_lengths(value, 4.5, local, foot_length)
+        low, high = centre - allowance, centre + allowance
+        return classify_interval("range", limits, [low, high]), low, high
+
+    # Real M05: 74.5 cm is too short for every length that EU size 43 shoes allow.
+    local = [24.2, 23.6]
+    assert decide(74.5, (0.26, 0.28), local)[0] == "candidate"
+    # The range covers every single length in it, not only its two ends.
+    _, low, high = decide(74.5, (0.24, 0.30), local)
+    for length in np.linspace(0.24, 0.30, 61):
+        centre, allowance, _ = in_foot_lengths(74.5, 4.5, local, (length, length))
+        assert low <= centre - allowance + 1e-9 and centre + allowance <= high + 1e-9
+
+    # 96 cm is too short for the longest foot but not for the shortest: no decision.
+    assert decide(96.0, (0.29, 0.29), [29.0])[0] == "candidate"
+    assert decide(96.0, (0.23, 0.23), [23.0])[0] != "candidate"
+    assert decide(96.0, (0.23, 0.29), [23.0, 29.0])[0] == "boundary"
+    # A single value keeps its own allowance.
+    value, allowance, error = in_foot_lengths(108.0, 4.0, [27.0], (0.27, 0.27))
+    assert (value, allowance, error) == pytest.approx((4.0, 4.0 / 27.0, 0.0))
+
+
+def test_the_report_records_the_foot_length_range_it_used(performance: Performance, catalogue: dict) -> None:
+    skeleton = float(np.median(np.linalg.norm(performance.points[:, 17] - performance.points[:, 19], axis=1)))
+    report = performance.evaluate(catalogue, foot_length_m=[skeleton - 0.005, skeleton + 0.005])
+    expected = pytest.approx([skeleton - 0.005, skeleton + 0.005])
+    assert report["foot_length_range_m"] == expected
+    results = _results(report)
+    assert results["M05", "AG-01"]["evidence"]["foot_length_range_m"] == expected
+    assert results["M05", "AG-01"]["unit"] == "foot_length"
+    assert results["M02", "AS-01"]["unit"] == "foot_length"
+
+    unknown = performance.evaluate(catalogue)
+    assert unknown["foot_length_range_m"] is None
+    assert _results(unknown)["M05", "AG-01"]["state"] == "unit_unverified"
+    assert _results(unknown)["M05", "AG-01"]["reason"] in REASON_LABELS
+    assert "local_foot_scale_not_measurable" in REASON_LABELS
+
+
+def _space_feet(performance: Performance, movement_id: str, lengths: float) -> tuple[np.ndarray, float]:
+    """Slide the front foot until the big toes are this many foot lengths apart."""
+    points = performance.points.copy()
+    foot = float(np.median(np.linalg.norm(points[:, 17] - points[:, 19], axis=1)))
+    movement = next(item for item in performance.spec["movements"] if item["movement_id"] == movement_id)
+    left_leads = movement["stance"].startswith("left")
+    front, rear_toe = ((15, 17, 18, 19), 20) if left_leads else ((16, 20, 21, 22), 17)
+    window = performance.frames(movement_id)
+    forward = (points[window, front[1]] - points[window, front[3]]) * [1.0, 1.0, 0.0]
+    forward = np.rint(forward / np.linalg.norm(forward, axis=1, keepdims=True))  # the model walks along the axes
+    now = np.sum((points[window, front[1]] - points[window, rear_toe]) * forward, axis=1, keepdims=True)
+    for joint in front:
+        points[window, joint] += forward * (lengths * foot - now)
+    return points, foot
+
+
+@pytest.mark.parametrize("movement_id", ["M01", "M02"])  # the left and the right foot in front
+@pytest.mark.parametrize(("lengths", "state"), [
+    (1.0, "candidate"), (1.25, "boundary"), (1.35, "measured_only"), (2.0, "measured_only"),
+    (3.0, "measured_only"), (3.15, "boundary"), (3.5, "candidate"),
+])
+def test_the_space_between_the_feet_is_compared_with_the_error_pictures(
+    performance: Performance, catalogue: dict, movement_id: str, lengths: float, state: str,
+) -> None:
+    points, foot = _space_feet(performance, movement_id, lengths)
+    result = _results(performance.evaluate(catalogue, points, foot_length_m=foot))[movement_id, "AS-01"]
+    assert result["value"] == pytest.approx(lengths, abs=0.05)
+    assert result["state"] == state  # between the correct form and the picture nothing is passed
+    assert result["reason"] == {
+        "measured_only": "not_as_bad_as_error_picture", "boundary": "possible_error",
+    }.get(state)
+    assert result["score_effect"] is None and result["deduction_points"] is None
+
+
+def test_a_short_stance_needs_a_known_foot_length_and_the_right_foot_in_front(
+    performance: Performance, catalogue: dict,
+) -> None:
+    points, foot = _space_feet(performance, "M02", 1.0)
+    assert ("M02", "AS-01") in _candidates(performance.evaluate(catalogue, points, foot_length_m=foot))
+    assert _results(performance.evaluate(catalogue, points))["M02", "AS-01"]["state"] == "unit_unverified"
+    # Too short for a long foot, not for a short one: no decision.
+    wide = performance.evaluate(catalogue, points, foot_length_m=[0.155, 0.30])
+    assert _results(wide)["M02", "AS-01"]["state"] == "boundary"
+    # With the other foot in front the distance belongs to another stance.
+    reversed_feet, _ = _space_feet(performance, "M02", -1.0)
+    blocked = _results(performance.evaluate(catalogue, reversed_feet, foot_length_m=foot))["M02", "AS-01"]
+    assert (blocked["state"], blocked["reason"]) == ("not_measurable", "expected_lead_foot_is_not_in_front")
+
+
+def test_a_foot_length_is_not_rounded_onto_its_limit() -> None:
+    assert format_value(1.25, None, "foot_length") == "1,25 ayak boyu"  # the real M03 bound; its limit is 1.3
+    assert format_value(0.97, 0.28, "foot_length") == "0,97 ± 0,28 ayak boyu"
+    assert format_value(-27.04, 26.93, "deg") == "−27,0 ± 26,9°"
+
+
+def test_toe_distance_ignores_where_the_skeleton_puts_the_toes_and_heels(
+    performance: Performance, catalogue: dict,
+) -> None:
+    points, foot = _space_feet(performance, "M02", 2.0)
+    before = _results(performance.evaluate(catalogue, points))["M02", "AS-01"]["value"]
+    shrunk = points.copy()
+    for toe, heel in ((17, 19), (20, 22)):  # both skeleton feet end 2 cm inside the real toes
+        axis = (points[:, toe] - points[:, heel]) / np.linalg.norm(points[:, toe] - points[:, heel], axis=1)[:, None]
+        shrunk[:, toe] -= 0.02 * axis
+    after = _results(performance.evaluate(catalogue, shrunk))["M02", "AS-01"]["value"]
+    assert after == pytest.approx(before, abs=0.5)  # centimetres
+
+
+# --- deviations from the described correct form -------------------------------------
+
+LEFT_FOOT, RIGHT_FOOT = (15, 17, 18, 19), (16, 20, 21, 22)
+
+
+def _earlier_feet(performance: Performance, movement_id: str, frames: int) -> np.ndarray:
+    """Both feet reach their final place this many frames earlier; the hands keep their time."""
+    points = performance.points.copy()
+    segment = performance.segments[movement_id]
+    own = np.arange(segment["start_frame"], segment["anchors"]["fixation"])
+    source = np.minimum(own + frames, segment["anchors"]["fixation"])
+    for joint in LEFT_FOOT + RIGHT_FOOT:
+        points[own, joint] = performance.points[source, joint]
+    return points
+
+
+@pytest.mark.parametrize(("frames", "state"), [(0, "measured_only"), (9, "boundary"), (16, "deviation")])
+def test_a_hand_that_ends_after_the_step_is_a_deviation(
+    performance: Performance, catalogue: dict, frames: int, state: str,
+) -> None:
+    natural = _results(performance.evaluate(catalogue))["M02", "SQ-10"]["value"]
+    assert natural == pytest.approx(7 / 60.0, abs=0.02)  # the synthetic hand ends 7 frames after the foot
+    report = performance.evaluate(catalogue, _earlier_feet(performance, "M02", frames))
+    result = _results(report)["M02", "SQ-10"]
+    assert result["value"] == pytest.approx(natural + frames / 60.0, abs=0.02)
+    assert result["state"] == state
+    assert result["reason"] == {"measured_only": "no_clear_deviation", "boundary": "possible_deviation"}.get(state)
+    assert ("M02", "SQ-10") not in _candidates(report)
+    assert result["score_effect"] is None and result["deduction_points"] is None
+    # The evidence is the delay itself, not the whole movement.
+    segment, evidence = performance.segments["M02"], result["evidence"]
+    assert segment["start_frame"] < evidence["start_frame"] < evidence["end_frame"] <= segment["anchors"]["fixation"]
+    assert (evidence["end_frame"] - evidence["start_frame"]) / 60.0 == pytest.approx(result["value"])
+
+
+def test_the_step_is_finished_only_when_both_feet_are_in_place(performance: Performance, catalogue: dict) -> None:
+    """On the real M03 the rear foot still turned half a second after the front foot landed."""
+    points = _earlier_feet(performance, "M02", 16)
+    segment = performance.segments["M02"]
+    fixation = segment["anchors"]["fixation"]
+    assert _results(performance.evaluate(catalogue, points))["M02", "SQ-10"]["state"] == "deviation"
+
+    turning = points.copy()
+    for joint in LEFT_FOOT:  # the rear foot of M02
+        turning[segment["start_frame"]:fixation - 9, joint, 0] += 0.06
+    late = _results(performance.evaluate(catalogue, turning))["M02", "SQ-10"]
+    assert late["state"] == "measured_only" and late["value"] < 0.2
+
+    jumping = points.copy()
+    jumping[fixation - 3, 17] += 0.2  # one hidden toe point jumps; the other two points stay
+    jumping[fixation - 4, 17] += 0.2
+    assert _results(performance.evaluate(catalogue, jumping))["M02", "SQ-10"]["state"] == "deviation"
+
+    standing = performance.points.copy()
+    for joint in LEFT_FOOT + RIGHT_FOOT:
+        standing[segment["start_frame"]:fixation + 10, joint] = standing[fixation, joint]
+    assert _results(performance.evaluate(catalogue, standing))["M02", "SQ-10"]["state"] == "not_measurable"
+
+
+@pytest.mark.parametrize(("degrees", "state"), [(10.0, "measured_only"), (20.0, "boundary"), (40.0, "deviation")])
+def test_a_lowered_head_is_compared_with_the_ready_stance(
+    performance: Performance, catalogue: dict, degrees: float, state: str,
+) -> None:
+    points = performance.points.copy()
+    # The ready stance is 5 degrees down: it is the zero, not the horizontal.
+    Ideal.lower_head(points, slice(0, performance.segments["M01"]["start_frame"]), 5.0)
+    Ideal.lower_head(points, performance.frames("M03"), 5.0 + degrees)
+    report = performance.evaluate(catalogue, points)
+    result = _results(report)["M03", "G-12"]
+    assert result["value"] == pytest.approx(degrees, abs=0.5)
+    assert result["state"] == state
+    assert ("M03", "G-12") not in _candidates(report)
+
+
+def test_a_badly_placed_hidden_ear_cannot_lower_the_head(performance: Performance, catalogue: dict) -> None:
+    points = performance.points.copy()
+    window = performance.frames("M03")
+    points[window, 4, 2] += 0.06  # this ear alone would read far down
+    result = _results(performance.evaluate(catalogue, points))["M03", "G-12"]
+    assert result["value"] == pytest.approx(0.0, abs=0.5)
+    assert result["state"] == "measured_only"
+
+
+@pytest.mark.parametrize(("movement_id", "rule_id", "wrist", "hip"), [("M01", "AM-06", 10, 12), ("M02", "JR-08", 9, 11)])
+@pytest.mark.parametrize(("forward_cm", "state"), [(5.0, "measured_only"), (12.0, "boundary"), (24.0, "deviation")])
+def test_a_pulling_hand_left_in_front_is_a_deviation(
+    performance: Performance, catalogue: dict, movement_id: str, rule_id: str, wrist: int, hip: int,
+    forward_cm: float, state: str,
+) -> None:
+    points = performance.points.copy()
+    window = performance.frames(movement_id)
+    across = (points[window, 12] - points[window, 11]) * [1.0, 1.0, 0.0]
+    across /= np.linalg.norm(across, axis=1, keepdims=True)
+    forward = np.cross([0.0, 0.0, 1.0], across)
+    now = np.sum((points[window, wrist] - points[window, hip]) * forward, axis=1, keepdims=True)
+    points[window, wrist] += forward * (forward_cm / 100.0 - now)
+    report = performance.evaluate(catalogue, points)
+    result = _results(report)[movement_id, rule_id]
+    assert result["value"] == pytest.approx(forward_cm, abs=0.5)
+    assert result["uncertainty"] > 4.0  # the pelvis facing widens it with the hand's distance
+    assert result["state"] == state
+    assert (movement_id, rule_id) not in _candidates(report)
+
+
+def test_a_wide_interval_alone_is_not_a_possible_deviation(performance: Performance, catalogue: dict) -> None:
+    """A hidden hand with a large spread says nothing while its value is within the limit."""
+    uncertain = deepcopy(catalogue)
+    _rule(uncertain, "JR-08")["check"]["uncertainty"] = 20.0
+    result = _results(performance.evaluate(uncertain))["M02", "JR-08"]
+    assert result["interval"][1] > 8.0 > result["value"]
+    assert (result["state"], result["reason"]) == ("measured_only", "no_clear_deviation")
+
+
 def test_a_bent_inner_block_elbow_is_one_candidate(performance: Performance, catalogue: dict) -> None:
     points = performance.points.copy()
     performance.bend_elbow(points, "M07", 7, 5, 9, 70.0)
@@ -294,7 +575,7 @@ def test_an_open_rear_foot_and_a_lifted_heel_are_found(performance: Performance,
     rotation = np.asarray([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
     for toe in (20, 21):
         points[window, toe, :2] = heel[:, :2] + (points[window, toe, :2] - heel[:, :2]) @ rotation.T
-    points[window, 22, 2] += 0.08
+    points[window, 22, 2] += 0.10
     assert _candidates(performance.evaluate(catalogue, points)) == {("M05", "AG-03"), ("M05", "AG-04")}
 
 
@@ -349,8 +630,9 @@ def test_one_mistake_is_one_video_and_review_event_without_points(performance: P
     timeline = performance.timeline
     events = build_rule_events(report, timeline)
 
-    assert len(events["events"]) == len(report["candidate_groups"])
-    event = next(item for item in events["events"] if item["movement_id"] == "M12")
+    candidates = [item for item in events["events"] if item["event_kind"] == EVENT_KINDS["candidate"]]
+    assert len(candidates) == len(report["candidate_groups"]) == events["summary"]["candidate_event_count"]
+    event = next(item for item in candidates if item["movement_id"] == "M12")
     assert set(event["rule_ids"]) >= {"G-03", "SQ-03"}
     # The clearest evidence is shown: the step, far beyond its own measurement allowance.
     assert event["rule_id"] == "SQ-03"
@@ -368,7 +650,37 @@ def test_one_mistake_is_one_video_and_review_event_without_points(performance: P
         build_rule_events(report, {**timeline, "timeline_id": "other"})
 
     clean = build_rule_events(performance.evaluate(catalogue), timeline)
-    assert clean["events"] == []
+    assert {item["event_kind"] for item in clean["events"]} <= {EVENT_KINDS["boundary"]}
+
+
+def test_deviations_and_boundary_results_get_their_own_events(performance: Performance, catalogue: dict) -> None:
+    points = _earlier_feet(performance, "M02", 16)
+    Ideal.lower_head(points, performance.frames("M02"), 20.0)
+    report = performance.evaluate(catalogue, points)
+    events = build_rule_events(report, performance.timeline)
+    own = {item["event_kind"]: item for item in events["events"] if item["movement_id"] == "M02"}
+    assert set(own) == {EVENT_KINDS["deviation"], EVENT_KINDS["boundary"]}
+
+    deviation, check = own[EVENT_KINDS["deviation"]], own[EVENT_KINDS["boundary"]]
+    assert (deviation["rule_id"], deviation["display_color"]) == ("SQ-10", "amber")
+    assert "hata sayılmadı" in deviation["display_label"] and "puan yok" in deviation["display_label"]
+    assert check["display_color"] == "blue" and "G-12" in check["rule_ids"]
+    boundary = {
+        item["rule_id"] for section in report["sections"] if section["movement_id"] == "M02"
+        for item in section["results"] if item["state"] == "boundary"
+    }
+    assert set(check["rule_ids"]) == boundary == {text.split(" ")[0] for text in check["user_explanation"]["items"]}
+    # A joint that an error already marks keeps the error's colour.
+    assert not set(check["visual_geometry"]["joint_indices"]) & set(deviation["visual_geometry"]["joint_indices"])
+    assert all(item["deduction_points"] is None for item in events["events"])
+    assert [deviation["event_id"], check["event_id"]] == sorted([check["event_id"], deviation["event_id"]])
+    assert "RULE-M02-x" < deviation["event_id"]  # candidates are drawn first
+
+    # Both cards share one pause at the technique's end, although the hand stopped earlier.
+    fixation = performance.segments["M02"]["anchors"]["fixation"]
+    assert {item["evidence_window"]["anchor_frame"] for item in own.values()} == {fixation}
+    assert all(item["evidence_window"]["end_frame"] >= fixation for item in own.values())
+    assert _reading_pause_anchors(events["events"])[fixation] == "review_only"
 
 
 def test_every_state_and_reason_has_a_readable_label(performance: Performance, catalogue: dict) -> None:
@@ -395,6 +707,7 @@ def test_the_review_page_shows_only_the_catalogue(performance: Performance, cata
 
     rendered = page()
     assert 'data-review-event="RULE-M12-foot_placement"' in rendered
+    assert "Gözle bakılacaklar" in rendered and "Sapmalar" not in rendered  # only lists that have an entry
     assert 'src="technique_rules/M12.png"' in rendered
     assert rendered.count('data-rule-section="M') == 18
     for rule in catalogue["rules"]:

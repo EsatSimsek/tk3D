@@ -74,6 +74,21 @@ def _foot_schematic(draw: ImageDraw.ImageDraw, event: dict, x: int, y: int, widt
     draw.ellipse((ox - 3, oy - 3, ox + 3, oy + 3), fill=INK)
 
 
+def _item_list(
+    draw: ImageDraw.ImageDraw, items: list[str], result: str, width: int, height: int, color: str,
+) -> None:
+    """Short lines instead of one measurement; what does not fit is counted, never dropped silently."""
+    row, top = 46, 122
+    fits = (height - 60 - top) // row
+    shown = items if len(items) <= fits else items[:fits - 1]
+    for index, item in enumerate(shown):
+        _text(draw, item, 20, top + index * row, width - 40, size=15, lines=2)
+    if len(shown) < len(items):
+        _text(draw, f"+{len(items) - len(shown)} sonuç HTML raporunda", 20, top + len(shown) * row, width - 40,
+              size=15, color=MUTED)
+    _text(draw, result, 20, height - 50, width - 40, size=15, color=color, lines=2)
+
+
 @lru_cache(maxsize=48)
 def _card(serialized: str, number: int, width: int, height: int) -> Image.Image:
     event = json.loads(serialized)
@@ -105,6 +120,9 @@ def _card(serialized: str, number: int, width: int, height: int) -> Image.Image:
     if measurement.get("value") is None:
         measured = "Ölçülemedi"
     _text(draw, measured, 20, 77, width - 40, size=29, bold=True)
+    if explanation.get("items"):
+        _item_list(draw, explanation["items"], explanation.get("result") or status, width, height, color)
+        return card
     _text(draw, explanation.get("expected") or event.get("description"),
           20, 119, width - 40, size=17, lines=2)
     _text(draw, explanation.get("interval") or "Belirsizlik bilgisi yok.",
@@ -159,14 +177,15 @@ def draw_evidence_panel(canvas: np.ndarray, events: list[dict], frame: int, fps:
     canvas[top:] = np.asarray(panel)[:, :, ::-1]
 
 
-def draw_pause_banner(canvas: np.ndarray, seconds_left: float, *, review_only: bool = False) -> None:
-    width = canvas.shape[1]
-    banner = Image.new("RGB", (width, 48), "#21373D")
+def draw_pause_banner(canvas: np.ndarray, seconds_left: float, top: int, *, review_only: bool = False) -> None:
+    """Pause notice in the panel header: over the camera panes it hid the athlete's head."""
+    width, left = canvas.shape[1] * 3 // 8, canvas.shape[1] * 7 // 16
+    banner = Image.new("RGB", (width, 58), "#21373D")
     draw = ImageDraw.Draw(banner)
     title = (
         "İNCELEME DURAKLAMASI  ·  Onay bekliyor, puan yok"
         if review_only else "KESİNTİ ADAYI  ·  Resmî puan değil"
     )
-    _text(draw, title, 24, 11, width - 390, size=20, color="white", bold=True)
-    _text(draw, f"Okuma arası · {seconds_left:.1f} s", width - 330, 12, 310, size=18, color="#D9E4E1")
-    canvas[42:90] = np.asarray(banner)[:, :, ::-1]
+    _text(draw, title, 18, 7, width - 36, size=18, color="white", bold=True)
+    _text(draw, f"Okuma arası · {seconds_left:.1f} s", 18, 33, width - 36, size=15, color="#D9E4E1")
+    canvas[top + 10:top + 68, left:left + width] = np.asarray(banner)[:, :, ::-1]

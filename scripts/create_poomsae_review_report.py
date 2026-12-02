@@ -197,6 +197,9 @@ def main() -> None:
         "technique_rule_candidate_group_count": (
             None if technique_rules is None else technique_rules["summary"]["candidate_group_count"]
         ),
+        "technique_rule_deviation_group_count": (
+            None if technique_rules is None else technique_rules["summary"]["deviation_group_count"]
+        ),
         "source_bound_decision_count": (
             None
             if decision_evidence_events is None or technique_rules is not None

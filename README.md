@@ -458,13 +458,51 @@ Bu grupların ayrılması tek başına dış doğruluk kanıtı değildir.
 
 ### Kaynaklı teknik kurallar
 
-`config\scoring\technique_rules\taegeuk_1_technique_rules_v1.yaml` Taegeuk 1'in 93
-kuralını kaynağı ve dayanağıyla tutar. 15 kural inceleme adayı üretebilir: 6'sı
-kaynaktaki sayıyı (`limit`), 9'u açık hatayı (`detection`: yanlış ayak, el, yön
-veya bölge gibi) denetler. Kaynakta toleransı olmayan ya da uzman kararı bekleyen
-66 kural yalnız ölçüm gösterir (`measure`); 12 kural bu katmanda ölçülmez (`none`,
-nedeni yazılıdır). Öneri ve eğitim kaynakları aday üretemez. Hiçbir sonuç puan
+`config\scoring\technique_rules\taegeuk_1_technique_rules_v1.yaml` Taegeuk 1'in 95
+kuralını kaynağı ve dayanağıyla tutar. 36 kural inceleme adayı üretebilir: 6'sı
+kaynaktaki sayıyı (`limit`), 11'i açık hatayı (`detection`: yanlış ayak, el, yön
+veya bölge gibi), 19'u kılavuzun −0,1 hata resmini (`picture`) denetler. Resimli
+kural ancak ölçüm payıyla birlikte resimden de kötüyse aday gösterir. Yalnız değer
+kötüyse sonuç "sınırda" olur. Resim kadar kötü değilse "uygun" demez, yalnız ölçümü
+gösterir. Kaynakta toleransı olmayan
+ya da uzman kararı bekleyen 31 kural yalnız ölçüm gösterir (`measure`); 12 kural bu
+katmanda ölçülmez (`none`, nedeni yazılıdır). Öneri ve eğitim kaynakları aday üretemez. Hiçbir sonuç puan
 veya kesinti taşımaz; ölçüm payları mühendislik tahminidir.
+
+Resimlerden okunan sınırlar elle yazılmaz. Çizimde işaretlenen noktalar
+`config\scoring\technique_rules\guideline_picture_readings.yaml` dosyasındadır.
+`src\poomsae_scoring\picture_readings.py` kuralın ölçüsünü çizimden hesaplar, okuma
+payını dışa doğru ekler ve sporcunun lehine yuvarlar (üç bağımsız okuması olan AS-01
+ayrıca yuvarlanmaz). Test, kataloğun sınırlarını bu noktalardan yeniden hesaplar;
+doğru çizim bir sınırı geçerse dosya yüklenmez. Uzunluklar çizimle karşılaştırılırken
+sporcunun kendi gövde boyuna (omuz–kalça) bölünür.
+
+On altı kural ise yalnız **sapma** gösterebilir (`deviation`): kaynak doğru biçimi
+tarif eder ama hatayı veya kesintiyi yazmaz. Sapma hata adayı değildir. Sınırı
+kayıttan seçilmez, başka bir kaynaktan ya da geometriden gelir:
+
+| Kural | Ne ölçer? | Sınır nereden geliyor? |
+|---|---|---|
+| SQ-10 | İki ayak yerleştikten sonra elin durmasına kadar geçen süre (en çok 0,20 sn) | Kukkiwon gösterisinde okunan 8 hareketteki en uzun fark (0,13 sn) ve iki okuma karesi |
+| G-12 | Başın hazır duruşa göre aşağı eğimi (en çok 15°; göz ölçülmez) | Rahat bakış çizgisi (MIL-STD-1472D, ikincil kaynak) |
+| AM-06, MA-08, EM-06, JR-08 | Çekilen bileğin kalça ekleminden öne uzaklığı (en çok 8 cm) | Leğenin ön noktasının kalça eklemine uzaklığı (Hara ve ark. 2016) ve pay |
+| HZ-03, AS-04, AG-09 | Düz durması gereken diz (en az 160°) | Kılavuzun bükülü diz resmi (AC-06) |
+| HZ-06 | Hazır duruşta bilek (en çok 35°) | Kılavuzun bükük bilek resmi (JR-06) |
+| AS-02, AG-02 | Ön ayağın yönü (45° içe ile 50° dışa arası) | Kılavuzun dönük ayak resimleri (HZ-02) |
+| MA-03 | Blok yapan elin orta çizgiye uzaklığı | Kılavuzun orta çizgi dışındaki yumruk resimleri (JR-05) |
+| AC-11 | Tekmede gövde eğimi (en çok 30°) | Kılavuzun eğik gövde resmi (AG-06) |
+| JR-03, AC-07 | Avucun yönü (en çok 45°); tekmeden sonra dizin bükülmesi (en çok 90°) | Geometri: aşağı ile yanın ortası; dik açı |
+
+Değer sınırı geçer ama ölçüm payı yetmezse sonuç "sınırda" olur. Değer sınırın
+içindeyse pay ne kadar geniş olursa olsun yalnız ölçüm gösterilir. Bu, resimli
+kurallarda da geçerlidir.
+
+`tests\test_rule_error_coverage.py` kuralları yapay veride sınar. Kaynaklara göre
+düzeltilmiş ideal sporcuda (`tests\ideal_athlete.py`) hiçbir kural uyarmamalıdır. Uyarı
+verebilen 52 kuralın her biri, kendi hatası eklendiğinde onu bulmalıdır; listesi eksik
+kalırsa test başarısız olur. Bu kuralların ölçüm payı, her eklemin 1 cm (tekmede 2 cm)
+yanlış yerde olmasını karşılamalıdır. Bunlar kural testidir, gerçek kayıtta doğruluk
+kanıtı değildir.
 
 Normal analizin **tek kural katmanı** budur; `technique_rule_catalogue` profilde
 zorunludur. v2 profili yalnız ölçüm sağlar (sınırsız ve adaysız); v3 profilinden
@@ -477,19 +515,23 @@ betikleri yalnız elle kullanım için durur. Çıktılar koşu klasöründedir:
 | `json\technique_rules_report.json` | Her kuralın değeri, payı, durumu, kaynağı ve birleştirilmiş adaylar |
 | `csv\technique_rules.csv` | Aynı sonuçların tablo hâli |
 | `review\technique_rules\M01.png` … | Teknik bitiş karesinde kameraların kendi 2B noktaları ve kural sonuçları |
-| `review\poomsae_scoring_review.html` | Hata adayları (Doğru/Yanlış/Belirsiz), hareket hareket bütün sonuçlar ve kaynak kodları |
-| `json\decision_evidence_events.json` | Video ve inceleme ekranındaki adaylar: aynı kökten gelenler tek olay |
-| `videos\poomsae_scoring_annotated.mp4` | Her adayda kısa bir inceleme duraklaması olan iki kameralı video |
+| `review\poomsae_scoring_review.html` | Hata adayları, sapmalar ve gözle bakılacaklar (Doğru/Yanlış/Belirsiz), hareket hareket bütün sonuçlar ve kaynak kodları |
+| `json\decision_evidence_events.json` | Video ve inceleme ekranındaki olaylar: aynı kökten gelenler tek olay, sınırdaki sonuçlar hareket başına tek kart |
+| `videos\poomsae_scoring_annotated.mp4` | Hata adayı (kırmızı), sapma (turuncu) ve "Gözle bakın" (mavi) kartları olan iki kameralı video; kartı olan her hareketin bitişinde bir kez durur |
 
 Bir aday için ölçüm aralığının tamamı sınırın dışında olmalıdır; aralık sınırla
 kesişirse sonuç "sınırda" olur. Aynı hareketteki aynı kökten gelen adaylar
 birleşir. Beklenen ayak önde değilse ön/arka ayağa bağlı ölçümler durur.
 
-Ayak boyu kuralları (AS-01, AG-01) için sporcunun ayağını cetvelle ölçüp profildeki
-`athlete_foot_length_m` alanına metre olarak yazın (örneğin `0.265`). Değer yoksa
-yalnız santimetre gösterilir: gerçek kayıtta iskeletin ayak boyu yöne göre 21-29 cm
-değişti. AS-01'in toleransı olmadığı için o, ayak boyu girilse de yalnız ölçüm
-gösterir.
+Ayak boyu kuralları (HZ-01, AS-01, AS-05, AG-01, AG-05) için sporcunun ayak boyunu profildeki
+`athlete_foot_length_m` alanına metre olarak yazın: cetvelle ölçülen tek değer
+(`0.265`) ya da ayakkabı numarasından bulunan, pay bırakılmış bir aralık
+(`[0.26, 0.28]`). Aralıkta bu kurallar yalnız aralığın tamamı aynı sonucu verirse
+karar verir. Sporcu değişince değeri de değiştirin; bilinmiyorsa `null` yazın, o zaman yalnız
+santimetre gösterilir. Ayak boyu iskeletten alınmaz: gerçek kayıtta yöne göre 21-29 cm
+değişti. AS-01, iskeletin parmak ve topuk payı birbirini götürsün diye iki ayağın
+başparmakları arasını ölçer (boşluk + ön ayak; doğrusu 2 ayak boyu). Sınırları
+(1,29-3,07) kaynakta yazmaz, kılavuzun hata resimlerinden okundu.
 
 ### Kural kataloğu PDF'i ve uzman formu
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 from copy import deepcopy
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from src.data_structures import COCO_BODY_JOINTS, COCO_LEFT_HAND_OFFSET, COCO_RIGHT_HAND_OFFSET
@@ -18,9 +19,9 @@ from src.poomsae_scoring import (
     load_poomsae_spec,
 )
 from src.poomsae_scoring import decision_evidence as de
-from src.poomsae_scoring import error_video
+from src.poomsae_scoring import error_video, video_cards
 from src.poomsae_scoring.review_report import _decision_event_row, _wholebody_metric_cell
-from src.poomsae_scoring.video_cards import _card
+from src.poomsae_scoring.video_cards import _card, draw_pause_banner
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -474,3 +475,38 @@ def test_overlay_labels_stay_below_the_camera_title_strip_and_inside_the_frame()
     rows, cols = np.nonzero(image.max(axis=2))
     assert rows.min() > error_video._TITLE_STRIP_HEIGHT
     assert cols.max() < image.shape[1]
+
+
+def test_the_pause_notice_never_covers_the_camera_pictures() -> None:
+    """The athlete's head is at the top of the picture, where the notice used to be."""
+    for cameras in (2, 3):
+        canvas = np.full((1080, 960 * cameras, 3), 90, dtype=np.uint8)
+        draw_pause_banner(canvas, 1.5, 540, review_only=True)
+        assert (canvas[:540] == 90).all()
+        assert (canvas[540:618] != 90).any() and (canvas[618:] == 90).all()
+
+
+@pytest.mark.parametrize(("count", "rest"), [(3, None), (5, None), (9, "+5 sonuç HTML raporunda")])
+def test_a_check_card_lists_its_results_or_says_how_many_are_left(
+    monkeypatch: pytest.MonkeyPatch, count: int, rest: str | None,
+) -> None:
+    import json
+
+    written: list[str] = []
+    original = video_cards._text
+    monkeypatch.setattr(
+        video_cards, "_text", lambda draw, text, *args, **kwargs: (written.append(str(text)), original(draw, text, *args, **kwargs)),
+    )
+    items = [f"X-{number:02d} · ölçüm: {number},0 cm" for number in range(count)]
+    event = {
+        "event_id": f"check-{count}", "display_color": "blue", "display_label": "Sınırda · karar yok, puan yok",
+        "measurement": {"value": count}, "deduction_points": None,
+        "user_explanation": {"title": "Gözle bakın", "measured": f"{count} sonuç sınırda", "items": items,
+                             "result": "Görüntüden kontrol edin."},
+    }
+    card = _card(json.dumps(event, sort_keys=True, ensure_ascii=False), 1, 928, 436)
+    assert card.size == (928, 436)
+    shown = [text for text in written if text in items]
+    assert shown == (items if rest is None else items[:4])
+    assert [text for text in written if text.startswith("+")] == ([] if rest is None else [rest])
+    assert "Görüntüden kontrol edin." in written

@@ -368,8 +368,11 @@ def test_workflow_profile_requires_the_rule_catalogue(tmp_path: Path) -> None:
         _load_profile(write(technique_rule_catalogue=" "))
     with pytest.raises(WorkflowError, match="accuracy_profile"):
         _load_profile(write(accuracy_profile="config/scoring/accuracy/taegeuk_1_source_bound_v1.yaml"))
-    with pytest.raises(WorkflowError, match="athlete_foot_length_m"):
-        _load_profile(write(athlete_foot_length_m=26.5))
+    for length in (None, 0.265, [0.26, 0.28]):
+        assert _load_profile(write(athlete_foot_length_m=length))["athlete_foot_length_m"] == length
+    for wrong in (26.5, [0.28, 0.26], [0.26, 0.27, 0.28], "0.26", True):
+        with pytest.raises(WorkflowError, match="athlete_foot_length_m"):
+            _load_profile(write(athlete_foot_length_m=wrong))
 
 
 def test_run_outputs_include_the_session_bound_direction_reference(tmp_path: Path) -> None:

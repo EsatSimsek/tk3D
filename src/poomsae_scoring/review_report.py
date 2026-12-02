@@ -6,7 +6,7 @@ import json
 from typing import Any
 
 from src.poomsae_scoring.report_style import REPORT_CSS
-from src.poomsae_scoring.rule_events import STATE_LABELS, format_value, reason_label
+from src.poomsae_scoring.rule_events import EVENT_KINDS, STATE_LABELS, format_value, reason_label
 from src.poomsae_scoring.timeline_review import timeline_review_status
 from src.poomsae_scoring.fixation_review import FIXATION_REVIEW_JS, fixation_review_section
 
@@ -1186,7 +1186,9 @@ _REVIEW_TOOLBAR = (
     '<button type="button" id="clear-review">Kayıtlı incelemeleri temizle</button>'
     '<span id="review-status" aria-live="polite">Kayıtlı inceleme · 0 karar</span></div>'
 )
-_RULE_STATE_CLASSES = {"candidate": "wb-badge-bad", "boundary": "wb-badge-warn", "conforms": "wb-badge-ok"}
+_RULE_STATE_CLASSES = {
+    "candidate": "wb-badge-bad", "deviation": "wb-badge-warn", "boundary": "wb-badge-warn", "conforms": "wb-badge-ok",
+}
 
 
 def _technique_rules_html(
@@ -1197,11 +1199,20 @@ def _technique_rules_html(
     events = evidence.get("events", [])
     stat = (
         '<div class="stat"><span>Hata adayı olayı</span>'
-        f'<b>{int(summary["candidate_group_count"])}</b><small>{int(counts.get("boundary", 0))} sınırda · '
-        f'{int(counts.get("conforms", 0))} uygun</small></div>'
+        f'<b>{int(summary["candidate_group_count"])}</b><small>{int(summary["deviation_group_count"])} sapma · '
+        f'{int(counts.get("boundary", 0))} sınırda · {int(counts.get("conforms", 0))} uygun</small></div>'
     )
-    candidates = "".join(_rule_event_row(event) for event in events) or (
-        "<li><span>Hata adayı bulunmadı. Bu, hatasız anlamına gelmez.</span></li>"
+    lists = {
+        state: "".join(_rule_event_row(event) for event in events if event["event_kind"] == kind)
+        for state, kind in EVENT_KINDS.items()
+    }
+    candidates = lists["candidate"] or "<li><span>Hata adayı bulunmadı. Bu, hatasız anlamına gelmez.</span></li>"
+    extra = "".join(
+        f'<h3 style="margin-top:20px">{title}</h3><p>{note}</p><ul class="decision-list">{lists[state]}</ul>'
+        for state, title, note in (
+            ("deviation", "Sapmalar", "Eğitim kaynağının doğru tarifinden açık ayrılık. Kaynak kesinti yazmıyor."),
+            ("boundary", "Gözle bakılacaklar", "Ölçüm payı sınırı aştığı için sistem karar vermedi."),
+        ) if lists[state]
     )
     shown = [section for section in report["sections"] if section["present"]]
     absent = [section["movement_id"] for section in report["sections"] if not section["present"]]
@@ -1215,11 +1226,12 @@ def _technique_rules_html(
       <div class="notice"><div>🎯</div><div><strong>Ölçüm 3B, kamera çizimi yalnız görsel izdir.</strong>
       <p>{_escape(evidence.get("camera_overlay_warning", ""))} Ölçüm payları mühendislik tahminidir.</p></div></div>
       <p style="margin-bottom:12px">Katalog {_escape(report["catalogue"]["version"])} · {int(summary["rule_count"])} kural,
-      {int(summary["deciding_rule_count"])} tanesi hata adayı gösterebilir. Bu kayıtta
+      {int(summary["deciding_rule_count"])} tanesi hata adayı, {int(summary["deviation_rule_count"])} tanesi yalnız
+      sapma gösterebilir. Bu kayıtta {int(counts.get("deviation", 0))} sapma var;
       {int(counts.get("boundary", 0))} sonuç sınırda, {int(counts.get("conforms", 0))} uygun,
       {int(counts.get("measured_only", 0))} yalnız ölçüm, {int(counts.get("not_measurable", 0))} ölçülemedi.</p>
       {_REVIEW_TOOLBAR}
-      <h3>Hata adayları</h3><ul class="decision-list">{candidates}</ul>
+      <h3>Hata adayları</h3><ul class="decision-list">{candidates}</ul>{extra}
       <h3 style="margin-top:20px">Bütün sonuçlar</h3>{blocks}{absent_text}
       <details class="report-detail"><summary>Kaynak kodları<small>Tablolardaki harfler</small></summary>
       <ul style="padding:0 22px 18px 40px">{sources}</ul></details></section>'''
@@ -1232,12 +1244,16 @@ def _rule_event_row(event: dict[str, Any]) -> str:
     seek = "" if window is None else (
         f'<button type="button" data-seek="{float(window["anchor_time_sec"]):.6f}">Videoda aç</button>'
     )
-    return f'''<li class="decision-row {_escape(event["display_color"])}">
-      <code>{_escape(event["movement_id"])} · {_escape(event["display_label"])}</code>
-      <span><b class="decision-title">{_escape(explanation["title"])}</b>{_escape(explanation["measured"])} ·
+    if explanation.get("items"):
+        body = "<br>".join(_escape(text) for text in (explanation["measured"], *explanation["items"]))
+    else:
+        body = f'''{_escape(explanation["measured"])} ·
       {_escape(explanation["expected"])}<br>{_escape(explanation["interval"])}<br>{_escape(explanation["comparison"])}
       <small class="decision-correction" style="display:block;margin-top:4px">{_escape(explanation["correction"])}</small>
-      <small class="decision-meta">{_escape(explanation["source_note"])}</small></span>
+      <small class="decision-meta">{_escape(explanation["source_note"])}</small>'''
+    return f'''<li class="decision-row {_escape(event["display_color"])}">
+      <code>{_escape(event["movement_id"])} · {_escape(event["display_label"])}</code>
+      <span><b class="decision-title">{_escape(explanation["title"])}</b>{body}</span>
       <div>{seek}<div class="review-actions" style="margin-top:6px">
         <button type="button" data-review-event="{event_id}" data-review-value="confirmed">Doğru</button>
         <button type="button" data-review-event="{event_id}" data-review-value="rejected">Yanlış</button>
@@ -1251,7 +1267,9 @@ def _rule_section_block(section: dict[str, Any], picture_url: str | None) -> str
     counts = {state: sum(item["state"] == state for item in results) for state in order}
     headline = " · ".join(
         f"{counts[state]} {label}"
-        for state, label in (("candidate", "hata adayı"), ("boundary", "sınırda"), ("conforms", "uygun"))
+        for state, label in (
+            ("candidate", "hata adayı"), ("deviation", "sapma"), ("boundary", "sınırda"), ("conforms", "uygun"),
+        )
         if counts[state]
     ) or "yalnız ölçüm"
     picture = "" if picture_url is None else (

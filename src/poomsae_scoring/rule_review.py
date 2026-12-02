@@ -21,6 +21,7 @@ from src.poomsae_scoring.rule_events import STATE_LABELS, format_value
 
 STATE_STYLE = {
     "candidate": (196, 43, 43),
+    "deviation": (138, 59, 115),
     "boundary": (201, 122, 18),
     "conforms": (40, 128, 70),
     "measured_only": (52, 101, 164),
@@ -157,7 +158,7 @@ def _compose(section: dict[str, Any], frame: int, panes: list[tuple[str, np.ndar
             draw.text((x, y), _fit(draw, text or "", limit), font=_font(18), fill=color if column in (0, 4) else (45, 45, 45))
     draw.text(
         (_MARGIN, height - 40),
-        "Puan değildir. Hata adayı uzman incelemesi içindir; ölçüm payları mühendislik tahminidir.",
+        "Puan değildir. Hata adayı uzman incelemesi içindir, sapma hata sayılmaz; ölçüm payları mühendislik tahminidir.",
         font=_font(19), fill=(110, 60, 20),
     )
     return canvas

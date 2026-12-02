@@ -15,9 +15,10 @@ diagnostic_profile: config/scoring/engineering/taegeuk_1_wholebody_diagnostics_v
 accuracy_diagnostic_profile: config/scoring/engineering/taegeuk_1_wholebody_diagnostics_v3.yaml
 # The only rule layer.
 technique_rule_catalogue: config/scoring/technique_rules/taegeuk_1_technique_rules_v1.yaml
-# Athlete's foot length in metres, measured with a ruler (for example 0.265). Without it
-# the foot-length rules (AS-01, AG-01) only show centimetres.
-athlete_foot_length_m: null
+# Athlete's foot length in metres: one ruler value (0.265) or a [low, high] range. A range
+# decides only when every length in it agrees. From EU size 43 shoes: size charts give
+# 26.6-27.3 cm, widened here to 26-28 cm. Change it for another athlete.
+athlete_foot_length_m: [0.26, 0.28]
 bindings:
   session_sha256: 96bce6b99e46c1870248d1e15ac4c1861a2b56da0a3c89b707737b21aedb54d3
   reference_pose_sha256: 638651cc6ade277ab7f830e9a8a174017482aa31c20ccf196f5f07f65f182fd4

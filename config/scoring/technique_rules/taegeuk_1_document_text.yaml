@@ -4,7 +4,7 @@
 # Rules, limits, decision states and directions are NOT repeated here: they come from
 # the rule catalogue and the PoomsaeSpec, so the documents cannot drift from the code.
 schema_version: 1
-edition: 3
+edition: 7
 date: 1 Aralık 2026
 poomsae_title: Taegeuk 1 (Taegeuk Il Jang)
 
@@ -60,10 +60,24 @@ presentation:
     - Cansız hareket; küçük ara hareketler; tekdüze ritim; bakış, kihap veya özgüvenin eksik kalması.
 
 changes:
+  - [Eklendi (7), "18 resimli kural", "2014 kılavuzunda resmi olan 26 hatanın 25'i artık denetleniyor (önceki sürümde 6'sı). Kalan AM-04, AM-05 ile aynı resimdir. Okumaların hepsi 3.11 bölümünde; doğru çizimlerin hiçbiri sınırı geçmiyor."]
+  - [Eklendi (7), "MA-07, HZ-05", "Açık hata olarak bağlandı: orta blokta dirseğin bilekten yukarıda, hazır duruşta başın başka yöne dönük olması."]
+  - [Eklendi (7), "10 sapma kuralı", "HZ-03, HZ-06, AS-02, AS-04, AG-02, AG-09, MA-03, JR-03, AC-07 ve AC-11 artık açık sapmayı gösteriyor. Sekizinin sınırı kılavuzun başka bir hata resminden, JR-03 ve AC-07'nin sınırı geometriden (45° ve 90°) geliyor."]
+  - [Karar (7), "K-05, K-14, K-16", "Kaynaklar ortada ayrılıyor, uçlarda ayrılmıyor. Yalnız hata resminden de kötü değerler aday oluyor; aradaki bölge hâlâ uzmana soruluyor."]
+  - [Değişti (7), "Ölçüm payları", "20 kuralın payı büyütüldü. Karar ya da sapma gösteren her kuralın payı artık her eklemin 1 cm (tekmede 2 cm) yanlış yerde olmasını karşılıyor; bunu bir test denetliyor."]
+  - [Düzeltildi (7), "G-12", "Baş eğimi artık kulak–burun çizgisinden değil, yükseklik farkından hesaplanıyor; çizgi yana da açıldığı için eğimi az gösteriyordu. 6. sürümdeki “elle 14° ve 17°” başın eğimi değildi. Başın elle ölçülen eğimi M01'de yaklaşık 20°, M03'te 30°."]
+  - [Değişti (7), "AG-04", "Arka topuk eşiği 3 cm'den 5 cm'ye çıktı. Pay 3 cm olunca yere tam basan ayak bile “uygun” çıkamıyordu. Hata resminde topuk yaklaşık 7,7 cm yukarıdadır."]
+  - [Düzeltildi (7), "AS-01", "Alt sınır 1,30'dan 1,29'a, üst sınır 3,10'dan 3,07'ye getirildi. Önceki yuvarlama alt sınırda 0,01 sporcunun aleyhineydi. Bu kayıtta hiçbir sonuç değişmedi."]
+  - [Eklendi (6), "SQ-10", "El ile ayağın birlikte bitmesi. Kukkiwon'un 2025 eğitimi ve 2008 tanımı bunu ister. Sınır (0,20 sn), Kukkiwon gösterisinde okunan en uzun farktan (0,13 sn) ve iki okuma karesinden gelir; bizim kayıttan alınmadı."]
+  - [Eklendi (6), "G-12", "Bakışın göz hizasında olması. Yalnız başın hazır duruşa göre aşağı eğimi ölçülür, göz ölçülmez. Ölçü 7. sürümde düzeltildi."]
+  - [Değişti (6), "AM-06, MA-08, EM-06, JR-08", "Çekilen yumruk için artık bileğin kalça ekleminden ne kadar önde olduğu ölçülüyor. 2008 tanımına göre bilek kalça kemiğinin üst kenarına değer; 8 cm sınırı anatomi kaynağından geldi."]
+  - [Yeni sonuç (6), "SAPMA", "Kaynağı hata yazmayan ama doğru biçimi açıkça tarif eden 6 kural artık sapma gösterebilir. Sapma hata adayı değildir. Sınırda kalan sonuçlar videoda “Gözle bakın” kartında toplanır."]
+  - [Değişti (5), "AS-01", "Ap-seogi boşluğu artık kılavuzdaki −0,1 hata resimleriyle karşılaştırılıyor. Sınırlar (1,3 ve 3,1 ayak boyu) kaynakta yazmaz; resimlerden, sporcunun lehine okundu. Hata resmi kadar kötü olmayan duruşa “uygun” denmez. 5. sürümdeki tek kural değişikliği budur."]
+  - [Değişti (4), "AG-01, AS-01, K-13", "Ayak boyu artık ayakkabı numarasından aralık olarak da girilebiliyor. Ayak boyu kuralları yalnız aralığın tamamı aynı sonucu verirse karar verir. Sonraki satırlar 3. sürümden kalan değişikliklerdir."]
   - [Düzeltildi, M07–M10, "Projedeki yönler düzeltildi: M07 ve M08 sağa, M09 ve M10 sola. Beklenen yönleri kitaptan elle alan kalıcı bir test bunu koruyor."]
   - [Kodlandı, 93 kural, "Bütün kurallar sisteme bağlandı. Kural metinleri 2. sürümle aynıdır; “Sistem ne yapıyor?” sütunu yenidir."]
   - [Değişti, Kural sistemi, "Kural olarak yalnız bu katalog kullanılıyor. Eski geçici sınırlar (örneğin gövdede 25°, arka ayakta 40°) artık aday üretmiyor."]
-  - [Uygulandı, "K-03, K-08, K-09, K-13", "Arka ayakta 30°, an-makki dirseğinde 90–120° ve 3 saniyelik duraklama, ölçüm payıyla aday üretebilir. Ayak boyu kuralı (AG-01) ancak cetvelle ölçülen ayak boyuyla karar verir."]
+  - [Uygulandı, "K-03, K-08, K-09, K-13", "Arka ayakta 30°, an-makki dirseğinde 90–120° ve 3 saniyelik duraklama, ölçüm payıyla aday üretebilir. Ayak boyu kuralı (AG-01) sporcunun ayak boyunu ister."]
   - [Güncellendi, 21 karar, "“Sistemde şu an” sütunu sistemin bugünkü durumunu anlatıyor."]
   - [Yeni kaynak, K, "Kore Taekwondo Birliği'nin (KTA) 2026 kuralları yalnız ikinci elden görüldü. Karşılaştırma içindir, hiçbir kuralın dayanağı değildir."]
   - [Ayrıldı, Uzman formu, "Sorular artık ayrı, görüntülü bir formda. Formda sistemin ölçümleri yok; böylece uzmanın yanıtı sistemden etkilenmiyor. K-08 için ve K-17 ile K-18 için iki yeni soru eklendi; C bölümünde 12 soru var."]
@@ -156,8 +170,8 @@ picture_questions:
     question: Çekilen (sol) yumruğun ve dirseğin yeri doğru mu?
     pictures:
       - {label: M03, frame: 442, crop: upper}
-    rules: [[M03, AM-06], [M01, AM-06], [M05, AM-06]]
-    note: Görüntüde dirsek yana açık ve yumruk karnın önünde. Kural yalnız yumruk–kalça mesafesini ölçüyor, karar vermiyor.
+    rules: [[M01, AM-06], [M03, AM-06], [M05, AM-06]]
+    note: "Görüntüde M01 ve M03'te yumruk karnın ön kenarında, dirsek geri çekilmemiş. M04–M06'da yumruk belin yanında, dirsek arkada. Kural bileğin kalçadan ne kadar önde olduğunu ölçer, dirseği ölçmez."
   - title: "M01–M04'te baş ve bakış"
     question: "Her harekette başın ve bakışın yönü doğru mu?"
     options: [M01, M02, M03, M04, Hiçbiri, Anlaşılmıyor]
@@ -170,8 +184,8 @@ picture_questions:
       - {label: M02, frame: 317, crop: head, camera: 2}
       - {label: M03, frame: 442, crop: head, camera: 2}
       - {label: M04, frame: 536, crop: head, camera: 2}
-    rules: [[M01, G-06], [M02, G-06], [M03, G-06], [M04, G-06]]
-    note: "G-06 yalnız sağa-sola yönü ölçer. Başın hazır duruşa göre aşağı eğimi ayrıca hesaplandı: M01 21°, M02 6°, M03 24°, M04 1°. Bu bir kural değil, ölçüm payı da hesaplanmadı."
+    rules: [[M01, G-12], [M02, G-12], [M03, G-12], [M04, G-12], [M01, G-06], [M03, G-06]]
+    note: "G-06 sağa-sola yönü, G-12 aşağı eğimi ölçer. Kulak ve burun iki kamerada elle işaretlenince baş, hazır duruşa göre M01'de yaklaşık 20° (10–30), M03'te yaklaşık 30° (19–45) aşağıda çıktı. Görüntüde M01 ve M03'te gözler de aşağı bakıyor; sistem gözü ölçmüyor."
   - title: "M02'de ayak ve yumruk zamanlaması"
     question: "Ayağın yere basması ile yumruğun bitmesi arasındaki zamanlama doğru mu? En fazla ne kadar fark kabul edilir?"
     pictures:
@@ -179,8 +193,8 @@ picture_questions:
       - {label: '', frame: 276, crop: body, camera: 1}
       - {label: '', frame: 290, crop: body, camera: 1}
       - {label: '', frame: 303, crop: body, camera: 1}
-    rules: []
-    note: "Görüntüde ayak 276. karede yerde, sistemin bulduğu teknik bitişi 303. kare: yaklaşık 0,45 sn. Kaynaklarda süre sınırı bulunmadığı için kural yok."
+    rules: [[M02, SQ-10], [M01, SQ-10], [M03, SQ-10], [M04, SQ-10]]
+    note: "Görüntüde M02'de ayaklar 274. kareden sonra kıpırdamıyor, el 300. kare dolayında duruyor. M01'de iki ayak 193., M03'te 430. kare dolayında yerleşiyor. M03'te ön ayak daha erken basıyor ama arka ayak dönmeye devam ediyor. Kukkiwon gösterisinde fark 0,07–0,13 sn."
 
 sources:
   - id: A
@@ -198,7 +212,7 @@ sources:
   - id: C
     title: Kukkiwon, 유급자 품새 교육 | 태극 1장 (eğitim videosu)
     date: 16 Ocak 2025
-    use: "Resmî teknik eğitim. YouTube'daki İngilizce altyazının tamamı okundu; çevirisi zayıf olan yerlerden sayı çıkarılmadı. Kesinti kaynağı değildir."
+    use: "Resmî teknik eğitim. YouTube'daki İngilizce altyazının tamamı ve Korece otomatik altyazının anlatım bölümü (9:04–20:29) okundu. Altyazılar hatalı olabileceği için bunlardan sayısal sınır çıkarılmadı. Kesinti kaynağı değildir."
     url: https://www.youtube.com/watch?v=__4pltpaPJo
   - id: D
     title: Kukkiwon Taekwondo Textbook (İngilizce, eski baskı)
@@ -208,7 +222,7 @@ sources:
   - id: V
     title: Kukkiwon kısa gösterim, 품새_태극1장
     date: 6 Ocak 2022
-    use: "M02, M07–M09 ve M17 yönleri ile M13, M14 ve M16'daki bazı kareler gözle kontrol edildi. Görüntü 640×360 olduğu için sayısal ölçüm yapılmadı."
+    use: "M02, M07–M09 ve M17 yönleri ile M13, M14 ve M16'daki bazı kareler gözle kontrol edildi. M01–M05, M07, M08 ve M10'da ayağın bastığı ve elin durduğu kareler 1080p, 30 kare/sn görüntüden okundu (her biri ±1 kare). Açı veya uzunluk ölçülmedi."
     url: https://www.youtube.com/watch?v=FmlZHqV9Y-M
   - id: L1–L5
     title: 'Lee Kyu-hyun, temel hareketler üzerine yazılar (Mookas): duruşlar 7093, bloklar 7123, yumruklar 7153, yumruk 6975, tekmeler 7190'
@@ -230,6 +244,21 @@ sources:
     date: 28 Kasım 2025 (belge tarihi)
     use: Belgenin aslı okunmadı. Yalnız K-03, K-04, K-08 ve K-20 için karşılaştırıldı; hiçbir kuralın dayanağı değildir. Aktarımda tekmede başı fazla geriye atmak −0,1 sayılıyor; bu hata katalogda yok.
     url: https://github.com/ATKDCoach/poomsae-coach
+  - id: H
+    title: 'Hara, McGinley, Briggs, Baker ve Sangeux, Predicting the location of the hip joint centres, impact of age group and sex, Scientific Reports 6:37707'
+    date: '2016'
+    use: "157 kişinin tomografisinden çıkarılan denklem tablosu okundu. Yalnız çekilen bilek sınırı için kullanıldı: leğenin en ön noktası kalça ekleminin 4,6–5,2 cm önündedir. Taekwondo kaynağı değildir."
+    url: https://pmc.ncbi.nlm.nih.gov/articles/PMC5121588/
+  - id: M
+    title: 'MIL-STD-1472D, bir Virginia Tech tezindeki aktarımı'
+    date: '1989'
+    use: "Yalnız arama özeti okundu: rahat bakış çizgisi yataydan 15° aşağıdadır. Yalnız G-12 sınırı için kullanıldı. Taekwondo kaynağı değildir."
+    url: https://vtechworks.lib.vt.edu/bitstreams/bd04c76a-6f99-492a-8674-63bdf3c7ec24/download
+  - id: W
+    title: World Taekwondo, Online 2020 Dünya Poomsae Şampiyonası kesinti listesi ve takım toplantısı belgesi
+    date: '2020'
+    use: "Yalnız arama özetleri okundu. Maddelerin çoğu çevrim içi çekimle ilgili. Bakış hatasını (−0,3) destekler; özetlerde duruş, bel ya da el-ayak zamanlaması için sınır yok. Hiçbir kuralın dayanağı değildir."
+    url: https://www.worldtaekwondo.org/att_file_up/competitions/(Version-2)%20Poomsae%20deduction%20for%20Online%202020%20WT%20Poomsae%20Championships.pdf
   - id: Y
     title: 'Yardımcı: AAU ve USATKD (arama özetleri), Kumsung ders kitabı siteleri, British Taekwondo 2025, İsviçre hakem el kitabı 2025, Tae Kwon Do Nation web kılavuzu'
     date: 2025–2026
@@ -237,6 +266,10 @@ sources:
     url: https://www.taekwondonation.com/tae-kwon-do-white-belt-form-taegeuk-il-jang/
 
 limits:
+  - "Hata resimlerinden okunan sınırlar tek kişinin okumasıdır. Çizimler ölçekli değildir; bir çizimin ölçüsü okumaya göre değişebilir. Bu yüzden sınırlar sporcunun lehine genişletildi ve uzman onayı bekliyor."
+  - "Her kuralın kendi hatasını bulduğu ve ideal sporcuda alarm vermediği yapay veride sınandı. Eklemler 1 cm yanlış yerdeyken ve ayrıca 1 cm titrerken 16 denemede (5.311 karar) yanlış alarm çıkmadı. Bu, gerçek kayıtta doğruluk kanıtı değildir."
+  - "Sapma sınırları taekwondo kaynaklarında yazmaz. SQ-10 Kukkiwon gösterisinden, çekilen bilek sınırı tomografi çalışmasından, G-12 ikincil bir kaynaktan hesaplandı. Hiçbirini uzman onaylamadı."
+  - "Zamanlama, Kukkiwon gösterisinin 8 hareketinde tek kişi tarafından gözle okundu. M14 ve M16 (tekmeden sonra basılan hareketler) kapsam dışı."
   - "WT'nin herkese açık POOMSAE, REFEREE ve EDUCATION listelerinde güncel puanlama kılavuzu bulunamadı (30 Kasım 2026)."
   - WT listesindeki “Changes made to WT Poomsae Competition Rules (September 30, 2024)” belgesi okunmadı.
   - "Türkiye Taekwondo Federasyonu'nun 12 Ocak 2026 tarihli talimatı ve KTA 2026 kurallarının aslı okunmadı. Türkiye'nin eski talimatına yalnız arama özetinden bakıldı."

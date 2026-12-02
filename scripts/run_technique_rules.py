@@ -1,8 +1,9 @@
 """Evaluate the source-bound Taegeuk 1 technique rules on one analysed recording.
 
 The report lists review candidates and measurements; it never contains points.
-Length rules written in foot lengths need the athlete's foot length measured with a
-ruler (``--foot-length-m 0.265``); without it they only report centimetres.
+Rules written in foot lengths need the athlete's foot length: one ruler value
+(``--foot-length-m 0.265``) or a range (``--foot-length-m 0.26 0.28``). A range decides
+only when every length in it agrees; without a length they only report centimetres.
 """
 
 from __future__ import annotations
@@ -35,10 +36,13 @@ def main() -> None:
     parser.add_argument("--timeline", required=True)
     parser.add_argument("--catalogue", required=True)
     parser.add_argument("--direction-reference")
-    parser.add_argument("--foot-length-m", type=float, help="Athlete's foot length measured with a ruler, in metres.")
+    parser.add_argument(
+        "--foot-length-m", type=float, nargs="+", metavar="METRES",
+        help="Athlete's foot length in metres: one ruler value, or a low and a high value (for example from the shoe size).",
+    )
     parser.add_argument("--output-json", required=True)
     parser.add_argument("--output-csv", required=True)
-    parser.add_argument("--output-events", help="Also write the video and review events (one per candidate group).")
+    parser.add_argument("--output-events", help="Also write the video and review events.")
     args = parser.parse_args()
 
     inputs = {

@@ -81,6 +81,7 @@ def _print_summary(summary: dict[str, Any], summary_path: Path) -> None:
         f"{results['technique_rule_deciding_count']} tanesi hata adayı gösterebilir"
     )
     print(f"Hata adayı olayı (uzman incelemesi, puan yok): {results['technique_rule_candidate_group_count']}")
+    print(f"Sapma olayı (hata sayılmadı, puan yok): {results['technique_rule_deviation_group_count']}")
     print(
         f"Sınırda: {results['technique_rule_boundary_count']} · "
         f"uygun: {results['technique_rule_conforms_count']} · "

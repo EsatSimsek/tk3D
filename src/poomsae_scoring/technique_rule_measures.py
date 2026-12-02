@@ -5,13 +5,17 @@ Each measure follows the source definition of its rule and its reference frame:
 * stance, foot and midline quantities use the horizontal movement direction, never
   the shoulder line or the line between the feet (an opened torso is correct, and
   stance width alone turns the foot-to-foot line);
-* heights use gravity; joint angles need no frame.
+* heights use gravity; joint angles need no frame;
+* a length that is compared with a drawing is divided by the athlete's own trunk
+  length, because a drawing has no centimetres.
 
 Positions are read from joint centres. The skeleton has no skin surface, so a
-"one fist of space" gap is reported in centimetres and never decided here.
+"one fist of space" gap is never measured as a gap: it is compared, between the same
+joint centres, with the drawing that shows the mistake.
 
 A measure returns ``None`` when a required point is missing. It may return
-``(value, extra_uncertainty)`` when its own geometry adds uncertainty.
+``(value, extra_uncertainty)`` when its own geometry adds uncertainty; a range measure
+may add the ``(first, last)`` frames it read.
 """
 
 from __future__ import annotations
@@ -47,6 +51,11 @@ MIN_BROW_POINTS = 6
 # Engineering estimate, not a validated error: the movement directions come from the
 # athlete's own ready stance. It widens the lateral offset of points far in front.
 DIRECTION_REFERENCE_UNCERTAINTY_DEG = 8.0
+# Engineering estimate for the facing read from the two hip points.
+PELVIS_FACING_UNCERTAINTY_DEG = 8.0
+MIN_HEAD_DEPTH_M = 0.05  # a shorter nose-to-ears distance is a collapsed head
+# A point counts as "in its final place" from its last frame further away than this.
+SETTLED_M = 0.04
 
 WINDOW, RANGE = "fixation_window", "movement_range"
 
@@ -71,6 +80,8 @@ class RuleContext:
     technique: str | None = None
     next_start: int | None = None
     foot_length_reference_m: float | None = None
+    trunk_length_m: float | None = None
+    ready_head: Mapping[str, float] = MappingProxyType({})
     min_valid_ratio: float = 0.75
     params: Mapping[str, Any] = MappingProxyType({})
 
@@ -142,6 +153,14 @@ def _trunk_percent(ctx: RuleContext, frame: int, point: np.ndarray | None) -> fl
     return float(100.0 * (point[2] - hips[2]) / (shoulders[2] - hips[2]))
 
 
+def _of_trunk(ctx: RuleContext, result: Any) -> Any:
+    """A length in centimetres, with its extra allowance, as a percentage of the trunk length."""
+    if result is None or not ctx.trunk_length_m:
+        return None
+    value, extra = result if isinstance(result, tuple) else (result, 0.0)
+    return value / ctx.trunk_length_m, extra / ctx.trunk_length_m
+
+
 def _lateral_offset(ctx: RuleContext, point: np.ndarray | None, origin: np.ndarray | None, side: str) -> Any:
     """Signed offset across the movement direction; positive is towards ``side``."""
     forward, lateral = _direction(ctx.target), _lateral(ctx)
@@ -208,6 +227,51 @@ def head_error(ctx: RuleContext, frame: int) -> float | None:
     return _horizontal_angle(_head_forward(ctx.arrays, frame), _direction(ctx.target))
 
 
+def _head_pitch(ctx: RuleContext, frame: int, side: str, depth: float) -> float | None:
+    """Head pitch from one ear: its height below the nose over the head's own depth.
+
+    The line from an ear to the nose also runs sideways, which hides about a third of
+    the tilt. Only its height is read here, so the sideways part cannot matter.
+    """
+    ear, nose = _point(ctx, frame, f"{side}_ear"), _point(ctx, frame, "nose")
+    if ear is None or nose is None:
+        return None
+    return float(np.degrees(np.arcsin(np.clip((nose[2] - ear[2]) / depth, -1.0, 1.0))))
+
+
+def ready_head(ctx: RuleContext) -> dict[str, float]:
+    """Head depth (metres) and each ear's pitch in the ready stance, where both ears are seen."""
+    frames = range(ctx.start, ctx.end + 1)
+    depths = []
+    for frame in frames:
+        left, right, nose = (_point(ctx, frame, name) for name in ("left_ear", "right_ear", "nose"))
+        if left is not None and right is not None and nose is not None:
+            depths.append(float(np.linalg.norm(nose - (left + right) / 2.0)))
+    if not depths or len(depths) < ctx.min_valid_ratio * len(frames) or np.median(depths) < MIN_HEAD_DEPTH_M:
+        return {}
+    depth = float(np.median(depths))
+    pitches = {
+        side: [pitch for frame in frames if (pitch := _head_pitch(ctx, frame, side, depth)) is not None]
+        for side in ("left", "right")
+    }
+    return {"depth": depth, **{side: float(np.median(values)) for side, values in pitches.items()}}
+
+
+def head_down(ctx: RuleContext, frame: int) -> float | None:
+    """Head tilt below the athlete's own ready stance; positive is down.
+
+    In profile the far ear is hidden and its guessed point exaggerated the tilt by
+    about 10 degrees, so each ear is compared with itself and the smaller tilt is kept.
+    """
+    if not ctx.ready_head:
+        return None
+    drops = [
+        ctx.ready_head[side] - pitch for side in ("left", "right")
+        if (pitch := _head_pitch(ctx, frame, side, ctx.ready_head["depth"])) is not None
+    ]
+    return min(drops) if drops else None
+
+
 def facing_error(ctx: RuleContext, frame: int) -> Any:
     """Mean of the head and lead-foot errors; their disagreement widens the interval."""
     head = head_error(ctx, frame)
@@ -244,6 +308,18 @@ def stance_length(ctx: RuleContext, frame: int) -> float | None:
     return None if toe is None or heel is None or forward is None else CM * float(np.dot(toe - heel, forward))
 
 
+def toe_to_toe(ctx: RuleContext, frame: int) -> float | None:
+    """Rear to front big toe along the movement direction: the space between the feet plus the front foot.
+
+    Skeleton toes and heels lie inside the foot outline, which makes a toe-to-heel space
+    look larger than it is. Between the same point of both feet that offset cancels.
+    """
+    lead = _foot_part(ctx.arrays, frame, ctx.lead, "big_toe")
+    rear = _foot_part(ctx.arrays, frame, ctx.rear, "big_toe")
+    forward = _direction(ctx.target)
+    return None if lead is None or rear is None or forward is None else CM * float(np.dot(lead - rear, forward))
+
+
 def heel_gap(ctx: RuleContext, frame: int) -> Any:
     """Heel-centre spacing across the direction; negative means crossed."""
     lead = _foot_part(ctx.arrays, frame, ctx.lead, "heel")
@@ -270,6 +346,15 @@ def torso_lean(ctx: RuleContext, frame: int) -> float | None:
     return None if shoulders is None or hips is None else _angle(shoulders - hips, UP)
 
 
+def torso_lean_forward(ctx: RuleContext, frame: int) -> float | None:
+    """Trunk lean along the movement direction; negative leans backward."""
+    (shoulders, hips), forward = _centres(ctx.arrays, frame), _direction(ctx.target)
+    if shoulders is None or hips is None or forward is None:
+        return None
+    trunk = shoulders - hips
+    return float(np.degrees(np.arctan2(np.dot(trunk, forward), trunk[2])))
+
+
 def knee_past_toe(ctx: RuleContext, frame: int) -> float | None:
     """Front knee minus big toe along the front foot; 0 is vertically above the toe."""
     knee = _point(ctx, frame, f"{ctx.lead}_knee")
@@ -283,7 +368,10 @@ def rear_heel_lift(ctx: RuleContext, frame: int) -> float | None:
 
 
 def fist_lateral(ctx: RuleContext, frame: int) -> Any:
-    return _lateral_offset(ctx, _hand_centre(ctx.arrays, frame, ctx.active), _trunk_centre(ctx, frame), ctx.active)
+    return _of_trunk(
+        ctx,
+        _lateral_offset(ctx, _hand_centre(ctx.arrays, frame, ctx.active), _trunk_centre(ctx, frame), ctx.active),
+    )
 
 
 def fist_height_from_shoulder(ctx: RuleContext, frame: int) -> float | None:
@@ -307,7 +395,7 @@ def technique_zone_margin(ctx: RuleContext, frame: int) -> float | None:
     return min(margins) if margins else None
 
 
-def fist_to_thigh_axis(ctx: RuleContext, frame: int) -> float | None:
+def fist_to_thigh_axis(ctx: RuleContext, frame: int) -> Any:
     fist = _hand_centre(ctx.arrays, frame, ctx.active)
     hip, knee = _point(ctx, frame, f"{ctx.active}_hip"), _point(ctx, frame, f"{ctx.active}_knee")
     if fist is None or hip is None or knee is None:
@@ -317,13 +405,13 @@ def fist_to_thigh_axis(ctx: RuleContext, frame: int) -> float | None:
     if length <= 1e-9:
         return None
     nearest = hip + float(np.clip(np.dot(fist - hip, thigh) / length, 0.0, 1.0)) * thigh
-    return _distance_cm(fist, nearest)
+    return _of_trunk(ctx, _distance_cm(fist, nearest))
 
 
 def arm_to_leg_lateral(ctx: RuleContext, frame: int) -> Any:
-    return _lateral_offset(
+    return _of_trunk(ctx, _lateral_offset(
         ctx, _point(ctx, frame, f"{ctx.active}_wrist"), _point(ctx, frame, f"{ctx.active}_knee"), ctx.active
-    )
+    ))
 
 
 def elbow_angle(ctx: RuleContext, frame: int) -> float | None:
@@ -339,26 +427,36 @@ def elbow_above_wrist(ctx: RuleContext, frame: int) -> float | None:
     return None if elbow is None or wrist is None else CM * float(elbow[2] - wrist[2])
 
 
-def hikite_distance(ctx: RuleContext, frame: int) -> float | None:
-    return _distance_cm(_hand_centre(ctx.arrays, frame, ctx.reaction), _point(ctx, frame, f"{ctx.reaction}_hip"))
+def hikite_forward(ctx: RuleContext, frame: int) -> Any:
+    """Pulling wrist ahead of the hip joint on its side, along the pelvis facing."""
+    hips = {side: _point(ctx, frame, f"{side}_hip") for side in ("left", "right")}
+    wrist = _point(ctx, frame, f"{ctx.reaction}_wrist")
+    if wrist is None or hips["left"] is None or hips["right"] is None:
+        return None
+    across = _direction(hips["right"] - hips["left"])
+    if across is None:
+        return None
+    delta = wrist - hips[ctx.reaction]
+    extra = CM * abs(float(np.dot(delta, across))) * float(np.tan(np.radians(PELVIS_FACING_UNCERTAINTY_DEG)))
+    return CM * float(np.dot(delta, np.cross(UP, across))), extra
 
 
 def wrist_to_brow(ctx: RuleContext, frame: int) -> float | None:
     return _distance_cm(_point(ctx, frame, f"{ctx.active}_wrist"), _brow_centre(ctx, frame))
 
 
-def forearm_above_brow(ctx: RuleContext, frame: int) -> float | None:
+def forearm_above_brow(ctx: RuleContext, frame: int) -> Any:
     elbow, wrist = _point(ctx, frame, f"{ctx.active}_elbow"), _point(ctx, frame, f"{ctx.active}_wrist")
     brow = _brow_centre(ctx, frame)
     if elbow is None or wrist is None or brow is None:
         return None
-    return CM * float((elbow[2] + wrist[2]) / 2.0 - brow[2])
+    return _of_trunk(ctx, CM * float((elbow[2] + wrist[2]) / 2.0 - brow[2]))
 
 
 def wrist_to_head_midline(ctx: RuleContext, frame: int) -> Any:
-    return _lateral_offset(
+    return _of_trunk(ctx, _lateral_offset(
         ctx, _point(ctx, frame, f"{ctx.active}_wrist"), _brow_centre(ctx, frame), ctx.active
-    )
+    ))
 
 
 def forearm_tilt(ctx: RuleContext, frame: int) -> float | None:
@@ -632,6 +730,52 @@ def pelvis_sway(ctx: RuleContext) -> float | None:
     return CM * float(np.percentile(np.linalg.norm(points - points[0], axis=1), 95))
 
 
+def _settled(ctx: RuleContext, fn: Callable[[int], Any]) -> int | None:
+    """First frame from which a point stays at its final place until the technique ends.
+
+    The start of the movement means it never left that place; None means it was not seen.
+    """
+    series = _series(ctx, ctx.start, min(ctx.end, ctx.fixation + 5), fn)
+    if series is None:
+        return None
+    frames, points = series
+    final = points[frames >= ctx.fixation - 2]
+    if not len(final):
+        return None
+    away = np.linalg.norm(points - np.median(final, axis=0), axis=1) > SETTLED_M
+    rows = np.flatnonzero(away & (frames <= ctx.fixation))
+    return int(ctx.start) if not len(rows) else int(frames[min(rows[-1] + 1, len(frames) - 1)])
+
+
+def _foot_settled(ctx: RuleContext, side: str) -> int | None:
+    """Settling frame of a foot: the second latest of ankle, heel and big toe.
+
+    One hidden point can jump while the foot stands still, so it cannot decide alone.
+    """
+    readers: tuple[Callable[[int], Any], ...] = (
+        lambda f: _point(ctx, f, f"{side}_ankle"),
+        lambda f: _foot_part(ctx.arrays, f, side, "heel"),
+        lambda f: _foot_part(ctx.arrays, f, side, "big_toe"),
+    )
+    found = sorted(frame for fn in readers if (frame := _settled(ctx, fn)) is not None)
+    return None if len(found) < 2 else found[1]
+
+
+def hand_after_feet(ctx: RuleContext) -> Any:
+    """Seconds from both feet being in place to the technique's end, with that frame range.
+
+    Both feet count: a rear foot still turning means that the step is not finished.
+    """
+    feet = [_foot_settled(ctx, side) for side in ("left", "right")]
+    hand = _settled(ctx, lambda f: _point(ctx, f, f"{ctx.active}_wrist"))
+    if hand is None or any(frame is None for frame in feet):
+        return None
+    stance = max(feet)
+    if stance <= ctx.start or hand <= ctx.start:
+        return None  # no step or no hand technique to compare
+    return (hand - stance) / ctx.fps, 0.0, (min(stance, hand), max(stance, hand))
+
+
 def idle_before_next(ctx: RuleContext) -> float | None:
     """Seconds from this technique's completion to the next movement's start."""
     return None if ctx.next_start is None else max(0.0, (ctx.next_start - ctx.fixation) / ctx.fps)
@@ -767,6 +911,7 @@ _STANCE = {"needs_feet_order": True, "needs_facing": True}
 _RECORDS = (
     _w("torso_opening_deg", "Gövdenin hareket yönünden açılması", "deg", torso_opening, "torso", needs_facing=True),
     _w("head_direction_error_deg", "Başın hareket yönünden sapması", "deg", head_error, *_HEAD),
+    _w("head_down_deg", "Başın hazır duruşa göre aşağı eğimi", "deg", head_down, *_HEAD),
     _w("facing_error_deg", "Bakılan yönün sapması (baş ve ön ayak)", "deg", facing_error, *_HEAD, "foot:lead"),
     _w("front_foot_outward_deg", "Ön ayağın dışa açısı", "deg", front_foot_angle, "foot:lead", **_STANCE),
     _w("rear_foot_outward_deg", "Arka ayağın dışa açısı", "deg", rear_foot_angle, "foot:rear", **_STANCE),
@@ -774,26 +919,26 @@ _RECORDS = (
     _w("least_knee_angle_deg", "Daha bükülü dizin açısı", "deg", least_knee_angle, "leg:both"),
     _w("rear_knee_angle_deg", "Arka diz açısı", "deg", rear_knee_angle, "leg:rear", needs_feet_order=True),
     _w("stance_length_cm", "Arka topuktan ön parmağa uzunluk", "cm", stance_length, *_FEET, **_STANCE),
+    _w("toe_to_toe_cm", "Arka başparmaktan ön başparmağa uzaklık", "cm", toe_to_toe, *_FEET, **_STANCE),
     _w("heel_gap_cm", "Topuk ortaları arası yan mesafe", "cm", heel_gap, *_FEET, **_STANCE),
     _w("ready_foot_gap_cm", "Ayak ortaları arası mesafe", "cm", ready_foot_gap, "foot:both"),
     _w("ready_fist_gap_cm", "Yumruk merkezleri arası mesafe", "cm", ready_fist_gap, "palm:both"),
     _w("ready_wrist_bend_deg", "Daha bükülü bileğin açısı", "deg", largest_wrist_bend, "elbow:both", "palm:both"),
-    _w("torso_lean_deg", "Gövdenin dikeyden eğimi", "deg", torso_lean, "torso"),
+    _w("torso_lean_forward_deg", "Gövdenin öne eğimi (negatif: geriye)", "deg", torso_lean_forward, "torso", needs_facing=True),
     _w("knee_past_toe_cm", "Ön dizin ayak ucuna göre yeri", "cm", knee_past_toe, "knee:lead", "foot:lead", needs_feet_order=True),
     _w("rear_heel_lift_cm", "Arka topuğun ayak ucundan yüksekliği", "cm", rear_heel_lift, "foot:rear", needs_feet_order=True),
-    _w("fist_lateral_cm", "Yumruğun gövde orta çizgisine mesafesi", "cm", fist_lateral, "torso", "palm:active", needs_facing=True),
-    _w("fist_from_shoulder_cm", "Yumruğun omuz hizasına göre yüksekliği", "cm", fist_height_from_shoulder, "torso", "palm:active"),
+    _w("fist_lateral_pct", "Yumruğun orta çizgiye uzaklığı (gövde boyunun yüzdesi)", "percent", fist_lateral, "torso", "palm:active", needs_facing=True),
     _w("fist_trunk_height_pct", "Yumruk yüksekliği (kalça 0, omuz 100)", "percent", fist_trunk_height, "torso", "palm:active"),
     _w("technique_zone_margin_pct", "Bileğin tekniğin bölgesindeki payı (negatif: dışında)", "percent", technique_zone_margin, "torso", "wrist:active"),
-    _w("fist_thigh_axis_cm", "Yumruk merkezinden uyluk eksenine mesafe", "cm", fist_to_thigh_axis, "palm:active", "hip:active", "knee:active"),
-    _w("arm_leg_lateral_cm", "Bileğin aynı taraf dizine yan mesafesi", "cm", arm_to_leg_lateral, "wrist:active", "knee:active", needs_facing=True),
+    _w("fist_thigh_axis_pct", "Yumruktan uyluk eksenine mesafe (gövde boyunun yüzdesi)", "percent", fist_to_thigh_axis, "palm:active", "hip:active", "knee:active"),
+    _w("arm_leg_lateral_pct", "Bileğin dize yan uzaklığı (gövde boyunun yüzdesi)", "percent", arm_to_leg_lateral, "wrist:active", "knee:active", needs_facing=True),
     _w("elbow_angle_deg", "Dirsek açısı", "deg", elbow_angle, "arm:active"),
     _w("wrist_bend_deg", "Bilek bükülmesi", "deg", wrist_bend, "elbow:active", "hand_wrist:active", "hand_middle_mcp:active"),
     _w("elbow_above_wrist_cm", "Dirseğin bilekten yüksekliği", "cm", elbow_above_wrist, "elbow:active", "wrist:active"),
-    _w("hikite_distance_cm", "Çekilen yumruktan kalça eklemine mesafe", "cm", hikite_distance, "palm:reaction", "hip:reaction"),
+    _w("hikite_forward_cm", "Çekilen bileğin kalça ekleminden öne uzaklığı", "cm", hikite_forward, "wrist:reaction", "hip:both"),
     _w("wrist_brow_cm", "Bilekten kaş ortasına mesafe", "cm", wrist_to_brow, "wrist:active", "face_brows"),
-    _w("forearm_above_brow_cm", "Ön kol ortasının kaşa göre yüksekliği", "cm", forearm_above_brow, "elbow:active", "wrist:active", "face_brows"),
-    _w("wrist_head_midline_cm", "Bileğin baş orta çizgisine mesafesi", "cm", wrist_to_head_midline, "wrist:active", "face_brows", needs_facing=True),
+    _w("forearm_above_brow_pct", "Ön kolun kaştan yüksekliği (gövde boyunun yüzdesi)", "percent", forearm_above_brow, "elbow:active", "wrist:active", "face_brows"),
+    _w("wrist_head_midline_pct", "Bileğin baş ortasına uzaklığı (gövde boyunun yüzdesi)", "percent", wrist_to_head_midline, "wrist:active", "face_brows", needs_facing=True),
     _w("forearm_tilt_deg", "Ön kolun yataydan yükselmesi", "deg", forearm_tilt, "elbow:active", "wrist:active"),
     _w("palm_from_down_deg", "Avucun aşağı yönden sapması", "deg", palm_from_down, "palm:active"),
     _w("striking_hand_lead_cm", "Tekniği yapan elin öne geçmesi", "cm", striking_hand_lead, "wrist:active", "wrist:reaction", **_STANCE),
@@ -814,6 +959,7 @@ _RECORDS = (
     _r("pelvis_drop_speed_cm_s", "Leğen kemiğinin en hızlı alçalması", "cm_per_sec", pelvis_drop_speed, "hip:both"),
     _r("pelvis_rise_speed_cm_s", "Leğen kemiğinin en hızlı yükselmesi", "cm_per_sec", pelvis_rise_speed, "hip:both"),
     _r("pelvis_sway_cm", "Bitişten sonra leğen kemiği salınımı", "cm", pelvis_sway, "hip:both"),
+    _r("hand_after_feet_sec", "Ayaklar yerleştikten sonra elin bitmesine kadar geçen süre", "sec", hand_after_feet, "wrist:active", "ankle:both", "foot:both"),
     _r("idle_before_next_sec", "Teknik bitişinden sonraki harekete geçen süre", "sec", idle_before_next),
     _r("kick_knee_height_pct", "Tekmede diz yüksekliği (kalça 0, omuz 100)", "percent", kick_knee_height, *_KICK, "torso"),
     _r("kick_extension_deg", "Vuruşta tekme dizinin en açık hâli", "deg", kick_extension, *_KICK),
