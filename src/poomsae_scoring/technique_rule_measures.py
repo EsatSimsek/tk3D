@@ -56,6 +56,11 @@ PELVIS_FACING_UNCERTAINTY_DEG = 8.0
 MIN_HEAD_DEPTH_M = 0.05  # a shorter nose-to-ears distance is a collapsed head
 # A point counts as "in its final place" from its last frame further away than this.
 SETTLED_M = 0.04
+# The point error every allowance must cover (AD-065). A 1 cm error moves a point's
+# distance from its final place by up to 1 cm, so the settling frame is also read with
+# thresholds 1 cm tighter and looser; the spread of those readings is added to the
+# timing allowance.
+POINT_ERROR_M = 0.01
 
 WINDOW, RANGE = "fixation_window", "movement_range"
 
@@ -730,7 +735,7 @@ def pelvis_sway(ctx: RuleContext) -> float | None:
     return CM * float(np.percentile(np.linalg.norm(points - points[0], axis=1), 95))
 
 
-def _settled(ctx: RuleContext, fn: Callable[[int], Any]) -> int | None:
+def _settled(ctx: RuleContext, fn: Callable[[int], Any], threshold: float = SETTLED_M) -> int | None:
     """First frame from which a point stays at its final place until the technique ends.
 
     The start of the movement means it never left that place; None means it was not seen.
@@ -742,12 +747,12 @@ def _settled(ctx: RuleContext, fn: Callable[[int], Any]) -> int | None:
     final = points[frames >= ctx.fixation - 2]
     if not len(final):
         return None
-    away = np.linalg.norm(points - np.median(final, axis=0), axis=1) > SETTLED_M
+    away = np.linalg.norm(points - np.median(final, axis=0), axis=1) > threshold
     rows = np.flatnonzero(away & (frames <= ctx.fixation))
     return int(ctx.start) if not len(rows) else int(frames[min(rows[-1] + 1, len(frames) - 1)])
 
 
-def _foot_settled(ctx: RuleContext, side: str) -> int | None:
+def _foot_settled(ctx: RuleContext, side: str, threshold: float = SETTLED_M) -> int | None:
     """Settling frame of a foot: the second latest of ankle, heel and big toe.
 
     One hidden point can jump while the foot stands still, so it cannot decide alone.
@@ -757,23 +762,40 @@ def _foot_settled(ctx: RuleContext, side: str) -> int | None:
         lambda f: _foot_part(ctx.arrays, f, side, "heel"),
         lambda f: _foot_part(ctx.arrays, f, side, "big_toe"),
     )
-    found = sorted(frame for fn in readers if (frame := _settled(ctx, fn)) is not None)
+    found = sorted(frame for fn in readers if (frame := _settled(ctx, fn, threshold)) is not None)
     return None if len(found) < 2 else found[1]
 
 
 def hand_after_feet(ctx: RuleContext) -> Any:
     """Seconds from both feet being in place to the technique's end, with that frame range.
 
-    Both feet count: a rear foot still turning means that the step is not finished.
+    Both feet count: a rear foot still turning means that the step is not finished. A foot
+    that stays near the threshold (a small slide, or point error) makes the settling frame
+    ill-defined; the readings with a 1 cm tighter and looser threshold give that spread.
     """
-    feet = [_foot_settled(ctx, side) for side in ("left", "right")]
-    hand = _settled(ctx, lambda f: _point(ctx, f, f"{ctx.active}_wrist"))
+    readings = {threshold: _hand_after_feet_frames(ctx, threshold)
+                for threshold in (SETTLED_M - POINT_ERROR_M, SETTLED_M, SETTLED_M + POINT_ERROR_M)}
+    main = readings[SETTLED_M]
+    if main is None:
+        return None
+    stance, hand = main
+    value = (hand - stance) / ctx.fps
+    spread = max(
+        (abs((other[1] - other[0]) / ctx.fps - value) for other in readings.values() if other is not None),
+        default=0.0,
+    )
+    return value, spread, (min(stance, hand), max(stance, hand))
+
+
+def _hand_after_feet_frames(ctx: RuleContext, threshold: float) -> tuple[int, int] | None:
+    feet = [_foot_settled(ctx, side, threshold) for side in ("left", "right")]
+    hand = _settled(ctx, lambda f: _point(ctx, f, f"{ctx.active}_wrist"), threshold)
     if hand is None or any(frame is None for frame in feet):
         return None
     stance = max(feet)
     if stance <= ctx.start or hand <= ctx.start:
         return None  # no step or no hand technique to compare
-    return (hand - stance) / ctx.fps, 0.0, (min(stance, hand), max(stance, hand))
+    return stance, hand
 
 
 def idle_before_next(ctx: RuleContext) -> float | None:

@@ -9,7 +9,7 @@
 #       tests/test_rule_error_coverage.py denetler. Elle işaretlemeyle karşılaştırmada bu kayma yaklaşık 0,7 cm çıktı.
 schema_version: 1
 catalogue_id: taegeuk1-technique-rules-v1
-version: 1.6.0
+version: 1.6.1
 status: draft_pending_expert_review
 poomsae_id: taegeuk_1_jang
 policy:
@@ -2851,6 +2851,9 @@ rules:
     # Kukkiwon gösterisinde (30 kare/sn) okunan 8 harekette el, ön ayak bastıktan 0,07–0,13 sn sonra durdu. En
     # uzun değere iki okumanın birer karesi (+0,07) eklendi. Sistem iki ayağın da yerleşmesini bekler; bu,
     # sporcunun lehinedir. Adımsız M06 ve M12 ile tekmeden sonra basılan M14 ve M16 kapsam dışıdır.
+    # Yerleşme, noktanın son yerine 4 cm'den uzak olduğu son karedir. Eşik 1 cm sıkı ve gevşek (3 ve 5 cm)
+    # de okunur; okumaların farkı paya eklenir (AD-065'teki 1 cm nokta hatası). Eşiğin yakınında
+    # duran bir ayakta gecikme yalnız "sınırda" olur.
     mode: deviation
     measure: hand_after_feet_sec
     operator: max

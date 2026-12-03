@@ -4,8 +4,8 @@
 # Rules, limits, decision states and directions are NOT repeated here: they come from
 # the rule catalogue and the PoomsaeSpec, so the documents cannot drift from the code.
 schema_version: 1
-edition: 7
-date: 1 Aralık 2026
+edition: 8
+date: 3 Aralık 2026
 poomsae_title: Taegeuk 1 (Taegeuk Il Jang)
 
 sections:
@@ -60,6 +60,7 @@ presentation:
     - Cansız hareket; küçük ara hareketler; tekdüze ritim; bakış, kihap veya özgüvenin eksik kalması.
 
 changes:
+  - [Değişti (8), "SQ-10", "Ayağın yerleşme anı 1 cm daha sıkı ve gevşek eşikle de okunuyor; okumaların farkı paya ekleniyor. Gürültü denemesinde M02'nin 0,48 sn'lik sapması 100 denemenin yalnız 7'sinde kaldı: topuk son yerine 3–5 cm uzakta duruyordu. Artık M02 sapma değil, sınırda; gözle bakılmalı."]
   - [Eklendi (7), "18 resimli kural", "2014 kılavuzunda resmi olan 26 hatanın 25'i artık denetleniyor (önceki sürümde 6'sı). Kalan AM-04, AM-05 ile aynı resimdir. Okumaların hepsi 3.11 bölümünde; doğru çizimlerin hiçbiri sınırı geçmiyor."]
   - [Eklendi (7), "MA-07, HZ-05", "Açık hata olarak bağlandı: orta blokta dirseğin bilekten yukarıda, hazır duruşta başın başka yöne dönük olması."]
   - [Eklendi (7), "10 sapma kuralı", "HZ-03, HZ-06, AS-02, AS-04, AG-02, AG-09, MA-03, JR-03, AC-07 ve AC-11 artık açık sapmayı gösteriyor. Sekizinin sınırı kılavuzun başka bir hata resminden, JR-03 ve AC-07'nin sınırı geometriden (45° ve 90°) geliyor."]

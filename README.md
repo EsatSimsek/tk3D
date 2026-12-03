@@ -483,7 +483,7 @@ kayıttan seçilmez, başka bir kaynaktan ya da geometriden gelir:
 
 | Kural | Ne ölçer? | Sınır nereden geliyor? |
 |---|---|---|
-| SQ-10 | İki ayak yerleştikten sonra elin durmasına kadar geçen süre (en çok 0,20 sn) | Kukkiwon gösterisinde okunan 8 hareketteki en uzun fark (0,13 sn) ve iki okuma karesi |
+| SQ-10 | İki ayak yerleştikten sonra elin durmasına kadar geçen süre (en çok 0,20 sn); yerleşme 3, 4 ve 5 cm eşikle okunur, fark paya eklenir | Kukkiwon gösterisinde okunan 8 hareketteki en uzun fark (0,13 sn) ve iki okuma karesi |
 | G-12 | Başın hazır duruşa göre aşağı eğimi (en çok 15°; göz ölçülmez) | Rahat bakış çizgisi (MIL-STD-1472D, ikincil kaynak) |
 | AM-06, MA-08, EM-06, JR-08 | Çekilen bileğin kalça ekleminden öne uzaklığı (en çok 8 cm) | Leğenin ön noktasının kalça eklemine uzaklığı (Hara ve ark. 2016) ve pay |
 | HZ-03, AS-04, AG-09 | Düz durması gereken diz (en az 160°) | Kılavuzun bükülü diz resmi (AC-06) |
@@ -613,6 +613,9 @@ Bu bir duyarlılık ölçümüdür, doğruluk değildir. Kararlı bir sonuç da 
 Gürültü gerçek veriye eklendiği için denemelerdeki toplam hata gerçek hatadan
 büyüktür. Bu yüzden eşik tabanlı zaman ölçüleri (örneğin SQ-10'un 4 cm yerleşme eşiği)
 sistematik olarak kayabilir. `--noise-scale 0.5` ile yarım gürültüyle karşılaştırın.
+İlk analizde (`rule-stability-20261202-01`) SQ-10'un M02 sapması 100 denemenin
+yalnız 7'sinde korundu. Bu yüzden SQ-10'un yerleşme anı artık 1 cm sıkı ve gevşek
+eşikle de okunur; okumalar arasındaki fark paya eklenir.
 
 ```powershell
 Set-Location "$env:USERPROFILE\Desktop\tk3D"

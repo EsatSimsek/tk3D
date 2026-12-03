@@ -506,6 +506,23 @@ def test_the_step_is_finished_only_when_both_feet_are_in_place(performance: Perf
     assert _results(performance.evaluate(catalogue, standing))["M02", "SQ-10"]["state"] == "not_measurable"
 
 
+def test_a_foot_resting_near_the_settling_threshold_makes_the_delay_only_possible(
+    performance: Performance, catalogue: dict,
+) -> None:
+    """On the real M02 a heel stayed 3-5 cm from its final place: 1 cm of point error decides the delay."""
+    points = _earlier_feet(performance, "M02", 16)
+    clear = _results(performance.evaluate(catalogue, points))["M02", "SQ-10"]
+    assert clear["state"] == "deviation"
+    segment = performance.segments["M02"]
+    sliding = points.copy()
+    for joint in LEFT_FOOT:  # 3.5 cm from its final place until 9 frames before the end
+        sliding[segment["start_frame"]:segment["anchors"]["fixation"] - 9, joint, 0] += 0.035
+    result = _results(performance.evaluate(catalogue, sliding))["M02", "SQ-10"]
+    assert result["value"] == pytest.approx(clear["value"], abs=0.02)  # the 4 cm reading is unchanged
+    assert result["uncertainty"] > clear["uncertainty"] + 0.1
+    assert (result["state"], result["reason"]) == ("boundary", "possible_deviation")
+
+
 @pytest.mark.parametrize(("degrees", "state"), [(10.0, "measured_only"), (20.0, "boundary"), (40.0, "deviation")])
 def test_a_lowered_head_is_compared_with_the_ready_stance(
     performance: Performance, catalogue: dict, degrees: float, state: str,
