@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -310,7 +311,14 @@ def fuse_zed_depth_sequence(
     session_path: str | Path,
     config: ZedDepthFusionConfig,
     body_joint_count: int = 17,
+    camera_depth_extractor: CameraDepthExtractor | None = None,
 ) -> ZedDepthFusionResult:
+    """Fuse confidence-gated ZED depth into the triangulated BODY-17 joints.
+
+    ``camera_depth_extractor`` replaces reading the SVO files (for example a
+    reader of depth saved from them); by default the SVO files are read.
+    """
+    extract_camera_depth = camera_depth_extractor or _extract_camera_depth
     baseline_analysis = np.asarray(keypoints_3d_analysis, dtype=float)
     output = baseline_analysis.copy()
     empty_report = _empty_report(config)
@@ -334,7 +342,7 @@ def fuse_zed_depth_sequence(
             parent="zed_depth_fusion",
             tags={"camera_id": source.camera_id},
         ):
-            camera_rows, camera_report = _extract_camera_depth(
+            camera_rows, camera_report = extract_camera_depth(
                 source,
                 frames,
                 points_source,
@@ -462,6 +470,118 @@ def fuse_zed_depth_sequence(
     return ZedDepthFusionResult(output, report, observation_rows)
 
 
+@dataclass(frozen=True, slots=True)
+class DepthFrame:
+    """The depth and confidence image in effect for one analysed sample."""
+
+    sample_idx: int
+    frame_idx: int
+    prepared_frame_idx: int
+    source_frame_idx: int
+    depth: np.ndarray
+    confidence: np.ndarray
+
+
+@dataclass(slots=True)
+class DepthFrameCounts:
+    requested: int = 0
+    retrieved: int = 0
+    depth_output_frames: int = 0
+
+
+# Signature of ``fuse_zed_depth_sequence``'s optional ``camera_depth_extractor``: it
+# returns the depth observation rows and the camera report for one depth source.
+CameraDepthExtractor = Callable[
+    [
+        DepthSource,
+        np.ndarray,
+        np.ndarray,
+        np.ndarray,
+        dict[int, dict[str, PersonPose2D]],
+        CameraCalibration,
+        ZedDepthFusionConfig,
+        int,
+    ],
+    tuple[list[dict[str, Any]], dict[str, Any]],
+]
+
+
+def depth_source_available(source: DepthSource) -> bool:
+    return source.svo_path.is_file() and source.timestamp_mapping_report.is_file()
+
+
+def missing_depth_source_report(source: DepthSource) -> dict[str, Any]:
+    return {
+        "status": "missing_source",
+        "svo_path": str(source.svo_path),
+        "timestamp_mapping_report": str(source.timestamp_mapping_report),
+    }
+
+
+def depth_camera_report(source: DepthSource, counts: DepthFrameCounts, sample_count: int) -> dict[str, Any]:
+    return {
+        "status": "complete",
+        "svo_path": str(source.svo_path),
+        "timestamp_mapping_report": str(source.timestamp_mapping_report),
+        "prepared_frame_offset": source.prepared_frame_offset,
+        "requested_frame_count": counts.requested,
+        "depth_output_frame_count": counts.depth_output_frames,
+        "unique_source_depth_frame_count": counts.retrieved,
+        "source_depth_frame_reuse_count": max(counts.depth_output_frames - counts.retrieved, 0),
+        "depth_sample_count": sample_count,
+        "imu_gravity_rotation_applied": source.imu_gravity_rotation_applied,
+    }
+
+
+def depth_observation(
+    source: DepthSource,
+    frame: DepthFrame,
+    joint_idx: int,
+    pose: PersonPose2D,
+    point_source: np.ndarray,
+    calibration: CameraCalibration,
+    config: ZedDepthFusionConfig,
+    *,
+    depth: np.ndarray | None = None,
+    confidence: np.ndarray | None = None,
+    pixel_origin: tuple[int, int] = (0, 0),
+) -> dict[str, Any] | None:
+    """One joint's depth observation, or ``None`` when the joint gives none.
+
+    ``depth``/``confidence`` default to the whole frame. A caller may pass a crop
+    whose top-left pixel is ``pixel_origin`` (x, y); it must contain the whole
+    sampling patch.
+    """
+    pose_score = float(pose.scores[joint_idx])
+    if pose_score < config.min_pose_score:
+        return None
+    predicted = _camera_depth(point_source, calibration)
+    sample = robust_depth_patch_sample(
+        frame.depth if depth is None else depth,
+        frame.confidence if confidence is None else confidence,
+        np.asarray(pose.keypoints_xy[joint_idx], dtype=float) - np.asarray(pixel_origin, dtype=float),
+        predicted,
+        config,
+    )
+    if sample is None:
+        return None
+    return {
+        "sample_idx": frame.sample_idx,
+        "frame_idx": frame.frame_idx,
+        "prepared_frame_idx": frame.prepared_frame_idx,
+        "source_frame_idx": frame.source_frame_idx,
+        "camera_id": source.camera_id,
+        "joint_idx": joint_idx,
+        "pose_score": pose_score,
+        "surface_depth_m": sample.depth_m,
+        "predicted_joint_depth_m": predicted,
+        "raw_surface_residual_m": sample.depth_m - predicted,
+        "confidence": sample.confidence,
+        "patch_pixel_count": sample.pixel_count,
+        "imu_gravity_rotation_applied": source.imu_gravity_rotation_applied,
+    }
+
+
 def _extract_camera_depth(
     source: DepthSource,
     frame_indices: np.ndarray,
@@ -472,12 +592,41 @@ def _extract_camera_depth(
     config: ZedDepthFusionConfig,
     joint_count: int,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    if not source.svo_path.is_file() or not source.timestamp_mapping_report.is_file():
-        return [], {
-            "status": "missing_source",
-            "svo_path": str(source.svo_path),
-            "timestamp_mapping_report": str(source.timestamp_mapping_report),
-        }
+    if not depth_source_available(source):
+        return [], missing_depth_source_report(source)
+    rows: list[dict[str, Any]] = []
+    counts = DepthFrameCounts()
+    for frame in iter_svo_depth_frames(source, frame_indices, config, counts):
+        pose = poses_2d_by_frame.get(frame.frame_idx, {}).get(source.camera_id)
+        if pose is None:
+            continue
+        with profile_stage(
+            "zed_patch_extraction",
+            parent="zed_camera_depth_extraction",
+            frame_index=frame.frame_idx,
+        ):
+            for joint_idx in range(joint_count):
+                if not accepted[frame.sample_idx, joint_idx] or not pose.valid_mask[joint_idx]:
+                    continue
+                row = depth_observation(
+                    source, frame, joint_idx, pose, points_source[frame.sample_idx, joint_idx], calibration, config,
+                )
+                if row is not None:
+                    rows.append(row)
+    return rows, depth_camera_report(source, counts, len(rows))
+
+
+def iter_svo_depth_frames(
+    source: DepthSource,
+    frame_indices: np.ndarray,
+    config: ZedDepthFusionConfig,
+    counts: DepthFrameCounts,
+) -> Iterator[DepthFrame]:
+    """Yield the ZED depth in effect for every analysed sample that has one.
+
+    A sample whose source frame repeats the previous one reuses its depth image.
+    ``counts`` is updated as the frames are read.
+    """
     mapping_payload = json.loads(source.timestamp_mapping_report.read_text(encoding="utf-8"))
     mapping = {
         int(item["output_frame_idx"]): int(item["source_frame_idx"])
@@ -508,10 +657,6 @@ def _extract_camera_depth(
     runtime.confidence_threshold = int(round(config.confidence_threshold))
     depth_mat = sl.Mat()
     confidence_mat = sl.Mat()
-    rows: list[dict[str, Any]] = []
-    requested = 0
-    retrieved = 0
-    depth_output_frames = 0
     last_source_idx: int | None = None
     depth: np.ndarray | None = None
     confidence: np.ndarray | None = None
@@ -521,7 +666,7 @@ def _extract_camera_depth(
             source_idx = mapping.get(prepared_idx)
             if source_idx is None:
                 continue
-            requested += 1
+            counts.requested += 1
             if source_idx != last_source_idx:
                 if last_source_idx is None or source_idx != last_source_idx + 1:
                     with profile_stage(
@@ -557,68 +702,23 @@ def _extract_camera_depth(
                     )
                 if confidence_status != sl.ERROR_CODE.SUCCESS:
                     continue
-                retrieved += 1
+                counts.retrieved += 1
                 depth = np.asarray(depth_mat.get_data())
                 confidence = np.asarray(confidence_mat.get_data())
                 last_source_idx = source_idx
             if depth is None or confidence is None:
                 continue
-            depth_output_frames += 1
-            pose = poses_2d_by_frame.get(int(frame_idx), {}).get(source.camera_id)
-            if pose is None:
-                continue
-            with profile_stage(
-                "zed_patch_extraction",
-                parent="zed_camera_depth_extraction",
-                frame_index=int(frame_idx),
-            ):
-                for joint_idx in range(joint_count):
-                    if not accepted[sample_idx, joint_idx] or not pose.valid_mask[joint_idx]:
-                        continue
-                    pose_score = float(pose.scores[joint_idx])
-                    if pose_score < config.min_pose_score:
-                        continue
-                    predicted = _camera_depth(points_source[sample_idx, joint_idx], calibration)
-                    sample = robust_depth_patch_sample(
-                        depth,
-                        confidence,
-                        pose.keypoints_xy[joint_idx],
-                        predicted,
-                        config,
-                    )
-                    if sample is None:
-                        continue
-                    rows.append(
-                        {
-                            "sample_idx": sample_idx,
-                            "frame_idx": int(frame_idx),
-                            "prepared_frame_idx": prepared_idx,
-                            "source_frame_idx": source_idx,
-                            "camera_id": source.camera_id,
-                            "joint_idx": joint_idx,
-                            "pose_score": pose_score,
-                            "surface_depth_m": sample.depth_m,
-                            "predicted_joint_depth_m": predicted,
-                            "raw_surface_residual_m": sample.depth_m - predicted,
-                            "confidence": sample.confidence,
-                            "patch_pixel_count": sample.pixel_count,
-                            "imu_gravity_rotation_applied": source.imu_gravity_rotation_applied,
-                        }
-                    )
+            counts.depth_output_frames += 1
+            yield DepthFrame(
+                sample_idx=sample_idx,
+                frame_idx=int(frame_idx),
+                prepared_frame_idx=prepared_idx,
+                source_frame_idx=source_idx,
+                depth=depth,
+                confidence=confidence,
+            )
     finally:
         camera.close()
-    return rows, {
-        "status": "complete",
-        "svo_path": str(source.svo_path),
-        "timestamp_mapping_report": str(source.timestamp_mapping_report),
-        "prepared_frame_offset": source.prepared_frame_offset,
-        "requested_frame_count": requested,
-        "depth_output_frame_count": depth_output_frames,
-        "unique_source_depth_frame_count": retrieved,
-        "source_depth_frame_reuse_count": max(depth_output_frames - retrieved, 0),
-        "depth_sample_count": len(rows),
-        "imu_gravity_rotation_applied": source.imu_gravity_rotation_applied,
-    }
 
 
 def _surface_offsets(

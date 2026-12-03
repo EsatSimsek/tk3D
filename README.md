@@ -571,6 +571,66 @@ gerçek kayıt doğruluğu iddiası değildir.
 .\.venv312\Scripts\python.exe scripts\benchmark_automatic_segmentation.py --poomsae-spec config\scoring\poomsae\taegeuk_1_jang_v0_draft.yaml --output outputs\benchmarks\segmentation-YYYYMMDD-01.json
 ```
 
+### Kural sonuçlarının ölçüm gürültüsüne duyarlılığı
+
+`scripts\analyze_rule_stability.py`, analiz edilmiş bir kaydın kural sonuçlarının
+2B nokta hatasına ne kadar dayanıklı olduğunu ölçer. Ham ViTPose 2B noktalarına aynı
+kayıttan ölçülen gürültü eklenir. Gürültünün özellikleri şunlardır:
+
+- **büyüklük:** nokta grubuna ve model güven aralığına göre ayrı ayrı alınır;
+- **zaman:** sapma kısa süre aynı yönde devam eder, tek karede kalmaz;
+- **birlikte kayma:** yakın noktalar, örneğin bir elin noktaları, birlikte kayar.
+
+Ardından 3B koşunun hattı aynen yeniden çalışır: 2B düzeltme, triangülasyon, ZED
+derinlik birleştirme, BODY-17 iyileştirmesi, güvenilirlik süzgeci ve yumuşatma. Kural
+koşusunun zinciri de yeniden çalışır: otomatik bölütleme, yön referansı ve kurallar.
+
+**Gürültü kaynağı.** Gürültünün büyüklüğü iki kameranın birbirini tutmamasından ve
+2B düzeltmenin kaldırdığı titremeden tahmin edilir. Kalibrasyon hatası da bu tahmine
+girer; bu yüzden tahmin temkinlidir.
+
+**Ön doğrulama.** Gürültüsüz tekrar, resmî 3B koşuyu ve kural koşusunu yeniden
+üretmezse betik durur. Kural durumları birebir aynı olmalı, ölçüm değerleri ve
+noktalar ise 1 mikrometre içinde kalmalıdır.
+
+**Derinlik önbelleği.** ZED derinliği SVO dosyalarından bir kez (GPU ile) okunur. Her
+eklemin çevresindeki derinlik penceresi diske yazılır. Sonraki koşular
+`--depth-cache` ile bu önbelleği kullanır.
+
+**Koşturma.** Betik düşük öncelikle ve tek iş parçacıklı BLAS ile çalışır. Her deneme
+yaklaşık 3,5 dakika sürer.
+
+Sonuç iki biçimde verilir:
+
+- **Sabit zaman çizelgesi:** kural koşusunun bölütleri olduğu gibi kullanılır.
+- **Yeniden bölütleme:** bölütler gürültülü pozdan yeniden bulunur.
+
+Her sonuç için şunlar raporlanır: durumun korunma oranı, durum dağılımı, değerin
+5.–95. yüzdelikleri, aday ve sapma olaylarının görülme oranı ve sabitleme karesinin
+kayması.
+
+Bu bir duyarlılık ölçümüdür, doğruluk değildir. Kararlı bir sonuç da yanlış olabilir.
+Gürültü gerçek veriye eklendiği için denemelerdeki toplam hata gerçek hatadan
+büyüktür. Bu yüzden eşik tabanlı zaman ölçüleri (örneğin SQ-10'un 4 cm yerleşme eşiği)
+sistematik olarak kayabilir. `--noise-scale 0.5` ile yarım gürültüyle karşılaştırın.
+
+```powershell
+Set-Location "$env:USERPROFILE\Desktop\tk3D"
+$cache = 'outputs\poomsae_1_zed2i_20260731_trimmed\runs\<önceki-kararlılık-run-id>\depth_cache'
+.\.venv312\Scripts\python.exe scripts\analyze_rule_stability.py --run-id rule-stability-YYYYMMDD-01 --replicates 100 --workers 5 --depth-cache $cache
+Write-Host "Çıktı: $((Resolve-Path 'outputs\poomsae_1_zed2i_20260731_trimmed\runs\rule-stability-YYYYMMDD-01').Path)"
+```
+
+`--depth-cache` verilmezse önbellek bu koşunun `depth_cache\` klasörüne yazılır
+(yaklaşık 630 MB). Varsayılan girdiler `restore-refined-calibration-20261113-01` 3B
+koşusu ve `complete-rules-20261201-02` kural koşusudur. Çıktılar şunlardır:
+
+- `json\replay_verification.json`
+- `json\noise_model.json`
+- `json\rule_stability_summary.json`
+- `csv\rule_stability.csv`
+- `replicates\rNNN.json`: denemeler tek tek
+
 ### Faz etiketli video
 
 İki kamerayı yan yana gösterir; her karede hareket adı ve Türkçe faz (Hazırlık,
