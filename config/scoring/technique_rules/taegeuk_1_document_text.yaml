@@ -4,8 +4,9 @@
 # Rules, limits, decision states and directions are NOT repeated here: they come from
 # the rule catalogue and the PoomsaeSpec, so the documents cannot drift from the code.
 schema_version: 1
-edition: 8
-date: 3 Aralık 2026
+edition: 9
+date: 10 Aralık 2026
+form: {edition: 4, date: 10 Aralık 2026}
 poomsae_title: Taegeuk 1 (Taegeuk Il Jang)
 
 sections:
@@ -60,6 +61,8 @@ presentation:
     - Cansız hareket; küçük ara hareketler; tekdüze ritim; bakış, kihap veya özgüvenin eksik kalması.
 
 changes:
+  - [Değişti (9), Uzman formu, "Form 4. sürüm. Sistemin sapma gösterdiği 16 kuralın sınırları (dizler, ön ayak, bilek, avuç, çekilen yumruk, an-makki bitişi, tekmede diz ve gövde, baş eğimi, el–ayak zamanlaması) artık soruluyor; sorularda sistemin sayıları yazmıyor. C bölümünde 19 soru var, soru numaraları değişti. Formun videoları formdaki kamera adıyla ve köşede süre yazılı olarak üretiliyor."]
+  - [Eklendi (9), Kurallar tablosu, "Uzmana sorulan her kuralın yanında formdaki soru numarası yazıyor."]
   - [Değişti (8), "SQ-10", "Ayağın yerleşme anı 1 cm daha sıkı ve gevşek eşikle de okunuyor; okumaların farkı paya ekleniyor. Gürültü denemesinde M02'nin 0,48 sn'lik sapması 100 denemenin yalnız 7'sinde kaldı: topuk son yerine 3–5 cm uzakta duruyordu. Artık M02 sapma değil, sınırda; gözle bakılmalı."]
   - [Eklendi (7), "18 resimli kural", "2014 kılavuzunda resmi olan 26 hatanın 25'i artık denetleniyor (önceki sürümde 6'sı). Kalan AM-04, AM-05 ile aynı resimdir. Okumaların hepsi 3.11 bölümünde; doğru çizimlerin hiçbiri sınırı geçmiyor."]
   - [Eklendi (7), "MA-07, HZ-05", "Açık hata olarak bağlandı: orta blokta dirseğin bilekten yukarıda, hazır duruşta başın başka yöne dönük olması."]
@@ -119,29 +122,43 @@ owner_decisions: [K-21]
 
 general_questions:
   - topics: [K-01]
-    question: 2014 kılavuzundaki ölçüler ve −0,1 hataları bugün hâlâ uygulanıyor mu? Daha yeni bir kılavuz var mı?
+    question: 2014 tarihli WTF uluslararası hakem kılavuzundaki (Poomsae Scoring Guidelines) ölçüler ve resimli −0,1 hataları bugün hâlâ uygulanıyor mu? Daha yeni bir kılavuz var mı?
   - topics: [K-02]
     question: "Gövde ap-seogi'de ve ap-gubi'de kaç derece açık olmalı? Blok ve yumrukta fark var mı? Kaç derecelik sapma hata sayılır?"
   - topics: [K-03]
     question: "Arka ayakta 30° sınırının toleransı kaç derece? Ap-gubi'de kaç derecenin altı “düz” sayılır?"
+  - topics: [AS-02, AG-02]
+    question: "Ap-seogi'de ve ap-gubi'de ön ayak ileri bakmalı. Ön ayak içe veya dışa kaç derece dönerse hata sayılır?"
+  - topics: [HZ-03, AS-04, AG-09]
+    question: "Hazır duruşta ve ap-seogi'de dizler, ap-gubi'de arka diz düz olmalı. Diz, düz çizgiden kaç derece bükülürse hata sayılır?"
   - topics: [K-04]
     question: "Ap-gubi'de ön dizin ayak ucuna göre ne kadar geride veya ileride olması hata sayılır?"
-  - topics: [K-08]
-    question: İçe orta blokta (an-makki) dirsek açısı 90–120° arasında mı olmalı? Kaç derecelik sapma kabul edilir?
   - topics: [K-13, K-14]
     question: Duruş uzunluğunda kabul edilen sapma kaç ayak boyu? Ap-gubi genişliği iç kenarlardan mı, ayak uçlarından mı ölçülür?
+  - topics: [K-18, HZ-06]
+    question: Hazır duruşta yumruklarla karın arasında ne kadar boşluk olmalı? Bilekler kaç derece bükülürse hata sayılır?
   - topics: [K-15, K-16]
     question: Alt blok omuzdan mı göğüsten mi başlar? Bitişte hangi iki nokta arasındaki mesafeye bakılır, kabul aralığı ne?
+  - topics: [AM-06, MA-08, EM-06, JR-08]
+    question: Blok veya yumruktan sonra belde duran (çekilen) yumruk, kalçanın en fazla ne kadar önünde olabilir? Dirsek nerede olmalı?
+  - topics: [K-08, MA-03]
+    question: İçe orta blokta (an-makki) dirsek açısı 90–120° arasında mı olmalı? Kaç derecelik sapma kabul edilir? Bitişte yumruk, gövdenin orta çizgisinden ne kadar içeride veya dışarıda olabilir?
+  - topics: [K-07]
+    question: Yüz bloğunda (eolgul-makki) dirsek nerede olmalı? Ne kadarlık sapma hata sayılır?
+  - topics: [K-17, JR-03]
+    question: Yumruk hedefe giderken ne zaman dönmeli? Bitişte avuç tam aşağı mı bakmalı, yana doğru kaç derece dönük olabilir?
   - topics: [K-05, K-06]
     question: Ön tekmede destek dizi kaç dereceden fazla bükülürse hata olur? Destek topuğu kalkarsa kesinti yapılır mı?
-  - topics: [K-07, K-19, K-20]
-    question: Yüz bloğunda dirsek nerede olmalı? Tekmede ellerin yeri ve en düşük tekme yüksekliği için bir sınır var mı?
+  - topics: [K-19, K-20]
+    question: Ön tekmede eller nerede durmalı? En düşük tekme yüksekliği için bir sınır var mı?
+  - topics: [AC-07, AC-11]
+    question: Ön tekmeden sonra, ayak yere inmeden önce diz ne kadar bükülmeli? Tekme sırasında gövde kaç derece eğilirse hata sayılır?
+  - topics: [G-12]
+    question: Bakış göz hizasında olmalı. Baş, hazır duruştakine göre kaç derece öne eğilirse (aşağı bakarsa) hata sayılır?
   - topics: [K-09, K-10]
-    question: Hareketi 3 saniyeden kısa süre unutmak ve genel denge kaybı kaç puan kesilir?
+    question: Sonraki hareketi 3 saniyeden kısa süre unutup duraksamak kaç puan kesilir? Genel denge kaybı kaç puan kesilir?
   - topics: [SQ-02, SQ-03]
     question: Yanlış yön, yanlış el veya fazladan adım kaç puan kesilir? Aynı hata zincirleme birkaç kuralı bozarsa kaç kez kesilir?
-  - topics: [K-17, K-18]
-    question: Yumruk hedefe giderken ne zaman dönmeli? Hazır duruşta yumruklarla karın arasında ne kadar boşluk olmalı?
 
 # Frames are the slowest hand frame after each technique, so nobody judges a moving hand.
 blind_review:
@@ -153,6 +170,7 @@ blind_review:
   M06: 736
 
 # ``rules`` and ``note`` appear only in the catalogue's results page, never in the form.
+# ``asks`` lists the rules whose limit the question itself asks for.
 picture_questions:
   - title: "M05'ten M06'ya geçiş"
     question: "M05 (soldaki iki resim) ile M06 (sağdaki iki resim) arasında ayakların hareketi doğru mu?"
@@ -195,6 +213,7 @@ picture_questions:
       - {label: '', frame: 290, crop: body, camera: 1}
       - {label: '', frame: 303, crop: body, camera: 1}
     rules: [[M02, SQ-10], [M01, SQ-10], [M03, SQ-10], [M04, SQ-10]]
+    asks: [SQ-10]
     note: "Görüntüde M02'de ayaklar 274. kareden sonra kıpırdamıyor, el 300. kare dolayında duruyor. M01'de iki ayak 193., M03'te 430. kare dolayında yerleşiyor. M03'te ön ayak daha erken basıyor ama arka ayak dönmeye devam ediyor. Kukkiwon gösterisinde fark 0,07–0,13 sn."
 
 sources:

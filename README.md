@@ -539,9 +539,39 @@ başparmakları arasını ölçer (boşluk + ön ayak; doğrusu 2 ayak boyu). S�
 ve sistemin sonuçlarıyla **tam katalog**; yalnız işaretsiz resimler ve sorularla
 **uzman formu**. Kurallar doğrudan katalogdan ve `PoomsaeSpec`ten okunur; açıklama
 metinleri `config\scoring\technique_rules\taegeuk_1_document_text.yaml` dosyasındadır.
-Metin katalogla uyuşmazsa ya da onay gereken bir karar formda sorulmamışsa betik durur.
-Form, sistemin sonuçlarını okumadan üretilir; uzmana önce yalnız form gönderilmelidir.
-Formda sporcunun yüzü göründüğü için paylaşmadan önce izin alın.
+Metin katalogla uyuşmazsa betik durur. Onay gereken bir karar ya da projenin kendi
+koyduğu bir sınır (sapma kuralları gibi) formda sorulmamışsa da durur. Bu sınırlar
+sorulurken sistemin sayısı yazılmaz. Form, sistemin sonuçlarını okumadan üretilir;
+uzmana önce yalnız form gönderilmelidir. `--output-form-videos` aynı klasöre formdaki
+adlarla `Kamera_1.mp4` ve `Kamera_2.mp4` yazar: bütün kareler korunur, köşede yalnız
+kamera adı ve formdaki resimlerle aynı süre yazar. Formda ve videolarda sporcunun yüzü
+göründüğü için paylaşmadan önce izin alın.
+
+`--output-rule-check`, hakemin kuralları tek tek kontrol edeceği **kural formunu** yazar.
+Formda yalnız sistemin ölçtüğü kurallar var (ses, ağırlık gibi ölçülemeyenler yok). Her
+bölüm hareketin nasıl yapıldığını anlatır. Duruşlarda kuşbakışı ayak şeması (arka ayağın
+açısı yayla); yumruk, alt blok, içe orta blok, yüz bloğu ve ön tekmede önden ve yandan
+şematik çizim; sıra bölümünde 18 hareketin planı vardır. Hepsi betikte, yazılı ölçülerden
+çizilir; kılavuzun resimleri kopyalanmaz. Her kuralda
+doğrusu, hatası, kaynağa göre kaç puan kesildiği, sistemin neyi ölçtüğü ve kodun kullandığı
+sınır yazar. Hakem her kuralda üç şeyi ayrı işaretler: kural doğru mu, kesinti ne olmalı (yok,
+−0,1, −0,3, diğer) ve sınır uygun mu (değilse doğru sayı). Açık hata arayan kurallarda gerçek bir eşik varsa (ör. bakış
+yönünde 45°, arka topukta 5 cm) o da sorulur. Kaynağın sınır vermediği kurallarda
+hakeme bir hata sınırı gerekip gerekmediği, sistemin biriminde (cm, °, %, sn) sorulur. Sistemin
+ölçüsü kuraldaki ölçüden farklıysa (ör. AS-01'de toplam uzunluk yerine iki ayak ucu arası) kartta
+bir **Dikkat** satırı doğru duruştaki karşılığı söyler. Başta terimler sözlüğü, sıra bölümünde 18
+hareketin yön, duruş, teknik ve el tablosu vardır. Hakemin dili
+`config\scoring\technique_rules\taegeuk_1_referee_text.yaml` dosyasındadır; ölçülen bir
+kural orada yoksa betik durur. Kesintiler güncel WT kuralına göredir. Formda bir kaydın
+sonucu yoktur, ama sınırları gösterdiği için hakeme değerlendirme formundan **sonra**
+verilir. Her çıktı ayrı istenebilir; yalnız bu form için başka girdi gerekmez:
+
+```powershell
+Set-Location "$env:USERPROFILE\Desktop\tk3D"
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+.\.venv312\Scripts\python.exe scripts\build_rule_catalogue_pdf.py --output-rule-check "output\pdf\taegeuk1_kural_formu_hakem_$stamp.pdf"
+Write-Host "Kural formu: $((Resolve-Path "output\pdf\taegeuk1_kural_formu_hakem_$stamp.pdf").Path)"
+```
 
 ```powershell
 Set-Location "$env:USERPROFILE\Desktop\tk3D"
@@ -555,8 +585,45 @@ $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
   --camera "zed_37137479=$data\videos\zed_37137479.avi" `
   --keypoints-2d "$data\reference\csv\vitpose_keypoints_2d_flat.csv" `
   --output-catalogue "output\pdf\taegeuk1_kural_katalogu_$stamp.pdf" `
-  --output-form "output\pdf\taegeuk1_uzman_formu_$stamp.pdf"
-Write-Host "PDF klasörü: $((Resolve-Path 'output\pdf').Path)"
+  --output-form "output\uzman_paketi_$stamp\taegeuk1_uzman_formu.pdf" `
+  --output-form-videos "output\uzman_paketi_$stamp"
+Write-Host "Uzman paketi: $((Resolve-Path "output\uzman_paketi_$stamp").Path)"
+```
+
+### Kılavuz resimlerinin kör ikinci okuması
+
+Resimli kuralların sınırları, 2014 kılavuzundaki hata resimlerine işaretlenen
+noktalardan hesaplanır (`guideline_picture_readings.yaml`). Bu noktaları bir kişi
+okudu. `scripts\picture_second_reading.py` aynı resimleri ikinci bir kişiye, ilk
+okumayı göstermeden yeniden okutur.
+
+- **`page`:** tek dosyalık bir işaretleme sayfası (`ikinci_okuma.html`) üretir. Sayfada
+  yalnız kılavuz resmi, işaretlenecek noktaların sırası ve tarifi var; ilk okumanın
+  koordinatı, değeri ya da sınırı yok. Tarifler
+  `config\scoring\technique_rules\picture_second_reading.yaml` dosyasında. Okuyan
+  kişi sayfayı tarayıcıda açar, noktaları tıklar ve yanıtları bir JSON dosyası olarak
+  indirir. Yanıtlar o tarayıcıda kendiliğinden saklanır.
+- **`compare`:** yanıtları ilk okumanın yanına koyar. Her resim için iki değeri, her
+  kural için iki okumanın verdiği sınırı, farkı (adım olarak) ve doğru çizimin
+  sınırların içinde kalıp kalmadığını yazar. Hiçbir sınırı değiştirmez.
+
+Elle bulunmuş değerleri olan AS-01 ve AG-05 işaretlenemez; raporda ayrıca yazılır.
+İkinci okumayı, ilk okumayı ve kataloğun 3.11 bölümünü görmemiş biri yapmalıdır.
+
+```powershell
+Set-Location "$env:USERPROFILE\Desktop\tk3D"
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+.\.venv312\Scripts\python.exe scripts\picture_second_reading.py page --output "output\ikinci_okuma_$stamp"
+Write-Host "İşaretleme sayfası: $((Resolve-Path "output\ikinci_okuma_$stamp\ikinci_okuma.html").Path)"
+```
+
+Yanıt dosyası gelince:
+
+```powershell
+Set-Location "$env:USERPROFILE\Desktop\tk3D"
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+.\.venv312\Scripts\python.exe scripts\picture_second_reading.py compare --answers "<indirilen-json-yolu>" --output "outputs\picture_second_reading\$stamp"
+Write-Host "Rapor: $((Resolve-Path "outputs\picture_second_reading\$stamp\karsilastirma.md").Path)"
 ```
 
 ### Otomatik bölütleme tezgahı

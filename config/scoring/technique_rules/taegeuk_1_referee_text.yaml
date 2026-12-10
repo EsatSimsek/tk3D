@@ -1,0 +1,465 @@
+# Hakemin kontrol edeceği kural formunun metni (scripts/build_rule_catalogue_pdf.py --output-rule-check).
+# Kurallar, sınırlar, dayanaklar ve hareket listeleri katalogdan gelir; burada yalnız hakemin dili var.
+# Katalogdaki her ölçülen kural burada bir kez yazılmalıdır; ölçülmeyenler (ses, ağırlık) yazılmaz.
+#
+#   sections: her bölümün hareketi nasıl anlattığı (how) ve varsa çizimi (figure: naranhi, ap_seogi,
+#             ap_gubi, sequence, jireugi, arae_makki, momtong_an_makki, eolgul_makki ya da
+#             ap_chagi; çizimler betikte, yazılı ölçülerden çizilir)
+#   rules   : name (kısa ad), correct (doğrusu), error (hata), deduction (yalnız dayanaktan farklıysa),
+#             note (sistemin ölçüsü kuraldaki ölçüden farklıysa hakeme kısa uyarı)
+#
+# Kesinti metni kuralın dayanağından çıkar (deductions). Bir kural kendi kesinti metnini verirse o yazılır.
+schema_version: 1
+title: Taegeuk 1 kural formu
+deductions:
+  current_minor: "−0,1 (küçük hata, güncel WT kuralı)"
+  current_major: "−0,3 (büyük hata, güncel WT kuralı)"
+  current_restart: "−0,6 (yeniden başlama, güncel WT kuralı)"
+  current_final: "−0,3, final puandan (güncel WT kuralı)"
+  current_criterion: "Ayrı kesinti yazmaz; doğruluk değerlendirmesinde ölçüttür (güncel WT kuralı)."
+  pictured_minor_2014: "−0,1 (2014 WTF hakem kılavuzunda resimli küçük hata)"
+  correct_form_2014: "Kaynak bu hata için ayrı kesinti yazmaz. Kılavuzdaki doğru biçimden sapma, genel kurala göre küçük hata (−0,1) sayılabilir; karar hakemin."
+  advice_2025: "Kesinti yok: kaynak bir eğitim önerisidir."
+  training_2008: "Kesinti yok: kaynak bir eğitim tanımıdır."
+  book_definition: "Kaynak kesinti yazmaz (Kukkiwon kitabındaki tanım)."
+  application_note_2026: "Kesinti yok."
+sections:
+  G:
+    title: Genel kurallar
+    how: >-
+      Bu kurallar bütün poomsae için geçerlidir. Güncel WT kuralında doğruluk puanı 4,0'dan başlar; her küçük
+      hata −0,1, her büyük hata −0,3 düşürür. Süre ve alan ihlalleri final puandan −0,3 düşülür.
+  HZ:
+    title: Hazır duruş (naranhi-seogi, kibon junbi)
+    figure: naranhi
+    how: >-
+      Poomsae bu duruşla başlar ve biter. Ayakların iç kenarları arasında bir ayak boyu boşluk vardır, ayak
+      uçları düz ileri bakar, bacaklar düzdür. Sıkılı yumruklar göbeğin hemen altındadır; iki yumruk arasında
+      dik tutulmuş bir yumruk boşluk kalır. Bilekler düz, bakış karşıdadır.
+  AS:
+    title: Ap-seogi (yürüyüş duruşu)
+    figure: ap_seogi
+    how: >-
+      Arka ayağın topuğundan ön ayağın ucuna kadar uzunluk 3 ayak boyudur: iki ayak arasında bir ayak boyu
+      boşluk kalır. Ön ayak düz ileri bakar, arka ayak en fazla 30° dışa açılır. İki diz de düzdür. İki
+      ayağın iç kenarı aynı düz çizgi üzerindedir. Gövde doğal olarak açıktır, ağırlık iki bacağa eşit
+      dağılır. Taegeuk 1'de M01–M04, M07–M10 ve M13–M16.
+  AG:
+    title: Ap-gubi (ön bükük duruş)
+    figure: ap_gubi
+    how: >-
+      Arka ayağın topuğundan ön ayağın ucuna kadar uzunluk 4–4,5 ayak boyudur. Ayakların iç kenarları
+      arasında yana doğru 1–2 yumruk boşluk vardır. Ön ayak ileri bakar, ön diz bükülüdür. Arka bacak düz,
+      arka ayak yaklaşık 30° dışa açık ve tabanı yerdedir. Ağırlığın büyük kısmı öndedir (kılavuzda %70).
+      Gövde dik ve doğal olarak yaklaşık 30° açıktır. Taegeuk 1'de M05, M06, M11, M12, M17 ve M18.
+  AM:
+    title: Arae-makki (alt blok)
+    figure: arae_makki
+    how: >-
+      Hazırlıkta blok yapacak yumruk karşı omza gelir; diğer kol kemerin üzerinden karnın önüne uzanır,
+      yumruk aşağı bakar. Blok yapan kol aşağı inerken diğer kol belin yanına çekilir. Bitişte blok yapan kol
+      düzdür, yumruk uyluktan iki yumruk uzakta ve bacağın yan hizasındadır. Çekilen yumruk belin yanındadır.
+      Taegeuk 1'de M01, M03, M05, M11 ve M17.
+  MA:
+    title: Momtong an-makki (içe orta blok)
+    figure: momtong_an_makki
+    how: >-
+      Hazırlıkta blok yapacak yumruk omzun biraz üstüne kalkar, dirsek yaklaşık 90° bükülü ve aşağı bakar,
+      göğüs açıktır; diğer kol önde, gövdenin orta çizgisindedir. Blok dıştan içe doğru, bel dönüşüyle
+      yapılır. Bitişte yumruk gövdenin orta çizgisinde ve omuz hizasındadır; dirsek açısı 90–120°, bilek düz,
+      dirsek aşağı bakar. Çekilen yumruk belin yanındadır. Taegeuk 1'de M07 ve M09.
+  EM:
+    title: Eolgul-makki (yüz bloğu)
+    figure: eolgul_makki
+    how: >-
+      Hazırlıkta blok yapacak kol kemerin üzerinden karnın önünde başlar, yumruk yukarı bakar; diğer el
+      göğsün önünde, omuz hizasındadır, yumruk aşağı bakar. Kol gövdeye yakın yükselir. Bitişte ön kol alnın
+      önünde çapraz durur; bilek alnın ortasından bir yumruk uzakta ve alnın orta çizgisindedir. Çekilen
+      yumruk belin yanındadır. Taegeuk 1'de M13 ve M15.
+  JR:
+    title: Momtong jireugi (orta yumruk)
+    figure: jireugi
+    how: >-
+      Bandae jireugi'de öndeki ayakla aynı taraftaki el, baro jireugi'de arkadaki ayakla aynı taraftaki el
+      vurur. Hazırlıkta vuracak yumruk belde, avuç yukarı bakar; diğer kol öne, solar pleksusa (mide boşluğu)
+      doğru uzanır. Yumruk belden hedefe düz bir yolla gider ve ancak son anda döner. Bitişte kol uzanmış,
+      avuç aşağı bakar; yumruk solar pleksus yüksekliğinde ve gövdenin orta çizgisindedir, bilek düzdür.
+      Çekilen yumruk belin yanındadır. Taegeuk 1'de M02, M04, M06, M08, M10, M12, M14, M16 ve M18.
+  AC:
+    title: Ap-chagi (ön tekme)
+    figure: ap_chagi
+    how: >-
+      Tekme bacağının dizi bükülerek göğüs hizasına kalkar, ayak hedefe düz bir çizgide itilir ve bacak tam
+      uzanır. Tabanın ön kısmıyla vurulur: ayak üstü düz, parmaklar geride. Destek bacağı düzdür. Tekmeden
+      sonra diz göğüs hizasında yeniden bükülür, ayak dengeyle önde yere iner ve ap-seogi'de bandae jireugi
+      yapılır. Eller gövdenin önünde tutulur, gövde dik kalır. Taegeuk 1'de M14 ve M16.
+  SQ:
+    title: Sıra, dönüş ve zamanlama
+    figure: sequence
+    how: >-
+      Taegeuk 1, 18 hareketten oluşur; her hareketin yönü, adımı ve tekniği Kukkiwon kitabındaki sıradadır.
+      M06 ve M12'de adım atılmaz. El tekniği, adım ve ağırlık aktarımıyla birlikte biter.
+rules:
+  G-02:
+    name: Doğru teknik
+    correct: Her harekette poomsae'de yazan teknik yapılır.
+    error: Yanlış teknik ya da poomsae'de olmayan bir hareket; örneğin alt blok yerine yüz bloğu.
+  G-03:
+    name: Doğru duruş
+    correct: Her harekette yazan duruş kullanılır (Taegeuk 1'de ap-seogi ya da ap-gubi).
+    error: >-
+      Yanlış duruş; örneğin ap-gubi yerine ap-seogi. WT'nin örneği juchum-seogi yerine dwit-gubi'dir;
+      Taegeuk 1'e uyarlandı.
+    note: "Sistem yalnız beklenen ayağın önde olup olmadığına bakar; ap-seogi ile ap-gubi'yi bu kuralda ayırmaz (uzunluklar AS-01 ve AG-01'de ölçülür). AC-09 (M14, M16) ve SQ-03 (M06, M12) ile aynı hata grubundadır: aynı harekette sistem bunları tek olay olarak gösterir."
+  G-05:
+    name: Duraklama
+    correct: Hareketler arasında uzun duraklama olmaz.
+    error: Sonraki hareketi unutup 3 saniye ya da daha uzun durmak.
+  G-06:
+    name: Bakış yönü
+    correct: Baş ve bakış, hareketin yapıldığı yöne döner.
+    error: Sporcu hareketin yönüne bakmıyor.
+    note: "Göz ölçülmez; yalnız başın yönü ölçülür. SQ-02 ile aynı hata grubundadır: aynı harekette sistem ikisini tek olay olarak gösterir."
+  G-09:
+    name: Süre
+    correct: Poomsae en çok 90 saniyede biter.
+    error: 90 saniyeyi aşmak.
+  G-11:
+    name: Denge
+    correct: Sporcu bütün hareketlerde dengesini korur.
+    error: Denge kaybı. WT dengeyi ölçüt sayar ama genel denge kaybı için ayrı bir −0,3 örneği yazmaz.
+  G-12:
+    name: Baş eğimi
+    correct: Baş dik, bakış göz hizasında ileridedir.
+    error: Baş öne eğik, sporcu yere bakıyor.
+    deduction: "Kaynak ayrı kesinti yazmaz. Bakış hatası sayılırsa −0,3; karar hakemin."
+    note: "Göz ölçülmez; yalnız başın eğimi ölçülür."
+  HZ-01:
+    name: Ayak arası
+    correct: Ayakların iç kenarları arasında bir ayak boyu boşluk vardır.
+    error: Boşluk çok dar ya da çok geniş.
+    note: "Sistem iç kenarları değil ayak ortalarını ölçer. İç kenarlar arasında 1 ayak boyu boşluk olan doğru duruşta bu ölçü yaklaşık 1 ayak boyu artı bir ayak enidir."
+  HZ-02:
+    name: Ayak yönü
+    correct: Ayak uçları düz ileri bakar.
+    error: Ayaklar içe ya da dışa dönük.
+  HZ-03:
+    name: Dizler
+    correct: Bacaklar düzdür.
+    error: Dizler açıkça bükülü.
+  HZ-04:
+    name: Yumrukların yeri
+    correct: >-
+      Yumruklar göbeğin hemen altındadır; iki yumruk arasında dik tutulmuş bir yumruk boşluk vardır.
+      Yumrukla karın arası kitapta bir bilek kalınlığı, 2008 tanımında bir yumruktur.
+    error: Kaynak hata şekli vermez.
+    note: "Sistem yumrukların arasındaki boşluğu değil merkezleri arasını ölçer; bu ölçü boşluktan yaklaşık bir yumruk eni fazladır."
+  HZ-05:
+    name: Bakış
+    correct: Baş ve bakış karşıya dönüktür.
+    error: Baş başka bir yöne dönük.
+    note: "Hazır duruşta doğru yön, başlangıçta bakılan yöndür (Ga). Göz ölçülmez; yalnız başın yönü ölçülür."
+  HZ-06:
+    name: Bilekler
+    correct: Bilekler düzdür.
+    error: Bilekler açıkça bükülü.
+  AS-01:
+    name: Duruş uzunluğu
+    correct: Uzunluk 3 ayak boyu; iki ayak arasında bir ayak boyu boşluk.
+    error: Boşluk çok kısa ya da çok uzun (kılavuzdaki hata resimleri gibi).
+    note: "Sistem toplam uzunluğu değil iki ayağın ucu arasını ölçer. Doğru duruşta (toplam 3 ayak boyu) bu ölçü 2 ayak boyudur."
+  AS-02:
+    name: Ön ayağın yönü
+    correct: Ön ayak düz ileri bakar.
+    error: Ön ayak açıkça içe ya da dışa dönük.
+  AS-03:
+    name: Arka ayağın açısı
+    correct: Arka ayak yaklaşık 30° dışa açılır; en fazla 30°.
+    error: Arka ayak 30°'den fazla açık.
+  AS-04:
+    name: Dizler
+    correct: İki diz de düzdür.
+    error: Dizlerden biri açıkça bükülü.
+  AS-05:
+    name: Ayakların hizası
+    correct: İki ayağın iç kenarı aynı düz çizgi üzerindedir.
+    error: Ayaklar yana kaymış; iç kenarlar aynı çizgide değil.
+    note: "Sistem topuk ortaları arasındaki yan mesafeyi ölçer. İç kenarlar aynı çizgideyken bu ölçü yaklaşık bir topuk enidir."
+  AS-06:
+    name: Gövde açısı
+    correct: Gövde doğal olarak açıktır; kılavuzda 45°, 2008 tanımına göre yaklaşık 30°.
+    error: Kaynak hata şekli vermez.
+  AG-01:
+    name: Duruş uzunluğu
+    correct: Uzunluk 4–4,5 ayak boyu.
+    error: Duruş çok uzun ya da çok kısa.
+  AG-02:
+    name: Ön ayağın yönü
+    correct: Ön ayak ileri bakar.
+    error: Ön ayak açıkça içe ya da dışa dönük.
+  AG-03:
+    name: Arka ayağın açısı
+    correct: Arka ayak yaklaşık 30° dışa açılır; en fazla 30°.
+    error: Arka ayak düz ileri bakıyor ya da 30°'den fazla açık.
+    note: "Alt sınır yok: arka ayak düz ileri baksa da sistem bunu işaretlemez. Alt sınır gerekiyorsa “Değişmeli” satırına yazın."
+  AG-04:
+    name: Arka topuk
+    correct: Arka ayağın tabanı tamamen yerdedir.
+    error: Arka topuk kalkıyor.
+  AG-05:
+    name: Duruş genişliği
+    correct: Ayakların iç kenarları arasında yana doğru 1–2 yumruk boşluk vardır.
+    error: Boşluk 1 yumruktan dar ya da 2 yumruktan geniş.
+    note: "Sistem iç kenarları değil topuk ortalarını ölçer, birimi yumruk değil ayak boyudur. 1–2 yumruk boşlukta bu ölçü yaklaşık bir topuk eni artı 1–2 yumruktur."
+  AG-06:
+    name: Gövde eğimi
+    correct: Gövde diktir.
+    error: Gövde öne ya da arkaya eğik; ağırlık yanlış dağılmış.
+  AG-08:
+    name: Ön diz
+    correct: Ön diz bükülüdür; dik durup aşağı bakınca diz ile ayak ucu aynı hizadadır.
+    error: Kaynak hata şekli ve sayı vermez (kitaptaki 80–90° belirsizdir).
+  AG-09:
+    name: Arka diz
+    correct: Arka diz düzdür.
+    error: Arka diz açıkça bükülü.
+  AG-10:
+    name: Gövde açısı
+    correct: Gövde doğal olarak yaklaşık 30° açıktır.
+    error: Kaynak hata şekli vermez.
+  AM-01:
+    name: "Hazırlık: blok yapacak kol"
+    correct: Yumruk karşı omza gelir (2008 tanımında karşı göğsün önü).
+    error: Kaynak hata şekli vermez.
+  AM-02:
+    name: "Hazırlık: diğer kol"
+    correct: Diğer kol kemerin üzerinden karnın önüne uzanır, yumruk aşağı bakar (2008 tanımında bu yumruk blok yapacak kolun dirseğinin altındadır).
+    error: Kaynak hata şekli vermez.
+    note: "Sistem bu yumruğun blok yapacak kolun dirseğine uzaklığını ölçer; bu, 2008 tanımına göre bir ölçüdür."
+  AM-03:
+    name: Yumruğun yüksekliği
+    correct: Bitişte yumruk uyluktan iki yumruk uzaktadır; kabul aralığı 1–2 yumruk.
+    error: Yumruk uyluğa 1 yumruktan yakın (çok alçak) ya da 2 yumruktan uzak (çok yüksek).
+    note: "Kaynak yumrukla, sistem gövde boyunun yüzdesiyle ölçer; ikisi arasında doğrulanmış bir çevirme yok. Sınırı yumruk olarak yazabilirsiniz."
+  AM-04:
+    name: Kolun düzlüğü
+    correct: Blok yapan kol düzdür, dirsek bükülmez.
+    error: Kol içe ya da dışa bükülü. AM-05 ile aynı hatadır; bir kez kesilir.
+  AM-05:
+    name: Kolun yeri
+    correct: Kol, bacağın yanıyla aynı hizadadır.
+    error: Kol içeride ya da dışarıda kalmış. AM-04 ile aynı hatadır; bir kez kesilir.
+  AM-06:
+    name: Çekilen yumruk
+    correct: Çekilen yumruk belin yanındadır; dirsek geriye bakar.
+    error: Çekilen yumruk belin yanına gelmemiş, önde kalmış.
+  AM-07:
+    name: Kolun yolu
+    correct: Kol yalnız yukarıdan aşağı düşmez; gövde dönüşüyle birlikte içten dışa çalışır.
+    error: Öneridir; hata değildir.
+  AM-08:
+    name: Gövde açısı (ap-gubi)
+    correct: Ap-gubi'de blok bittiğinde gövde yaklaşık 30° açıktır.
+    error: Tek başına hata değildir.
+  MA-01:
+    name: "Hazırlık: blok yapacak kol"
+    correct: Yumruk omzun biraz üstünde (2008 tanımında omuz hizasında); dirsek yaklaşık 90° bükülü ve aşağı bakar; göğüs açık.
+    error: Kaynak hata şekli vermez.
+  MA-02:
+    name: "Hazırlık: diğer kol"
+    correct: Diğer kol önde, gövdenin orta çizgisindedir.
+    error: Kaynak hata şekli vermez.
+  MA-03:
+    name: Orta çizgi
+    correct: Bitişte blok yapan el ve bilek gövdenin orta çizgisindedir.
+    error: El orta çizgiden açıkça uzak.
+  MA-04:
+    name: Yumruğun yüksekliği
+    correct: Yumruğun ucu omuz hizasındadır.
+    error: Yumruk çok yüksek ya da çok alçak.
+    note: "Doğru konum (omuz hizası) bu ölçekte yaklaşık %92'dir."
+  MA-05:
+    name: Dirsek açısı
+    correct: Dirsek açısı 90–120°.
+    error: Açı çok büyük ya da çok küçük.
+  MA-06:
+    name: Bilek
+    correct: Bilek düzdür.
+    error: Bilek geriye bükülü.
+  MA-07:
+    name: Dirsek
+    correct: Dirsek doğal olarak aşağı bakar.
+    error: Dirsek kalkmış.
+  MA-08:
+    name: Çekilen yumruk
+    correct: Çekilen yumruk belin yanındadır; dirsek geriye bakar.
+    error: Çekilen yumruk belin yanına gelmemiş, önde kalmış.
+  MA-09:
+    name: Bel dönüşü
+    correct: Bel önce ters yöne döner; blok bel dönüşüyle yapılır.
+    error: Öneridir; hata değildir.
+  EM-01:
+    name: "Hazırlık: blok yapacak kol"
+    correct: Kol kemerin üzerinden karnın önünde başlar, yumruk yukarı bakar.
+    error: Kaynak hata şekli vermez.
+  EM-02:
+    name: "Hazırlık: diğer el"
+    correct: Diğer el göğsün önünde, omuz hizasındadır; yumruk aşağı bakar.
+    error: Kaynak hata şekli vermez.
+  EM-03:
+    name: Alından uzaklık
+    correct: Bilek alnın ortasından bir yumruk uzaktadır.
+    error: Bilek alna bir yumruktan yakın ya da uzak.
+  EM-04:
+    name: Ön kolun yüksekliği
+    correct: Ön kol alnın önünde, doğru yüksekliktedir.
+    error: Ön kol çok alçak ya da çok yüksek (kılavuzdaki hata resimleri gibi).
+    note: "Ölçüde 0 kaş hizasıdır; artı değer kaşın üstü, eksi değer altıdır."
+  EM-05:
+    name: Orta çizgi
+    correct: Bilek alnın orta çizgisindedir.
+    error: Kol fazla içeride ya da fazla dışarıda.
+  EM-06:
+    name: Çekilen yumruk
+    correct: Çekilen yumruk belin yanındadır; dirsek geriye bakar.
+    error: Çekilen yumruk belin yanına gelmemiş, önde kalmış.
+  EM-07:
+    name: Kolun yolu
+    correct: Kol gövdeye yakın yükselir; omuz ve dirsek gevşektir.
+    error: Öneridir; hata değildir.
+  EM-08:
+    name: Bilek ve dirsek
+    correct: Bitişte bilek ile dirsek çapraz durur; alın bileğin altından görünür, dirsek bilekten aşağıdadır.
+    error: Kaynak sayısal sınır vermez; kılavuz “dirsek yukarı bakar”, 2025 eğitimi “dirsek kalkmasın” der.
+  JR-01:
+    name: "Hazırlık: vuracak el"
+    correct: Yumruk belden, avuç yukarı bakar hâlde başlar.
+    error: Kaynak hata şekli vermez.
+  JR-02:
+    name: "Hazırlık: diğer kol"
+    correct: Diğer kol solar pleksusa (mide boşluğu) doğru öne uzanır.
+    error: Kaynak hata şekli vermez.
+  JR-03:
+    name: Avucun yönü
+    correct: Bitişte avuç aşağı bakar; yumruk ancak son anda döner.
+    error: Avuç aşağı değil, yana bakıyor.
+  JR-04:
+    name: Yumruğun yüksekliği
+    correct: Yumruk solar pleksus yüksekliğindedir.
+    error: Yumruk çok alçak ya da çok yüksek.
+    note: "Solar pleksus bu ölçekte yaklaşık %69'dur."
+  JR-05:
+    name: Orta çizgi
+    correct: Yumruk gövdenin orta çizgisindedir.
+    error: Yumruk orta çizginin dışında.
+  JR-06:
+    name: Bilek
+    correct: Bilek düzdür; yumruğun önü kolla dik açı yapar.
+    error: Bilek bükülü.
+  JR-08:
+    name: Çekilen yumruk
+    correct: Çekilen yumruk belin yanındadır; dirsek geriye bakar.
+    error: Çekilen yumruk belin yanına gelmemiş, önde kalmış.
+  JR-09:
+    name: Yumruğun yolu
+    correct: Yumruk belden hedefe düz bir yolla gider.
+    error: Kaynak hata şekli vermez.
+    note: "Yüzde, gövde boyuna değil yumruğun hazırlıktan bitişe düz yolunun uzunluğuna göredir."
+  JR-10:
+    name: "Bandae jireugi: doğru el"
+    correct: Öndeki ayakla aynı taraftaki el vurur.
+    error: Yanlış elle vurmak; yanlış hareket sayılabilir.
+    deduction: "−0,3 sayılabilir (yanlış hareket, büyük hata); karar hakemin."
+  JR-11:
+    name: "Baro jireugi: doğru el"
+    correct: Arkadaki ayakla aynı taraftaki el vurur.
+    error: Yanlış elle vurmak; yanlış hareket sayılabilir.
+    deduction: "−0,3 sayılabilir (yanlış hareket, büyük hata); karar hakemin."
+  JR-12:
+    name: "Bandae jireugi: gövde açısı"
+    correct: Gövde yaklaşık 30° açıktır, tam karşıya dönmez.
+    error: Öneridir; hata değildir.
+  JR-13:
+    name: "Baro jireugi: bel dönüşü"
+    correct: Bel ve omuz birlikte yaklaşık 30° döner.
+    error: Öneridir; hata değildir.
+  AC-01:
+    name: Diz kaldırma
+    correct: Diz bükülerek göğüs hizasına kaldırılır.
+    error: Kaynak hata şekli vermez.
+  AC-02:
+    name: Tekme bacağı
+    correct: Vuruşta tekme bacağı tam uzanır.
+    error: Tekme bacağının dizi bükülü.
+  AC-03:
+    name: Tekmenin yolu
+    correct: Ayak hedefe düz bir çizgide gider.
+    error: Kaynak hata şekli vermez.
+    note: "Yüzde, gövde boyuna değil ayağın diz kaldırmadan vuruşa düz yolunun uzunluğuna göredir."
+  AC-04:
+    name: Ayak bileği
+    correct: Tabanın ön kısmıyla vurulur; ayak üstü düz, parmaklar geride.
+    error: Ayak bileği bükülü ya da parmaklar ileri uzanmış.
+    note: "Parmaklar ölçülmez; yalnız ayak bileği açısı (diz, ayak bileği ve başparmak arasında) ölçülür."
+  AC-05:
+    name: Destek topuğu
+    correct: Kılavuz, destek ayağının tabanın ön kısmı üzerinde doğal dönmesini ister; 2008 tanımı tabanın yerde kalmasını ister.
+    error: Kaynaklar çelişiyor; hata şekli yok.
+  AC-06:
+    name: Destek dizi
+    correct: Destek bacağının dizi düzdür.
+    error: Destek dizi bükülü.
+  AC-07:
+    name: Ayağı geri çekme
+    correct: Tekmeden sonra diz göğüs hizasında yeniden bükülür, ayak dengeyle indirilir.
+    error: Diz yeniden bükülmeden bacak indiriliyor.
+  AC-08:
+    name: Ellerin yeri
+    correct: Yumruklar gövdenin önünde doğal tutulur.
+    error: Öneridir; ellerin yüksekliğinde kaynaklar ayrılıyor.
+  AC-09:
+    name: Tekmeden sonraki hareket
+    correct: Tekme ayağı önde yere basar, ap-seogi alınır ve bandae jireugi yapılır.
+    error: Eksik ya da farklı hareket; yanlış hareket sayılabilir.
+    deduction: "−0,3 sayılabilir (yanlış hareket, büyük hata); karar hakemin."
+    note: "Sistem yalnız tekme ayağının önde yere bastığına bakar; duruş ve yumruk kendi kurallarında ölçülür. G-03 ile aynı hata grubundadır: aynı harekette sistem ikisini tek olay olarak gösterir."
+  AC-10:
+    name: Denge
+    correct: Tekmede ve ayağı geri çekerken denge korunur.
+    error: Dengesi bozulan tekme kusurludur.
+  AC-11:
+    name: Gövde
+    correct: Tekme sırasında gövde geriye yatmaz, yana bükülmez.
+    error: Gövde açıkça eğik.
+  AC-12:
+    name: Tekme yüksekliği
+    correct: Temel ön tekme solar pleksus yüksekliğine atılır.
+    error: Yükseklik tek başına hata sayılmaz.
+  SQ-02:
+    name: Hareketin yönü
+    correct: Her hareket kendi yönünde yapılır.
+    error: Yanlış yöne dönmek; yanlış hareket sayılabilir; WT yanlış yönü ayrı bir örnek olarak yazmaz.
+    deduction: "−0,3 sayılabilir (yanlış hareket, büyük hata); karar hakemin."
+    note: "G-06 ile aynı hata grubundadır: aynı harekette sistem ikisini tek olay olarak gösterir."
+  SQ-03:
+    name: Yerinde kalma
+    correct: M06 ve M12'de ayaklar yerinde kalır; duruş bir önceki hareketin duruşudur.
+    error: Bu hareketlerde adım atmak; yanlış hareket ya da duruş sayılabilir.
+    deduction: "−0,3 sayılabilir (yanlış hareket ya da duruş, büyük hata); karar hakemin."
+    note: "G-03 ile aynı hata grubundadır: aynı harekette sistem ikisini tek olay olarak gösterir."
+  SQ-04:
+    name: M01 dönüşü
+    correct: M01'de ağırlık geriye kaçırılmadan, gövde ekseni etrafında 90° sola dönülür.
+    error: Öneridir; hata değildir.
+  SQ-05:
+    name: Ap-gubi'ye dönüş
+    correct: Ap-gubi'ye dönerken önce destek bacağı üzerinde dengelenilir; gövde birden çökmez.
+    error: Öneridir; hata değildir.
+  SQ-06:
+    name: Ap-seogi'ye yükselme
+    correct: Ap-gubi'den ap-seogi'ye nefesle ve yumuşak yükselinir.
+    error: Öneridir; hata değildir.
+  SQ-10:
+    name: El ve ayak birlikte
+    correct: El tekniği, adım ve ağırlık aktarımıyla aynı anda biter.
+    error: Önce adım bitiyor, el tekniği sonra geliyor.

@@ -6,7 +6,12 @@ PoomsaeSpec, so the documents always match the code. The explanatory text comes 
 
 The expert form shows unmarked camera pictures and open questions only. It is built
 without the rule results, so the expert's answers stay independent of the system. The
-results belong to the catalogue's last part. Needs ``pip install -e ".[docs]"``.
+results belong to the catalogue's last part. ``--output-form-videos`` writes the two
+camera videos under the names the form uses, with only the time written on them.
+``--output-rule-check`` writes the referee's rule form: every rule the system measures, in a
+referee's words (``taegeuk_1_referee_text.yaml``), with its deduction, the system's limit and
+boxes to mark. It is opened after the evaluation form and shows no result of a recording.
+Needs ``pip install -e ".[docs]"``.
 """
 
 from __future__ import annotations
@@ -16,6 +21,7 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
@@ -41,8 +47,10 @@ from src.poomsae_scoring.technique_rules import (  # noqa: E402
 )
 
 RULES_DIR = ROOT / "config" / "scoring" / "technique_rules"
+REFEREE_TEXT_KEYS = {"schema_version", "title", "deductions", "sections", "rules"}
 TEXT_KEYS = {
-    "schema_version", "edition", "date", "poomsae_title", "sections", "bases", "scoring", "presentation", "changes",
+    "schema_version", "edition", "date", "form", "poomsae_title", "sections", "bases", "scoring", "presentation",
+    "changes",
     "findings", "owner_decisions", "movement_notes", "general_questions", "blind_review", "picture_questions",
     "sources", "limits",
 }
@@ -107,6 +115,17 @@ def load_document_text(path: str | Path, catalogue: dict[str, Any], spec: dict[s
     missing = unsettled - asked - set(text["owner_decisions"])
     if missing:
         raise ScoringContractError(f"decisions without an expert question: {sorted(missing)}")
+    for item in text["picture_questions"]:
+        known(item.get("asks", []), rules, "asked rules")
+        asked.update(item.get("asks", []))
+    # A limit the project set itself (not the current WT rule, not under a decision) is asked as well.
+    own_limits = {
+        rule["id"] for rule in catalogue["rules"]
+        if rule["check"]["mode"] in {"limit", DEVIATION} and not rule["basis"].startswith("current_")
+        and not rule["decisions"]
+    }
+    if own_limits - asked:
+        raise ScoringContractError(f"limits without an expert question: {sorted(own_limits - asked)}")
     for item in text["picture_questions"]:
         known((rule for _, rule in item["rules"]), rules, "result rules")
         known((movement for movement, _ in item["rules"]), movements, "result movements")
@@ -303,6 +322,7 @@ class _Pdf:
             "form": style("form", 10, spaceAfter=4),
             "formb": style("formb", 10.5, fontName="Doc-Bold", spaceAfter=3),
             "caption": style("caption", 7.5, textColor=self.muted, alignment=1),
+            "check": style("check", 8.4),
         }
 
     def p(self, text: str, style: str = "text", *, raw: bool = False) -> Any:
@@ -472,7 +492,7 @@ def build_form(
     pictures: dict[tuple[int, str, int], bytes], fps: float,
 ) -> list[Any]:
     """The expert form. It takes no rule results on purpose."""
-    from reportlab.platypus import Image, KeepTogether, PageBreak, Spacer, Table, TableStyle
+    from reportlab.platypus import CondPageBreak, Image, KeepTogether, PageBreak, Spacer, Table, TableStyle
 
     Choices, Lines, _ = _flowables(pdf)
     width = 511.0  # A4 portrait minus the margins and the frame padding
@@ -490,26 +510,30 @@ def build_form(
     ])
     story: list[Any] = [
         pdf.p("Taegeuk 1 uzman değerlendirme formu", "title"),
-        pdf.p(f"{text['edition']}. sürüm · {text['date']} · TK3D projesi", "note"),
+        pdf.p(f"{text['form']['edition']}. sürüm · {text['form']['date']} · TK3D projesi", "note"),
         pdf.p("TK3D, Taegeuk 1'i iki kamerayla inceleyen bir araştırma projesidir. Puan vermez; yalnız incelenecek "
               "noktaları gösterir. Yanıtlarınız kuralların sınırlarını belirlemek ve sistemi bağımsız bir görüşle "
               "karşılaştırmak için kullanılacak. Bu yüzden formda sistemin sonuçları yer almıyor.", "form"),
         pdf.p("Nasıl doldurulur?", "h2"),
         pdf.p("<b>1.</b> Bölümleri sırayla doldurun: önce A, sonra B, en son C. Yeni bir bölüme geçtikten sonra "
               "öncekini değiştirmeyin.", "form", raw=True),
-        pdf.p("<b>2.</b> A ve B için resimlerle birlikte iki kamera videosunu da izleyin. Resimlerin altındaki süre, "
-              "videodaki andır. Tek kareden karar verilemiyorsa “Anlaşılmıyor” deyin.", "form", raw=True),
+        pdf.p("<b>2.</b> A ve B için resimlerle birlikte iki kamera videosunu da izleyin: Kamera_1.mp4 ve "
+              "Kamera_2.mp4. Videonun sol üst köşesinde kamera adı ve süre yazar; resimlerin altındaki süre, videodaki "
+              "andır. Videoyu yavaşlatarak izleyebilirsiniz. Karar verilemiyorsa “Anlaşılmıyor” işaretleyin.",
+              "form", raw=True),
         pdf.p("<b>3.</b> Bilmediğiniz bir sınır için tahmin yürütmeyin, “belirlenmedi” yazın. Dayandığınız kural veya "
               "kitap varsa adını ve sayfasını da yazın.", "form", raw=True),
-        pdf.p("<b>4.</b> Yazdırıp elle doldurabilir ya da yanıtları numarasıyla mesaj olarak gönderebilirsiniz. "
-              "Örnek: “A3: hata yok”, “C2: belirlenmedi”.", "form", raw=True),
+        pdf.p("<b>4.</b> Yazdırıp elle doldurabilir ya da yanıtları numarasıyla mesaj olarak yazabilirsiniz. "
+              "Örnek: “A3: hata yok”, “C2: belirlenmedi”. Doldurduğunuz formu, size gönderen kişiye geri gönderin.",
+              "form", raw=True),
         pdf.p("Kayıt hakkında", "h2"),
         pdf.p(f"Tek sporcu ve tek deneme var. Kayıt yalnız ilk altı hareketi ({', '.join(text['blind_review'])}) içeriyor. "
               "Sporcu günlük kıyafetli ve ayakkabılı. A bölümündeki resimler, teknikten sonra ellerin en yavaş olduğu "
               "andan seçildi. M06'da başın üstü iki kamerada da görüntünün dışında kalıyor.",
               "form"),
-        pdf.p("<b>Gizlilik:</b> Resimlerde sporcunun yüzü görünüyor. Formu ve videoları sporcunun izni olmadan "
-              "başkalarıyla paylaşmayın.", "form", raw=True),
+        pdf.p("<b>Gizlilik:</b> Resimlerde ve videolarda sporcunun yüzü, bazı karelerde arkada oturan bir kişi "
+              "görünüyor. Formu ve videoları başkalarıyla paylaşmayın.",
+              "form", raw=True),
         pdf.p("Değerlendiren", "h2"),
         Table([
             [pdf.p("Ad veya kod", "form"), Lines(1, 20)],
@@ -574,9 +598,10 @@ def build_form(
             Lines(3, 14),
         ])
     story += [
-        PageBreak(),
+        CondPageBreak(260),
         pdf.p("C. Kural soruları", "h1"),
-        pdf.p("Kameranın ölçüm payı ayrıca hesaplanır; yanıtlarınıza eklemeyin.", "form"),
+        pdf.p("Bu sorular resimlere değil, kuralın kendisine bakıyor. Kameranın ölçüm payı ayrıca hesaplanır; "
+              "yanıtlarınıza eklemeyin.", "form"),
         Table(rows, colWidths=[30, 255, width - 285], hAlign="LEFT", style=TableStyle([
             ("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, -1), 0.4, pdf.line),
             ("LEFTPADDING", (0, 0), (-1, -1), 2), ("TOPPADDING", (0, 0), (-1, -1), 4),
@@ -696,6 +721,8 @@ def build_catalogue(
         rows = []
         for rule in (item for item in rules if item["section"] == section):
             related = f" Karar: {', '.join(rule['decisions'])}." if rule["decisions"] else ""
+            if rule["id"] in numbers:
+                related += f" Uzman formu: {numbers[rule['id']]}."
             basis = catalogue["bases"][rule["basis"]]["label"]
             rows.append([
                 pdf.p(rule["id"], "cellb"), rule["correct"], rule["error"],
@@ -753,6 +780,576 @@ def build_catalogue(
         pdf.p("Sınırlar", "h2"),
         *(pdf.p(f"• {item}") for item in text["limits"]),
     ]
+    return story
+
+
+def rule_check_limit(rule: dict[str, Any]) -> str:
+    """The number the code holds the rule to, or what it does instead, in a few words."""
+    check = rule["check"]
+    if check["mode"] == "none":
+        return "Ölçülmüyor"
+    if check["mode"] == "measure":
+        return "Ölçülür, karar yok"
+    if check["mode"] == "detection":
+        return "Açık hata aranır"
+    number = _plain_limits(check["limits"], check["operator"], check["unit"])
+    return number + (" (resimden)" if check["mode"] == "picture" else "")
+
+
+def _plain_limits(limits: list[float], operator: str, unit: str | None) -> str:
+    """0,2 sn, %20, 45° and 1,29 … 3,07 ayak boyu: written as a referee would write them."""
+
+    def number(value: float) -> str:
+        return f"{value:.2f}".rstrip("0").rstrip(".").replace(".", ",").replace("-", "−")
+
+    def one(value: float, with_unit: bool = True) -> str:
+        if unit == "percent":
+            return "%" + number(value)
+        suffix = {"deg": "°", "cm": " cm", "sec": " sn", "foot_length": " ayak boyu"}.get(unit or "", "")
+        return number(value) + (suffix if with_unit or unit == "deg" else "")
+
+    if operator == "min":
+        return f"en az {one(limits[0])}"
+    if operator == "max":
+        return f"en çok {one(limits[0])}"
+    return f"{one(limits[0], with_unit=False)} … {one(limits[1])}"
+
+
+def load_referee_text(path: str | Path, catalogue: dict[str, Any]) -> dict[str, Any]:
+    """The referee's wording; refused when a measured rule, a section or a basis is missing."""
+    text = load_yaml_mapping(Path(path), label="referee text")
+    if set(text) != REFEREE_TEXT_KEYS or text["schema_version"] != 1:
+        raise ScoringContractError(f"referee text keys must be exactly {sorted(REFEREE_TEXT_KEYS)}")
+    measured = [rule for rule in catalogue["rules"] if rule["check"]["mode"] != "none"]
+    written = set(text["rules"])
+    if written != {rule["id"] for rule in measured}:
+        raise ScoringContractError(f"referee text rules differ: {sorted(written ^ {rule['id'] for rule in measured})}")
+    if set(text["sections"]) != {rule["section"] for rule in measured}:
+        raise ScoringContractError("referee text sections differ from the measured rules")
+    missing = {rule["basis"] for rule in measured} - set(text["deductions"])
+    if missing:
+        raise ScoringContractError(f"referee text has no deduction for {sorted(missing)}")
+    for rule_id, entry in text["rules"].items():
+        if not {"name", "correct", "error"} <= set(entry) or set(entry) - {"name", "correct", "error", "deduction", "note"}:
+            raise ScoringContractError(f"referee text of {rule_id}: keys are invalid")
+    return text
+
+
+def referee_deduction(rule: dict[str, Any], referee: dict[str, Any]) -> str:
+    return referee["rules"][rule["id"]].get("deduction") or referee["deductions"][rule["basis"]]
+
+
+def has_tolerance(check: dict[str, Any]) -> bool:
+    """A detection holds a real tolerance (45°, 5 cm), not just a sign such as "the right foot is in front"."""
+    return any(value != 0 for value in check["limits"])
+
+
+def referee_system(rule: dict[str, Any]) -> str:
+    """What the system does with the rule, in a referee's words. It never deducts."""
+    check = rule["check"]
+    measure = check["measure"]
+    label = RULE_MEASURES[measure].label if measure in RULE_MEASURES else PERFORMANCE_MEASURES[measure][0]
+    if check["mode"] == "detection":
+        if not has_tolerance(check):
+            return f"Açık hatayı arar, bulursa hata adayı olarak gösterir. Baktığı: {label}."
+        number = _plain_limits(check["limits"], check["operator"], check["unit"])
+        return f"Açık hatayı arar. Baktığı: {label}. Sınır: {number}. Dışındaysa hata adayı gösterir."
+    if check["mode"] == "measure":
+        return f"Yalnız ölçer ve değeri gösterir, karar vermez. Ölçtüğü: {label}."
+    number = _plain_limits(check["limits"], check["operator"], check["unit"])
+    if check["mode"] == "picture":
+        return (f"Ölçtüğü: {label}. Sınır: {number}; kılavuzdaki hata resimlerinden ölçüldü. Dışındaysa hata adayı "
+                "gösterir.")
+    if check["mode"] == DEVIATION:
+        return f"Ölçtüğü: {label}. Sınır: {number}. Dışındaysa yalnız “sapma” gösterir, kesinti önermez."
+    return f"Ölçtüğü: {label}. Sınır: {number}. Dışındaysa hata adayı gösterir."
+
+
+def _movement_ranges(movements: list[str]) -> str:
+    """M01, M02, M03, M05 → M01–M03, M05."""
+    numbers = sorted(int(item[1:]) for item in movements)
+    parts, first = [], numbers[0]
+    for previous, current in zip(numbers, numbers[1:] + [None], strict=True):
+        if current != previous + 1:
+            parts.append(f"M{first:02d}" if first == previous else f"M{first:02d}–M{previous:02d}")
+            first = current
+    return ", ".join(parts)
+
+
+def _stance_figure(pdf: _Pdf, kind: str) -> Any:
+    """Bird's-eye stance sketch drawn here from the written measures; the front is up."""
+    import math
+
+    from reportlab.graphics.shapes import Circle, Drawing, Line, Polygon, PolyLine, String
+
+    foot, half = 40.0, 7.5  # foot length and half width in points
+    ink, accent, muted = pdf.ink, pdf.colors.HexColor("#A35A12"), pdf.muted
+
+    def footprint(cx: float, cy: float, turn: float) -> list[Any]:
+        rad = math.radians(turn)
+
+        def place(x: float, y: float) -> tuple[float, float]:
+            return cx + x * math.cos(rad) - y * math.sin(rad), cy + x * math.sin(rad) + y * math.cos(rad)
+
+        outline = []
+        for step in range(40):
+            angle = 2 * math.pi * step / 40
+            outline += place(half * math.cos(angle) * (1.0 + 0.2 * math.sin(angle)), foot / 2 * math.sin(angle))
+        toe = place(0, foot / 2 - 5)
+        return [Polygon(outline, fillColor=pdf.colors.HexColor("#DCE6EE"), strokeColor=ink, strokeWidth=0.9),
+                Circle(toe[0], toe[1], 2.2, fillColor=ink, strokeColor=ink)]
+
+    def text(x: float, y: float, value: str, anchor: str = "start", colour: Any = muted, size: float = 7.8) -> String:
+        return String(x, y, value, fontName="Doc", fontSize=size, fillColor=colour, textAnchor=anchor)
+
+    def dashed(x: float, y1: float, y2: float) -> Line:
+        return Line(x, y1, x, y2, strokeColor=muted, strokeWidth=0.6, strokeDashArray=[2, 2])
+
+    def measure(x1: float, y1: float, x2: float, y2: float) -> list[Any]:
+        vertical = x1 == x2
+        ticks = [Line(x - 3, y, x + 3, y) if vertical else Line(x, y - 3, x, y + 3) for x, y in ((x1, y1), (x2, y2))]
+        for tick in ticks:
+            tick.strokeColor, tick.strokeWidth = accent, 0.9
+        return [Line(x1, y1, x2, y2, strokeColor=accent, strokeWidth=0.9), *ticks]
+
+    def opening(cx: float, cy: float, turn: float, label: str) -> list[Any]:
+        """The back foot's opening: straight ahead, the foot's own line and the arc between them."""
+        rad = math.radians(turn)
+        heel = (cx + foot / 2 * math.sin(rad), cy - foot / 2 * math.cos(rad))
+        reach = foot * 1.05
+        ahead = 90.0 + turn  # turn < 0 is outward to the right
+        arc = []
+        for step in range(13):
+            angle = math.radians(ahead + (90.0 - ahead) * step / 12)
+            arc += [heel[0] + 0.8 * reach * math.cos(angle), heel[1] + 0.8 * reach * math.sin(angle)]
+        middle = math.radians((ahead + 90.0) / 2)
+        return [
+            Line(heel[0], heel[1], heel[0], heel[1] + reach, strokeColor=accent, strokeWidth=0.7,
+                 strokeDashArray=[3, 2]),
+            Line(heel[0], heel[1], heel[0] + reach * math.cos(math.radians(ahead)),
+                 heel[1] + reach * math.sin(math.radians(ahead)), strokeColor=accent, strokeWidth=0.7,
+                 strokeDashArray=[3, 2]),
+            PolyLine(arc, strokeColor=accent, strokeWidth=0.9),
+            text(heel[0] + 0.95 * reach * math.cos(middle) + 2, heel[1] + 0.95 * reach * math.sin(middle), label,
+                 colour=accent, size=7.5),
+        ]
+
+    shapes: list[Any] = []
+    if kind == "naranhi":
+        height = 100.0
+        left, right = 200.0, 200.0 + 2 * half + foot
+        shapes += footprint(left, 50, 0) + footprint(right, 50, 0)
+        shapes += [dashed(left + half, 22, 78), dashed(right - half, 22, 78)]
+        shapes += measure(left + half, 18, right - half, 18)
+        shapes += [text((left + right) / 2, 6, "1 ayak boyu (iç kenarlar arası)", "middle", accent),
+                   text(right + 24, 56, "ayak uçları düz ileri"), text(right + 24, 44, "dizler düz")]
+    elif kind == "ap_seogi":
+        height = 150.0
+        inner, base = 200.0, 14.0
+        back_y, front_y = base + foot / 2, base + 2.5 * foot
+        shapes += footprint(inner + half + 2, back_y, -30) + footprint(inner - half, front_y, 0)
+        shapes += opening(inner + half + 2, back_y, -30, "en fazla 30°")
+        shapes += [dashed(inner, base - 6, base + 3 * foot + 4)]
+        shapes += measure(110, base, 110, base + 3 * foot) + measure(150, base + foot, 150, base + 2 * foot)
+        shapes += [text(104, base + 1.5 * foot - 3, "3 ayak boyu", "end", accent),
+                   text(156, base + 1.5 * foot - 3, "1 ayak boyu", colour=accent, size=7),
+                   text(inner + 52, back_y - 12, "arka ayak dışa açık"),
+                   text(inner + 14, front_y + 6, "ön ayak düz ileri"), text(inner + 14, front_y - 6, "iki diz düz"),
+                   text(inner + 4, base - 8, "iç kenarlar aynı çizgide")]
+    else:
+        height = 205.0
+        base, length = 16.0, 4.25 * foot
+        front_x, back_x = 190.0, 190.0 + 2 * half + 20
+        back_y, front_y = base + foot / 2, base + length - foot / 2
+        shapes += footprint(back_x + 3, back_y, -30) + footprint(front_x, front_y, 0)
+        shapes += opening(back_x + 3, back_y, -30, "yaklaşık 30°")
+        shapes += [dashed(front_x + half, base, base + length), dashed(back_x - half, base, base + length)]
+        shapes += measure(110, base, 110, base + length) + measure(front_x + half, base + length / 2,
+                                                                   back_x - half, base + length / 2)
+        shapes += [text(104, base + length / 2 - 3, "4–4,5 ayak boyu", "end", accent),
+                   text(back_x + 4, base + length / 2 - 3, "1–2 yumruk (iç kenarlar arası)", colour=accent, size=7),
+                   text(back_x + 10, front_y + 6, "ön ayak ileri"), text(back_x + 10, front_y - 6, "ön diz bükülü"),
+                   text(back_x + 52, back_y - 4, "arka ayağın tabanı yerde"),
+                   text(back_x + 52, back_y - 16, "arka diz düz")]
+    drawing = Drawing(490, height)
+    for shape in shapes:
+        drawing.add(shape)
+    drawing.add(text(480, height - 10, "↑ ön", "end"))
+    return drawing
+
+
+def _technique_figure(pdf: _Pdf, kind: str) -> Any:
+    """Schematic figure of a technique's end position: only what the rules look at, from the written measures."""
+    import math
+
+    from reportlab.graphics.shapes import Circle, Drawing, Line, Polygon, PolyLine, String
+
+    ink, accent, muted = pdf.ink, pdf.colors.HexColor("#A35A12"), pdf.muted
+    skin = pdf.colors.HexColor("#DCE6EE")
+    hip, shoulder = 70.0, 140.0
+    solar = hip + 0.69 * (shoulder - hip)  # JR-04: solar plexus, about 69 % of the trunk
+    head = shoulder + 19
+
+    def text(x: float, y: float, value: str, anchor: str = "start", colour: Any = muted, size: float = 7.8) -> String:
+        return String(x, y, value, fontName="Doc", fontSize=size, fillColor=colour, textAnchor=anchor)
+
+    def limb(*points: tuple[float, float], width: float = 2.4) -> list[Any]:
+        return [Line(a[0], a[1], b[0], b[1], strokeColor=ink, strokeWidth=width, strokeLineCap=1)
+                for a, b in zip(points, points[1:], strict=False)]
+
+    def dashed(x1: float, y1: float, x2: float, y2: float, colour: Any = accent) -> Line:
+        return Line(x1, y1, x2, y2, strokeColor=colour, strokeWidth=0.7, strokeDashArray=[3, 2])
+
+    def fist(x: float, y: float, size: float = 5.5) -> Circle:
+        return Circle(x, y, size, fillColor=ink, strokeColor=ink)
+
+    def front_body(cx: float) -> list[Any]:
+        return [Polygon([cx - 22, shoulder, cx + 22, shoulder, cx + 15, hip, cx - 15, hip], fillColor=skin,
+                        strokeColor=ink, strokeWidth=0.9),
+                Circle(cx, head, 11, fillColor=skin, strokeColor=ink, strokeWidth=0.9),
+                *limb((cx - 9, hip), (cx - 16, 6)), *limb((cx + 9, hip), (cx + 16, 6))]
+
+    def side_body(sx: float, legs: bool = True) -> list[Any]:
+        shapes = [Polygon([sx - 10, shoulder, sx + 10, shoulder, sx + 9, hip, sx - 9, hip], fillColor=skin,
+                          strokeColor=ink, strokeWidth=0.9),
+                  Circle(sx + 2, head, 11, fillColor=skin, strokeColor=ink, strokeWidth=0.9)]
+        if legs:
+            shapes += limb((sx, hip), (sx + 30, 36), (sx + 36, 6)) + limb((sx, hip), (sx - 30, 6))
+        return shapes
+
+    def pulled_side(sx: float) -> list[Any]:
+        return limb((sx - 4, shoulder - 4), (sx - 24, hip + 18), (sx - 6, hip + 6)) + [fist(sx - 6, hip + 6, 5)]
+
+    def pulled_front(cx: float) -> list[Any]:
+        return limb((cx - 22, shoulder - 2), (cx - 30, hip + 22), (cx - 21, hip + 6)) + [fist(cx - 21, hip + 6, 5)]
+
+    def bracket(a: tuple[float, float], b: tuple[float, float]) -> list[Any]:
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        size = math.hypot(dx, dy)
+        nx, ny = -dy / size * 3, dx / size * 3
+        return [Line(a[0], a[1], b[0], b[1], strokeColor=accent, strokeWidth=0.9),
+                *(Line(x - nx, y - ny, x + nx, y + ny, strokeColor=accent, strokeWidth=0.9) for x, y in (a, b))]
+
+    def angle_arc(centre: tuple[float, float], first: float, second: float, radius: float = 11) -> PolyLine:
+        points = []
+        for step in range(13):
+            angle = math.radians(first + (second - first) * step / 12)
+            points += [centre[0] + radius * math.cos(angle), centre[1] + radius * math.sin(angle)]
+        return PolyLine(points, strokeColor=accent, strokeWidth=0.9)
+
+    def titled(x: float, value: str) -> String:
+        return text(x, -12, value, "middle", ink, 8.5)
+
+    shapes: list[Any] = []
+    cx, sx = 120.0, 330.0
+    if kind == "jireugi":
+        # Front: the punching fist on the midline at solar plexus height, the other fist at the waist.
+        shapes += front_body(cx) + pulled_front(cx)
+        shapes += limb((cx + 22, shoulder - 2), (cx + 6, solar + 2)) + [fist(cx, solar, 6.5)]
+        shapes += [dashed(cx, 0, cx, shoulder + 36, muted), dashed(cx - 55, solar, cx + 60, solar)]
+        shapes += [text(cx + 62, solar - 3, "solar pleksus", colour=accent), text(cx + 4, shoulder + 40, "orta çizgi"),
+                   text(cx - 34, hip - 2, "çekilen yumruk", "end"), text(cx - 34, hip - 12, "belin yanında", "end"),
+                   titled(cx, "Önden")]
+        # Side, facing right: the arm reaches forward with a straight wrist, palm down.
+        shapes += side_body(sx) + pulled_side(sx)
+        shapes += limb((sx + 4, shoulder - 4), (sx + 88, solar))  # straight arm
+        shapes += [Polygon([sx + 88, solar - 5, sx + 99, solar - 5, sx + 99, solar + 5, sx + 88, solar + 5],
+                           fillColor=ink, strokeColor=ink), dashed(sx - 40, solar, sx + 125, solar)]
+        shapes += [text(sx + 48, solar + 15, "kol uzanmış, bilek düz"), text(sx + 66, solar - 14, "avuç aşağı"),
+                   text(sx - 30, hip + 30, "dirsek geride", "end"), titled(sx, "Yandan (sporcu sağa bakıyor)")]
+    elif kind == "arae_makki":
+        # Front: the straight arm ends beside the outer line of the leg; the other fist at the waist.
+        side_line = cx + 24
+        shapes += front_body(cx) + pulled_front(cx)
+        shapes += limb((cx + 22, shoulder - 2), (side_line, hip - 30)) + [fist(side_line, hip - 30)]
+        shapes += [dashed(side_line, 0, side_line, hip + 6)]
+        shapes += [text(side_line + 8, hip - 34, "kol düz, bacağın"), text(side_line + 8, hip - 44, "yan hizasında"),
+                   text(cx - 34, hip - 2, "çekilen yumruk", "end"), text(cx - 34, hip - 12, "belin yanında", "end"),
+                   titled(cx, "Önden")]
+        # Side, facing right: the fist two fists in front of the front thigh.
+        shapes += side_body(sx) + pulled_side(sx)
+        thigh = (sx + 15, hip - 17)  # middle of the front thigh
+        normal = (0.75, 0.66)  # away from the thigh, forward and up
+        reach = 22.0  # about two fists
+        hand = (thigh[0] + normal[0] * reach, thigh[1] + normal[1] * reach)
+        shapes += limb((sx + 4, shoulder - 4), hand) + [fist(*hand)]
+        shapes += bracket((thigh[0] + normal[0] * 3, thigh[1] + normal[1] * 3),
+                          (hand[0] - normal[0] * 6, hand[1] - normal[1] * 6))
+        shapes += [text(hand[0] + 10, hand[1] - 3, "uyluktan 2 yumruk", colour=accent),
+                   text(hand[0] + 10, hand[1] - 13, "(kabul: 1–2 yumruk)", colour=accent, size=7),
+                   text(sx - 30, hip + 30, "dirsek geride", "end"), titled(sx, "Yandan (sporcu sağa bakıyor)")]
+    elif kind == "momtong_an_makki":
+        # Front: the fist on the midline at shoulder height, the elbow below it.
+        shapes += front_body(cx) + pulled_front(cx)
+        shapes += limb((cx + 22, shoulder - 2), (cx + 26, solar - 4), (cx + 3, shoulder + 2)) + [fist(cx + 3, shoulder + 2)]
+        shapes += [dashed(cx, 0, cx, shoulder + 36, muted), dashed(cx - 50, shoulder, cx + 60, shoulder)]
+        shapes += [text(cx + 62, shoulder - 3, "omuz hizası", colour=accent), text(cx + 4, shoulder + 40, "orta çizgi"),
+                   text(cx + 32, solar - 14, "dirsek aşağı bakar"),
+                   text(cx - 34, hip - 2, "çekilen yumruk", "end"), text(cx - 34, hip - 12, "belin yanında", "end"),
+                   titled(cx, "Önden")]
+        # Side, facing right: upper arm forward, forearm up; the elbow opens 90-120 degrees.
+        shapes += side_body(sx) + pulled_side(sx)
+        elbow, hand = (sx + 36, shoulder - 30), (sx + 66, shoulder)
+        shapes += limb((sx + 4, shoulder - 4), elbow, hand) + [fist(*hand)]
+        to_shoulder = math.degrees(math.atan2(shoulder - 4 - elbow[1], sx + 4 - elbow[0]))
+        to_hand = math.degrees(math.atan2(hand[1] - elbow[1], hand[0] - elbow[0]))
+        shapes += [angle_arc(elbow, to_hand, to_shoulder), dashed(sx - 40, shoulder, hand[0] + 14, shoulder, muted)]
+        shapes += [text(elbow[0] + 6, elbow[1] - 14, "dirsek 90–120°", colour=accent),
+                   text(hand[0] - 18, hand[1] + 11, "yumruk omuz hizasında"), text(hand[0] + 10, hand[1] - 10, "bilek düz"),
+                   text(sx - 30, hip + 30, "dirsek geride", "end"), titled(sx, "Yandan (sporcu sağa bakıyor)")]
+    elif kind == "eolgul_makki":
+        # Front: the forearm crosses in front of the forehead; the wrist on its midline, the elbow lower.
+        shapes += front_body(cx) + pulled_front(cx)
+        elbow, wrist = (cx + 32, head - 6), (cx, head + 8)
+        shapes += limb((cx + 22, shoulder - 2), elbow, wrist, (cx - 10, head + 11)) + [fist(cx - 10, head + 11)]
+        shapes += [dashed(cx, 0, cx, head + 26, muted)]
+        shapes += [text(cx + 4, head + 28, "bilek alnın orta çizgisinde"),
+                   text(elbow[0] + 6, elbow[1] - 10, "dirsek bilekten aşağıda"),
+                   text(cx - 34, hip - 2, "çekilen yumruk", "end"), text(cx - 34, hip - 12, "belin yanında", "end"),
+                   titled(cx, "Önden")]
+        # Side, facing right: the wrist one fist in front of the forehead.
+        shapes += side_body(sx) + pulled_side(sx)
+        forehead = (sx + 13, head + 4)
+        wrist = (forehead[0] + 12, head + 9)
+        shapes += limb((sx + 4, shoulder - 4), (sx + 24, head - 8), wrist) + [fist(*wrist)]
+        shapes += bracket((forehead[0], head + 1), (wrist[0], head + 1))
+        shapes += [text(wrist[0] + 10, head + 6, "bilek alından 1 yumruk", colour=accent),
+                   text(sx - 30, hip + 30, "dirsek geride", "end"), titled(sx, "Yandan (sporcu sağa bakıyor)")]
+    elif kind == "ap_chagi":
+        # Knee raised to the chest, before the kick and again before the foot comes down.
+        kx = 120.0
+        shapes += side_body(kx, legs=False)
+        knee = (kx + 34, solar - 4)
+        shapes += limb((kx, hip), (kx + 2, 6)) + limb((kx, hip), knee, (kx + 18, hip + 8))
+        # The guarding fist stays above the knee so the two do not overlap.
+        shapes += limb((kx + 4, shoulder - 4), (kx + 9, solar + 4), (kx + 18, shoulder - 12)) + [fist(kx + 18, shoulder - 12, 4.5)]
+        shapes += [dashed(kx - 30, solar - 4, knee[0] + 2, solar - 4, muted)]
+        shapes += [text(knee[0] + 8, knee[1] + 4, "diz göğüs hizasında bükülü"),
+                   text(knee[0] + 8, knee[1] - 8, "(kaldırırken ve geri çekerken)"),
+                   text(kx - 6, 12, "destek dizi düz", "end"), titled(kx, "Diz kaldırma ve geri çekme")]
+        # The kick: the leg fully stretched, instep straight, toes pulled back; the trunk upright.
+        ax = 330.0
+        shapes += side_body(ax, legs=False)
+        ankle = (ax + 42, solar)
+        shapes += limb((ax, hip), (ax + 2, 6)) + limb((ax, hip), (ax + 21, hip + 24), ankle)
+        ball = (ankle[0] + 9, ankle[1] + 7)
+        shapes += limb(ankle, ball, width=3.0) + limb(ball, (ball[0] - 1, ball[1] + 6), width=2.0)
+        shapes += limb((ax + 4, shoulder - 4), (ax + 14, solar - 6), (ax + 20, solar + 2)) + [fist(ax + 20, solar + 2, 4.5)]
+        shapes += [dashed(ax, hip - 10, ax, shoulder + 34, muted)]
+        shapes += [text(ax + 30, shoulder + 34, "tabanın ön kısmıyla vurulur"),
+                   text(ax + 30, shoulder + 22, "ayak üstü düz, parmaklar geride"),
+                   text(ax + 30, shoulder + 10, "bacak tam uzanmış"),
+                   text(ax - 6, 12, "destek dizi düz", "end"), text(ax - 14, shoulder + 2, "gövde dik", "end"),
+                   text(ax - 14, shoulder - 10, "eller gövdenin önünde", "end"),
+                   titled(ax, "Vuruş (sporcu sağa bakıyor)")]
+    else:
+        raise ValueError(f"no technique figure {kind}")
+    drawing = Drawing(480, shoulder + 74)
+    for shape in shapes:
+        shape_y_shift(shape, 16)
+        drawing.add(shape)
+    return drawing
+
+
+def shape_y_shift(shape: Any, dy: float) -> None:
+    """Move a drawn shape up, so labels under the figure stay inside the drawing."""
+    for name in ("y", "y1", "y2", "cy"):
+        if hasattr(shape, name):
+            setattr(shape, name, getattr(shape, name) + dy)
+    if hasattr(shape, "points"):
+        shape.points = [value + dy if index % 2 else value for index, value in enumerate(shape.points)]
+
+
+def _scaled(flowable: Any, natural_width: float) -> Any:
+    """Draw a wide flowable shrunk to the frame width."""
+    from reportlab.platypus import Flowable
+
+    class Scaled(Flowable):
+        def wrap(self, available: float, _height: float) -> tuple[float, float]:
+            self.scale = min(1.0, available / natural_width)
+            _, height = flowable.wrap(natural_width, 1000)
+            self.inner_height = height
+            return natural_width * self.scale, height * self.scale
+
+        def draw(self) -> None:
+            self.canv.saveState()
+            self.canv.scale(self.scale, self.scale)
+            flowable.drawOn(self.canv, 0, 0)
+            self.canv.restoreState()
+
+    return Scaled()
+
+
+REFEREE_TERMS = (
+    ("Ap-seogi", "Yürüyüş duruşu."),
+    ("Ap-gubi", "Ön bükük (uzun) duruş."),
+    ("Naranhi-seogi, kibon junbi", "Hazır duruş; poomsae bununla başlar ve biter."),
+    ("Arae-makki", "Alt blok."),
+    ("Momtong an-makki", "İçe orta blok."),
+    ("Eolgul-makki", "Yüz bloğu."),
+    ("Momtong jireugi", "Orta yumruk."),
+    ("Bandae jireugi", "Öndeki ayakla aynı taraftaki elle atılan yumruk."),
+    ("Baro jireugi", "Arkadaki ayakla aynı taraftaki elle atılan yumruk."),
+    ("Ap-chagi", "Ön tekme."),
+    ("Çekilen yumruk", "Teknik yapılırken diğer elin belin yanına çekilmesi."),
+    ("Solar pleksus", "Mide boşluğu; göğüs kemiğinin hemen altı."),
+    ("Ga, Na, Da, Ra", "Planda yönler: Ga ileri (başta bakılan yön), Na geri ve başlangıç, Da sporcunun solu, "
+                       "Ra sağı."),
+    ("Ayak boyu", "Sporcunun kendi ayağının topuktan parmak ucuna uzunluğu."),
+    ("Yumruk (ölçü)", "Sıkılı bir yumruğun eni."),
+    ("Gövde boyu (%)", "Omuz ortası ile kalça ortası arasındaki uzunluk; yüzdeler buna göredir. “Kalça 0, omuz 100” "
+                       "yazan ölçüler yüksekliktir: 0 kalça, 100 omuz hizası."),
+    ("Hata adayı", "Sistemin “burada hata olabilir” diye gösterdiği yer; kararı hakem verir."),
+    ("Sapma", "Kaynağın tarifinden açık ayrılık; sistem bunun için kesinti önermez."),
+)
+
+
+REFEREE_UNITS = {"cm": "cm", "deg": "°", "percent": "%", "sec": "sn", "cm_per_sec": "cm/sn",
+                 "foot_length": "ayak boyu"}
+
+
+def referee_answers(rule: dict[str, Any]) -> list[tuple[str, list[str], bool]]:
+    """The questions under a rule: label, boxes and whether a value is written after them."""
+    rows = [("Kural", ["Doğru", "Yanlış", "Bilmiyorum"], False), ("Kesinti", ["Yok", "−0,1", "−0,3", "Diğer:"], True)]
+    check = rule["check"]
+    if check["mode"] in {"limit", "picture", DEVIATION} or (check["mode"] == "detection" and has_tolerance(check)):
+        number = _plain_limits(check["limits"], check["operator"], check["unit"])
+        rows.append((f"Sınır ({number})", ["Uygun", "Değişmeli:"], True))
+    elif check["mode"] == "measure":
+        unit = REFEREE_UNITS[check["unit"]]
+        rows.append(("Hata sınırı gerekir mi?", ["Hayır", f"Evet, sınır ({unit}):"], True))
+    return rows
+
+
+def build_rule_check(
+    pdf: _Pdf, text: dict[str, Any], catalogue: dict[str, Any], spec: dict[str, Any], referee: dict[str, Any],
+) -> list[Any]:
+    """The referee's rule form: every rule the system measures. It takes no rule results on purpose."""
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.platypus import CondPageBreak, KeepTogether, Paragraph, Spacer, Table, TableStyle
+
+    Choices, Lines, Diagram = _flowables(pdf)
+    width = 511.0
+    body = ParagraphStyle("ref", fontName="Doc", fontSize=9.4, leading=12.4, textColor=pdf.ink, spaceAfter=1.5)
+    head = ParagraphStyle("refh", parent=body, fontName="Doc-Bold", fontSize=10.4, leading=13, spaceAfter=3)
+    small = ParagraphStyle("refs", parent=body, fontSize=8.2, leading=10.6, textColor=pdf.muted)
+    rules = [rule for rule in catalogue["rules"] if rule["check"]["mode"] != "none"]
+
+    def para(label: str, value: str, style: Any = body) -> Any:
+        return Paragraph(f"<b>{escape(label)}</b> {escape(value)}", style)
+
+    bases = {rule["basis"] for rule in rules}
+    legend_rows = [
+        ("−0,1", "Küçük hata. Doğruluk puanından (4,0) düşülür.", True),
+        ("−0,3", "Büyük hata. Doğruluk puanından düşülür.", True),
+        ("−0,6", "Yeniden başlama.", "current_restart" in bases),
+        ("Final −0,3", "Süre ya da alan ihlali; final puandan düşülür.", "current_final" in bases),
+        ("Kesinti yok", "Kaynak bir öneri ya da tanımdır; hata olarak yazmaz.", True),
+    ]
+    legend = Table([
+        [pdf.p(mark, "cellb"), pdf.p(meaning, "cell")] for mark, meaning, used in legend_rows if used
+    ], colWidths=[70, width - 84], hAlign="LEFT", style=TableStyle([
+        ("LINEBELOW", (0, 0), (-1, -1), 0.4, pdf.line), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 2), ("TOPPADDING", (0, 0), (-1, -1), 2),
+    ]))
+    story: list[Any] = [
+        pdf.p(referee["title"], "title"),
+        pdf.p(f"Hakem kontrolü · {len(rules)} kural · kural kataloğu {catalogue['version']} · {text['date']}", "note"),
+        Spacer(1, 4),
+        Paragraph("Her kuralın altında üç soru var. <b>Kural:</b> doğru uygulama ve hata doğru yazılmış mı? "
+                  "<b>Kesinti:</b> bu hata kaç puan kesilmeli? <b>Sınır:</b> sistemin sayısı uygun mu; değilse doğru "
+                  "sayıyı yazın. Kaynağın sınır vermediği kurallarda bir hata sınırı gerekip gerekmediğini ve "
+                  "gerekiyorsa ne olması gerektiğini yazın. Emin olmadığınız soruyu boş bırakın.", body),
+        Paragraph("Kesintiler güncel WT kuralına (30 Eylül 2024) göre yazıldı. Türkiye Taekwondo Federasyonu "
+                  "talimatında farklıysa lütfen not edin. Sistem puan vermez; ölçtüğünü hakeme gösterir. Sınırlara "
+                  "kameranın ölçüm payı ayrıca eklenir. % değerleri, kartta başka yazmıyorsa gövde boyunun (omuz–kalça) "
+                  "yüzdesidir; eksi değer içeri, aşağı ya da geri demektir.", body),
+        Paragraph("Bu formu, değerlendirme formunu doldurduktan sonra okuyun.", small),
+        Spacer(1, 4),
+        legend,
+        Spacer(1, 6),
+        pdf.p("Terimler", "h2"),
+        Table([[pdf.p(term, "cellb"), pdf.p(meaning, "cell")] for term, meaning in REFEREE_TERMS],
+              colWidths=[130, width - 144], hAlign="LEFT", style=TableStyle([
+                  ("LINEBELOW", (0, 0), (-1, -1), 0.4, pdf.line), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                  ("LEFTPADDING", (0, 0), (-1, -1), 2), ("TOPPADDING", (0, 0), (-1, -1), 2),
+              ])),
+        Spacer(1, 8),
+        Table([[pdf.p("Ad", "form"), Lines(1, 18), pdf.p("Tarih", "form"), Lines(1, 18)]],
+              colWidths=[30, 260, 40, width - 330], hAlign="LEFT",
+              style=TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0)])),
+    ]
+    for number, (section, info) in enumerate(referee["sections"].items(), start=1):
+        intro = [Paragraph(f"<b>Nasıl yapılır?</b> {escape(info['how'])}", body)]
+        figure = info.get("figure")
+        if figure in {"naranhi", "ap_seogi", "ap_gubi"}:
+            intro.append(_stance_figure(pdf, figure))
+            caption = "Şema kuşbakışıdır; ön taraf yukarıda, siyah nokta ayak ucudur."
+            if figure != "naranhi":
+                caption += " Sol ayak öndeki duruş gösterildi."
+            intro.append(Paragraph(caption, small))
+        elif figure == "sequence":
+            intro.append(_scaled(Diagram(spec), 700.0))
+            intro.append(Paragraph("18 hareketin kuşbakışı planı. Sporcu Na'da başlar ve Ga'ya bakar; sol ve sağ, "
+                                   "başlangıçta Ga'ya bakan sporcuya göredir. Plan ve tablo, sistemin kullandığı "
+                                   "hareket tanımından çizildi.", small))
+            levels = movement_levels(spec)
+            moves = [movement_row(item, levels[item["movement_id"]], catalogue) for item in spec["movements"]]
+            intro.append(Spacer(1, 4))
+            intro.append(pdf.table(
+                ["No", "Yön", "Adım / dönüş", "Duruş", "Teknik", "El"],
+                [[pdf.p(row["id"], "cellb"), row["direction"], row["step"], row["stance"], row["technique"],
+                  row["hand"]] for row in moves],
+                [30, 62, 120, 70, 146, 39],
+            ))
+        elif figure:
+            intro.append(_technique_figure(pdf, figure))
+            intro.append(Paragraph("Şematiktir; yalnız kuralların baktığı yerleri gösterir, oranlar ölçekli "
+                                   "değildir.", small))
+        story += [
+            CondPageBreak(230),
+            pdf.p(f"{number}. {info['title']}", "h1"),
+            Table([[intro]], colWidths=[width - 14], hAlign="LEFT", style=TableStyle([
+                ("BACKGROUND", (0, 0), (-1, -1), pdf.colors.HexColor("#F4F7F9")),
+                ("LEFTPADDING", (0, 0), (-1, -1), 8), ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+            ])),
+            Spacer(1, 6),
+        ]
+        for rule in (item for item in rules if item["section"] == section):
+            words = referee["rules"][rule["id"]]
+            moves = rule["applies_to"]["movements"]
+            title = f"{rule['id']} · {escape(words['name'])}"
+            if moves and _movement_ranges(moves) not in words["name"]:
+                title += f" <font size='8' color='#5D6B76'>({_movement_ranges(moves)})</font>"
+            answers = Table(
+                [[pdf.p(label, "formb"), Choices("", options), Lines(1, 14) if line else ""]
+                 for label, options, line in referee_answers(rule)]
+                + [[pdf.p("Not", "formb"), Lines(1, 14), ""]],
+                colWidths=[140, 250, width - 404], hAlign="LEFT", style=TableStyle([
+                    ("VALIGN", (0, 0), (-1, -1), "BOTTOM"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                    ("TOPPADDING", (0, 0), (-1, -1), 1), ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
+                    ("SPAN", (1, -1), (2, -1)),
+                    ("BACKGROUND", (0, 0), (-1, -1), pdf.colors.HexColor("#F8FAFB")),
+                ]),
+            )
+            card = [
+                Paragraph(title, head),
+                para("Doğrusu:", words["correct"]),
+                para("Hata:", words["error"]),
+                para("Kesinti:", referee_deduction(rule, referee)),
+                para("Sistem:", referee_system(rule), small),
+                *([para("Dikkat:", words["note"])] if words.get("note") else []),
+                Spacer(1, 4),
+                answers,
+            ]
+            story.append(KeepTogether(Table(
+                [[card]], colWidths=[width - 4], hAlign="LEFT", style=TableStyle([
+                    ("LINEBELOW", (0, 0), (-1, -1), 0.6, pdf.line), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                    ("TOPPADDING", (0, 0), (-1, -1), 7), ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+                ]),
+            )))
+    story += [CondPageBreak(200), pdf.p("Eklemek istedikleriniz", "h1"), Lines(8, 22)]
     return story
 
 
@@ -838,48 +1435,118 @@ def _question_rows(pdf: _Pdf, text: dict[str, Any], report: dict[str, Any]) -> l
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build the rule catalogue PDF and the expert form PDF.")
-    parser.add_argument("--technique-rules", required=True, help="technique_rules_report.json of a completed run")
-    parser.add_argument("--camera", action="append", required=True, metavar="CAMERA_ID=VIDEO")
-    parser.add_argument("--keypoints-2d", required=True)
+    parser.add_argument("--technique-rules", help="technique_rules_report.json of a completed run (catalogue)")
+    parser.add_argument("--camera", action="append", default=[], metavar="CAMERA_ID=VIDEO")
+    parser.add_argument("--keypoints-2d", help="2D keypoints CSV (form)")
     parser.add_argument("--catalogue", default=str(RULES_DIR / "taegeuk_1_technique_rules_v1.yaml"))
     parser.add_argument("--text", default=str(RULES_DIR / "taegeuk_1_document_text.yaml"))
     parser.add_argument(
         "--poomsae-spec", default=str(ROOT / "config" / "scoring" / "poomsae" / "taegeuk_1_jang_v0_draft.yaml"),
     )
     parser.add_argument("--fps", type=float, default=60.0)
-    parser.add_argument("--output-catalogue", required=True)
-    parser.add_argument("--output-form", required=True)
+    parser.add_argument("--output-catalogue")
+    parser.add_argument("--output-form")
+    parser.add_argument("--output-form-videos", help="new folder for Kamera_1.mp4 and Kamera_2.mp4")
+    parser.add_argument("--output-rule-check", help="the referee's rule form (after the evaluation form)")
+    parser.add_argument("--referee-text", default=str(RULES_DIR / "taegeuk_1_referee_text.yaml"))
     args = parser.parse_args()
 
     from reportlab.lib.pagesizes import A4, landscape
 
-    outputs = [_resolve(args.output_catalogue), _resolve(args.output_form)]
-    for target in outputs:
+    wanted = {key: _resolve(value) for key, value in (
+        ("catalogue", args.output_catalogue), ("form", args.output_form), ("videos", args.output_form_videos),
+        ("rule_check", args.output_rule_check)) if value}
+    if not wanted:
+        raise SystemExit("Name at least one output.")
+    for target in wanted.values():
         if target.exists():
             raise SystemExit(f"Output already exists; refusing to overwrite: {target}")
+    if "catalogue" in wanted and not args.technique_rules:
+        raise SystemExit("The catalogue needs --technique-rules.")
     cameras = [tuple(value.split("=", 1)) for value in args.camera]
-    if len(cameras) != 2 or any(len(item) != 2 for item in cameras):
+    if {"form", "videos"} & set(wanted) and (len(cameras) != 2 or any(len(item) != 2 for item in cameras)):
         raise SystemExit("Exactly two --camera CAMERA_ID=VIDEO values are needed.")
+    if "form" in wanted and not args.keypoints_2d:
+        raise SystemExit("The form needs --keypoints-2d.")
 
     spec = load_poomsae_spec(_resolve(args.poomsae_spec))
     catalogue = load_technique_rules(_resolve(args.catalogue))
     check_catalogue_matches_spec(catalogue, spec)
     text = load_document_text(_resolve(args.text), catalogue, spec)
-    report_path = _resolve(args.technique_rules)
-    report = json.loads(report_path.read_text(encoding="utf-8"))
-    pictures = load_pictures(text, [(name, _resolve(path)) for name, path in cameras], _resolve(args.keypoints_2d))
-
     pdf = _Pdf()
     title = text["poomsae_title"]
     edition = f"{text['edition']}. sürüm · {text['date']}"
-    catalogue_story = build_catalogue(pdf, text, catalogue, spec, report, report_path.parent.parent.name)
-    form_story = build_form(pdf, text, catalogue, spec, pictures, args.fps)
-    pages = pdf.save(outputs[0], catalogue_story, landscape(A4), f"{title} kural kataloğu",
-                     f"TK3D · Taegeuk 1 kural kataloğu · {edition} · Uzman onayı bekliyor")
-    print(outputs[0], pages)
-    pages = pdf.save(outputs[1], form_story, A4, "Taegeuk 1 uzman değerlendirme formu",
-                     f"TK3D · Taegeuk 1 uzman formu · {edition}")
-    print(outputs[1], pages)
+    if "catalogue" in wanted:
+        report_path = _resolve(args.technique_rules)
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        story = build_catalogue(pdf, text, catalogue, spec, report, report_path.parent.parent.name)
+        pages = pdf.save(wanted["catalogue"], story, landscape(A4), f"{title} kural kataloğu",
+                         f"TK3D · Taegeuk 1 kural kataloğu · {edition} · Uzman onayı bekliyor")
+        print(wanted["catalogue"], pages)
+    if "form" in wanted:
+        pictures = load_pictures(text, [(name, _resolve(path)) for name, path in cameras], _resolve(args.keypoints_2d))
+        story = build_form(pdf, text, catalogue, spec, pictures, args.fps)
+        pages = pdf.save(wanted["form"], story, A4, "Taegeuk 1 uzman değerlendirme formu",
+                         f"TK3D · Taegeuk 1 uzman formu · {text['form']['edition']}. sürüm · {text['form']['date']}")
+        print(wanted["form"], pages)
+    if "videos" in wanted:
+        for number, (_, video) in enumerate(cameras, start=1):
+            print(write_form_video(_resolve(video), wanted["videos"] / f"Kamera_{number}.mp4", f"Kamera {number}",
+                                   args.fps))
+    if "rule_check" in wanted:
+        story = build_rule_check(pdf, text, catalogue, spec, load_referee_text(_resolve(args.referee_text), catalogue))
+        pages = pdf.save(wanted["rule_check"], story, A4, "Taegeuk 1 kural formu",
+                         f"TK3D · Taegeuk 1 kural formu · {text['date']} · katalog {catalogue['version']}")
+        print(wanted["rule_check"], pages)
+
+
+def form_video_label(camera: str, frame: int, fps: float) -> str:
+    """The text written on the form's videos; the time is the one under the form's pictures."""
+    return f"{camera}  {frame / fps:.2f} sn".replace(".", ",")
+
+
+def write_form_video(source: Path, target: Path, camera: str, fps: float) -> Path:
+    """H.264 copy of a camera video with the camera name and the time in a corner, every frame kept."""
+    import cv2
+    import imageio_ffmpeg
+
+    capture = cv2.VideoCapture(str(source))
+    if not capture.isOpened():
+        raise SystemExit(f"camera video cannot be opened: {source}")
+    width, height = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH)), int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    declared = int(round(capture.get(cv2.CAP_PROP_FRAME_COUNT)))
+    if abs(capture.get(cv2.CAP_PROP_FPS) - fps) > 1e-3:
+        raise SystemExit(f"{source} is not {fps} frames per second; the form's times would not match")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(f"{target.stem}.tmp{target.suffix}")
+    command = [
+        imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "rawvideo",
+        "-pix_fmt", "bgr24", "-s", f"{width}x{height}", "-r", f"{fps:g}", "-i", "-", "-an", "-c:v", "libx264",
+        "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(temporary),
+    ]
+    encoder = subprocess.Popen(command, stdin=subprocess.PIPE)
+    frame = 0
+    while True:
+        ok, image = capture.read()
+        if not ok:
+            break
+        label = form_video_label(camera, frame, fps)
+        (text_width, text_height), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.9, 2)
+        cv2.rectangle(image, (0, 0), (text_width + 24, text_height + 24), (0, 0, 0), -1)
+        cv2.putText(image, label, (12, text_height + 12), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2, cv2.LINE_AA)
+        encoder.stdin.write(image.tobytes())
+        frame += 1
+    capture.release()
+    encoder.stdin.close()
+    if encoder.wait() != 0:
+        raise SystemExit(f"H.264 encoding failed for {source}")
+    check = cv2.VideoCapture(str(temporary))
+    written = int(round(check.get(cv2.CAP_PROP_FRAME_COUNT)))
+    check.release()
+    if not frame == declared == written:
+        raise SystemExit(f"{target}: frame counts differ (declared {declared}, read {frame}, written {written})")
+    temporary.replace(target)
+    return target
 
 
 def _resolve(value: str | Path) -> Path:
