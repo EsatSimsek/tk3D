@@ -100,11 +100,7 @@ def _rule(rule_id: str, entry: dict[str, Any]) -> dict[str, Any]:
     values = {side: [_value(label, entry["formula"], item) for item in entry[side]] for side in ("correct", *sides)}
     if any(not values[side] for side in sides):
         raise ScoringContractError(f"{label}: an error side has no reading")
-    limits = {}
-    if "low" in values:
-        limits["low"] = _outward((min(values["low"]) - margin) / step, math.floor) * step
-    if "high" in values:
-        limits["high"] = _outward((max(values["high"]) + margin) / step, math.ceil) * step
+    limits = limits_from_values(values, margin, step)
     for value in values["correct"]:
         if value <= limits.get("low", -math.inf) or value >= limits.get("high", math.inf):
             raise ScoringContractError(f"{label}: the correct drawing would be an error")
@@ -113,6 +109,21 @@ def _rule(rule_id: str, entry: dict[str, Any]) -> dict[str, Any]:
         "operator": "range" if len(limits) == 2 else "min" if "low" in limits else "max",
         "limits": [round(limit, 6) for limit in limits.values()], "margin": margin,
     }
+
+
+def limits_from_values(values: dict[str, list[float]], margin: float, step: float) -> dict[str, float]:
+    """The most lenient error reading plus the margin, rounded outward to the step: the athlete's favour."""
+    limits = {}
+    if values.get("low"):
+        limits["low"] = _outward((min(values["low"]) - margin) / step, math.floor) * step
+    if values.get("high"):
+        limits["high"] = _outward((max(values["high"]) + margin) / step, math.ceil) * step
+    return limits
+
+
+def reading_value(formula: str, points: dict[str, Any]) -> float:
+    """The rule's quantity from one set of marked points."""
+    return FORMULAS[formula]({name: np.asarray(point, dtype=float) for name, point in points.items()})
 
 
 def _outward(steps: float, rounding: Callable[[float], int]) -> int:
@@ -126,4 +137,4 @@ def _value(label: str, formula: str, item: dict[str, Any]) -> float:
         return float(item["value"])
     if set(item) != {"page", "points"}:
         raise ScoringContractError(f"{label}: a reading needs a page and points")
-    return FORMULAS[formula]({name: np.asarray(point, dtype=float) for name, point in item["points"].items()})
+    return reading_value(formula, item["points"])

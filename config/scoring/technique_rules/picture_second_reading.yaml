@@ -1,0 +1,187 @@
+# Kör ikinci okuma: 2014 kılavuzunun (kaynak B) hata resimleri ikinci bir kişiye, ilk okumanın
+# noktaları gösterilmeden yeniden işaretletilir. Bu dosya yalnız neyin işaretleneceğini anlatır;
+# hiçbir koordinat, değer ya da sınır içermez. İlk okuma guideline_picture_readings.yaml dosyasındadır.
+#
+#   title  : kuralın ölçtüğü şey
+#   figures: hangi resmin okunacağı (correct = doğru çizim, low/high = iki yöndeki hata resmi)
+#   points : işaretlenecek noktalar, işaretleme sırasıyla
+#
+# Yalnız elle bulunmuş değerleri (AS-01, AG-05) olan kurallar işaretlenemez; karşılaştırma raporu
+# bunu ayrıca söyler.
+schema_version: 1
+source: B
+rules:
+  HZ-01:
+    title: Hazır duruşta iki ayağın arası (ayak ortaları, ayak boyu cinsinden)
+    figures:
+      correct: Sağ üstteki doğru çizimin yanındaki ayak izleri
+      low: "“too narrow” yazan resmin altındaki ayak izleri"
+      high: "“too wide” yazan resmin altındaki ayak izleri"
+    points:
+      left_heel: Resmin solundaki ayak izinin topuğu
+      left_big: Resmin solundaki ayak izinin başparmak ucu
+      left_small: Resmin solundaki ayak izinin küçük parmak ucu
+      right_heel: Resmin sağındaki ayak izinin topuğu
+      right_big: Resmin sağındaki ayak izinin başparmak ucu
+      right_small: Resmin sağındaki ayak izinin küçük parmak ucu
+      foot_start: Bir ayak izinin topuk ucu (ayak boyunu ölçmek için)
+      foot_end: Aynı ayak izinin en uzun parmağının ucu
+  HZ-02:
+    title: Hazır duruşta ayağın yönü (düz ileriden kaç derece)
+    figures:
+      correct: Sağ üstteki doğru çizimin yanındaki ayak izleri
+      low: "“feet facing inward” yazan resmin altındaki ayak izleri"
+      high: "“feet facing outward” yazan resmin altındaki ayak izleri"
+    points:
+      heel: Ayak izinin topuğu
+      big: Ayak izinin başparmak ucu
+      small: Ayak izinin küçük parmak ucu
+  AS-05:
+    title: Ap-seogi'de iki ayağın iç kenarlarının aynı çizgide olması (ayak boyu cinsinden kayma)
+    figures:
+      correct: Sağ üstteki doğru çizimin yanındaki ayak izleri
+      high: "“inner side of both feet not on a straight line” yazan resmin altındaki ayak izleri"
+    points:
+      first_heel: Bir ayak izinin topuğunun ortası
+      second_heel: Öbür ayak izinin topuğunun ortası
+      foot_start: Bir ayak izinin topuk ucu (ayak boyunu ölçmek için)
+      foot_end: Aynı ayak izinin en uzun parmağının ucu
+  AG-06:
+    title: Ap-gubi'de gövdenin öne veya geriye eğimi
+    figures:
+      correct: Sol üstteki yandan doğru çizim
+      low: "“leaning backward” yazan resim"
+      high: "“leaning forward” yazan resim"
+    points:
+      top: Boyun kökü (iki omuz arasının ortası)
+      bottom: Kalçanın ortası (iki kalça ekleminin ortası)
+  AM-03:
+    title: Alt blokta yumruğun uyluktan uzaklığı (gövde boyunun yüzdesi)
+    figures:
+      correct: Sol üstteki yandan doğru çizim
+      low: "“too low” yazan resim"
+      high: "“too high” yazan resim"
+    points:
+      shoulder: Omuz ekleminin yüksekliği
+      hip_level: Kalça ekleminin yüksekliği
+      hip: Blok yapan kol tarafındaki kalça eklemi
+      knee: Aynı bacağın dizi
+      point: Blok yapan yumruğun ortası
+  AM-05:
+    title: Alt blokta kolun bacağın yanına göre içeride veya dışarıda olması (gövde boyunun yüzdesi)
+    figures:
+      correct: Sağ üstteki önden doğru çizim
+      low: "“arm is bent inward” yazan resim"
+      high: "“arm is bent outward” yazan resim"
+    points:
+      shoulder: Omuz ekleminin yüksekliği
+      hip_level: Kalça ekleminin yüksekliği
+      point: Blok yapan kolun bileği (görünmüyorsa yumruğun ortası)
+      line: Aynı taraftaki bacağın dış yan çizgisi
+  MA-04:
+    title: Orta blokta yumruğun yüksekliği (kalçadan yukarı, gövde boyunun yüzdesi)
+    figures:
+      correct: Sağ üstteki önden doğru çizim
+      low: "“too low” yazan resim"
+      high: "“too high” yazan resim"
+    points:
+      shoulder: Omuz hizası (resimdeki yatay kesikli çizgi)
+      hip_level: Kalça ekleminin yüksekliği
+      point: Blok yapan yumruğun ortası
+  MA-06:
+    title: Orta blokta bileğin bükülmesi (düz çizgiden kaç derece)
+    figures:
+      high: "“wrist bent backward” yazan resim"
+    points:
+      start: Önkolun orta çizgisinde, bilekten bir yumruk kadar geride bir nokta
+      joint: Bileğin ortası
+      end: Yumruğun ön ucu (boğumların ortası)
+  EM-03:
+    title: Yüz bloğunda bileğin alından yatay uzaklığı (santimetre, başın boyuyla ölçeklenir)
+    figures:
+      correct: Sağ üstteki yandan doğru çizim
+      low: "“less than one fist from forehead” yazan resim"
+      high: "“more than one fist from forehead” yazan resim"
+    points:
+      first: Alnın en ön noktası
+      second: Blok yapan kolun bileğinin ortası
+      crown: Başın tepesi (saç dahil)
+      chin: Çenenin ucu
+  EM-04:
+    title: Yüz bloğunda bileğin alın hizasına göre yüksekliği (gövde boyunun yüzdesi)
+    figures:
+      correct: Sol üstteki önden doğru çizim
+      low: "“forearm too low” yazan resim"
+      high: "“forearm too high” yazan resim"
+    points:
+      shoulder: Omuz ekleminin yüksekliği
+      hip_level: Kalça ekleminin yüksekliği
+      line: Alnın ortasının yüksekliği
+      point: Blok yapan kolun bileğinin ortası
+  EM-05:
+    title: Yüz bloğunda bileğin alnın orta çizgisine göre yanı (gövde boyunun yüzdesi)
+    figures:
+      correct: Sol üstteki önden doğru çizim
+      low: "“arm is located inward” yazan resim"
+      high: "“arm is located outward” yazan resim"
+    points:
+      shoulder: Omuz ekleminin yüksekliği
+      hip_level: Kalça ekleminin yüksekliği
+      point: Blok yapan kolun bileğinin ortası
+      line: Alnın orta çizgisi
+  JR-04:
+    title: Yumrukta yumruğun yüksekliği (kalçadan yukarı, gövde boyunun yüzdesi)
+    figures:
+      correct: Sol üstteki yandan doğru çizim
+      low: "“too low” yazan resim"
+      high: "“too high” yazan resim"
+    points:
+      shoulder: Omuz hizası (resimdeki yatay kesikli çizgi)
+      hip_level: Kalça ekleminin yüksekliği
+      point: Yumruk atan elin yumruğunun ortası
+  JR-05:
+    title: Yumrukta yumruğun gövdenin orta çizgisine göre yanı (gövde boyunun yüzdesi)
+    figures:
+      correct: Sağ üstteki önden doğru çizim
+      low: "“off center” yazan iki resimden soldaki"
+      high: "“off center” yazan iki resimden sağdaki"
+    points:
+      shoulder: Omuz ekleminin yüksekliği
+      hip_level: Kalça ekleminin yüksekliği
+      point: Yumruğun ortası
+      line: Gövdenin orta çizgisi (resimdeki dikey kesikli çizgi)
+  JR-06:
+    title: Yumrukta bileğin bükülmesi (düz çizgiden kaç derece)
+    figures:
+      high: "“wrist bent” yazan resim"
+    points:
+      start: Önkolun orta çizgisinde, bilekten bir yumruk kadar geride bir nokta
+      joint: Bileğin ortası
+      end: Yumruğun ön ucu (boğumların ortası)
+  AC-02:
+    title: Ön tekmede tekme bacağının diz açısı
+    figures:
+      correct: Sağ üstteki doğru çizim
+      low: "“bent knee of kicking leg” yazan resim"
+    points:
+      start: Tekme bacağının kalça eklemi
+      joint: Tekme bacağının dizi
+      end: Tekme bacağının ayak bileği
+  AC-04:
+    title: Ön tekmede ayak bileği açısı (bacak ile ayak üstü arası)
+    figures:
+      correct: Sağ üstteki doğru çizim
+      low: "“bent ankle” yazan resim"
+    points:
+      start: Tekme bacağının dizi
+      joint: Tekme bacağının ayak bileği
+      end: Ayak ucu (parmakların kökü)
+  AC-06:
+    title: Ön tekmede destek bacağının diz açısı
+    figures:
+      correct: Sağ üstteki doğru çizim
+      low: "“bent knee of supporting leg” yazan resim"
+    points:
+      start: Destek bacağının kalça eklemi
+      joint: Destek bacağının dizi
+      end: Destek bacağının ayak bileği
