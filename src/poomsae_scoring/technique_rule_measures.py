@@ -21,7 +21,7 @@ may add the ``(first, last)`` frames it read.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -86,9 +86,10 @@ class RuleContext:
     next_start: int | None = None
     foot_length_reference_m: float | None = None
     trunk_length_m: float | None = None
-    ready_head: Mapping[str, float] = MappingProxyType({})
+    # A factory: Python 3.11 refuses a mapping proxy as a plain default.
+    ready_head: Mapping[str, float] = field(default_factory=lambda: MappingProxyType({}))
     min_valid_ratio: float = 0.75
-    params: Mapping[str, Any] = MappingProxyType({})
+    params: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
 
     @property
     def support(self) -> str | None:
