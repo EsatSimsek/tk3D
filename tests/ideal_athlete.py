@@ -248,7 +248,7 @@ class Ideal:
         self.points[frames, small] = self.points[frames, big] + SIGN[side] * 0.05 * right
         self.points[frames, heel] = self.points[frames, ankle] - 0.06 * instep
 
-    def evaluate(self, catalogue: dict, points: np.ndarray | None = None) -> dict[tuple[str, str], dict]:
+    def report(self, catalogue: dict, points: np.ndarray | None = None) -> dict:
         points = self.points if points is None else points
         shape = points.shape[:2]
         pose = {
@@ -261,10 +261,13 @@ class Ideal:
             pose, self.spec, self.timeline, load_technical_accuracy_profile(PROFILE_PATH)
         )
         assert envelope["status"] == "derived", envelope["reason"]
-        report = evaluate_technique_rules(
+        return evaluate_technique_rules(
             pose, self.spec, self.timeline, catalogue, direction_reference=envelope["reference"],
             foot_length_m=self.foot,
         )
+
+    def evaluate(self, catalogue: dict, points: np.ndarray | None = None) -> dict[tuple[str, str], dict]:
+        report = self.report(catalogue, points)
         return {
             (section["movement_id"], result["rule_id"]): result
             for section in report["sections"] for result in section["results"]

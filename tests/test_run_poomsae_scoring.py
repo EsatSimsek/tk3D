@@ -375,6 +375,67 @@ def test_workflow_profile_requires_the_rule_catalogue(tmp_path: Path) -> None:
             _load_profile(write(athlete_foot_length_m=wrong))
 
 
+def _new_recording_profile(tmp_path: Path, *extra: str) -> Path:
+    for camera in ("a", "b"):
+        (tmp_path / f"{camera}.avi").write_bytes(b"video")
+    session = tmp_path / "session.yaml"
+    session.write_text(yaml.safe_dump({
+        "session_id": "new_recording", "task_name": "test", "fps": 60.0,
+        "cameras": [{"camera_id": c, "video_path": f"{c}.avi", "calibration_video_path": None} for c in ("a", "b")],
+    }), encoding="utf-8")
+    result = _run_script(
+        "create_poomsae_profile.py", "--session", session, "--profile-id", "new", "--output-dir", tmp_path, *extra,
+    )
+    assert result.returncode == 0, result.stderr
+    return tmp_path / "new.yaml"
+
+
+def test_a_new_recording_needs_no_labels_and_no_earlier_pose(tmp_path: Path) -> None:
+    """Before this, a new recording could not be analysed without hand labels bound to an old pose."""
+    path = _new_recording_profile(tmp_path, "--foot-length-m", "0.25", "0.27")
+    profile = _load_profile(path)
+    assert profile["timeline_source"] == "automatic" and profile["athlete_foot_length_m"] == [0.25, 0.27]
+    assert not {"movement_timeline", "reference_pose"} & set(profile)
+    assert set(profile["bindings"]) == {"session_sha256"}
+    with pytest.raises(WorkflowError, match="--process-video first"):
+        application.run_workflow(profile_value=str(path), process_video=False, requested_run_id="new")
+
+    paths = {key: application._resolve_path(profile[key]) for key in application._PATH_KEYS if key in profile}
+    application._verify_profile_bindings(profile, paths)
+    run_root = tmp_path / "run"
+    config = application._snapshot_configuration(
+        run_root=run_root, profile_path=path, paths=paths, pose_path=tmp_path / "pose.json", session_id="new_recording",
+        run_id="new", process_video=True, timeline_source="automatic",
+    )
+    assert "reference_movement_timeline" not in config  # nothing to compare with
+    assert not config["movement_timeline"].exists()  # the segmentation stage writes it
+
+
+@pytest.mark.parametrize(("change", "match"), [
+    ({"timeline_source": "manual"}, "missing="),
+    ({"movement_timeline": "labels.yaml"}, "must name that reference_pose"),
+    ({"bindings": {"session_sha256": "a" * 64, "reference_pose_sha256": "a" * 64}}, "bindings are incomplete"),
+])
+def test_a_profile_without_labels_is_still_checked(tmp_path: Path, change: dict, match: str) -> None:
+    path = _new_recording_profile(tmp_path)
+    profile = yaml.safe_load(path.read_text(encoding="utf-8")) | change
+    path.write_text(yaml.safe_dump(profile), encoding="utf-8")
+    with pytest.raises(WorkflowError, match=match):
+        _load_profile(path)
+
+
+def test_the_profile_command_never_overwrites_and_checks_the_pose(tmp_path: Path) -> None:
+    path = _new_recording_profile(tmp_path)
+    before = path.read_bytes()
+    common = ("--session", tmp_path / "session.yaml", "--output-dir", tmp_path)
+    again = _run_script("create_poomsae_profile.py", *common, "--profile-id", "new")
+    assert again.returncode != 0 and "refusing to overwrite" in again.stderr and path.read_bytes() == before
+    pose = tmp_path / "pose.json"
+    pose.write_text(json.dumps({"session_id": "someone_else"}), encoding="utf-8")
+    other = _run_script("create_poomsae_profile.py", *common, "--profile-id", "other", "--pose", pose)
+    assert other.returncode != 0 and "another session" in other.stderr and not (tmp_path / "other.yaml").exists()
+
+
 def test_run_outputs_include_the_session_bound_direction_reference(tmp_path: Path) -> None:
     outputs = _output_paths(tmp_path)
 

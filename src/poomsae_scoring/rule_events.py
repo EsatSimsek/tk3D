@@ -98,8 +98,10 @@ def build_rule_events(report: dict[str, Any], timeline: dict[str, Any]) -> dict[
         marked.setdefault(event["movement_id"], set()).update(event["visual_geometry"]["joint_indices"])
     for section in report["sections"]:
         members = [item for item in section["results"] if item["state"] == "boundary"]
-        if members:
-            events.append(_check_event(members, section, timeline, marked.get(section["movement_id"], set())))
+        for at_kick in (True, False):  # a kick result belongs to the kick, not to the technique's end
+            own = [item for item in members if _at_kick(item) is at_kick]
+            if own:
+                events.append(_check_event(own, section, timeline, marked.get(section["movement_id"], set()), at_kick))
     return {
         "schema_version": 1,
         "status": "decision_evidence_events",
@@ -161,10 +163,11 @@ def _group_event(
 
 
 def _check_event(
-    members: list[dict[str, Any]], section: dict[str, Any], timeline: dict[str, Any], marked: set[int],
+    members: list[dict[str, Any]], section: dict[str, Any], timeline: dict[str, Any], marked: set[int], at_kick: bool,
 ) -> dict[str, Any]:
     """Boundary results of one movement; joints an error already marks keep its colour."""
-    event = _base_event("boundary", f"{_ID_PREFIXES['boundary']}-{section['movement_id']}", members, section, timeline)
+    event_id = f"{_ID_PREFIXES['boundary']}-{section['movement_id']}" + ("-kick" if at_kick else "")
+    event = _base_event("boundary", event_id, members, section, timeline)
     visual = event["visual_geometry"]
     visual["joint_indices"] = [index for index in visual["joint_indices"] if index not in marked]
     visual["label"] = f"{section['movement_id']} gözle bakın"
@@ -205,7 +208,9 @@ def _base_event(
         "display_color": color,
         "application_status": "review_only",
         "deduction_points": None,
-        "evidence_window": _window(evidence, section.get("fixation_frame"), float(timeline["fps"])),
+        "evidence_window": _window(
+            evidence, None if all(map(_at_kick, members)) else section.get("fixation_frame"), float(timeline["fps"]),
+        ),
         "visual_geometry": {
             "kind": "highlight_joints",
             "joint_indices": sorted({index for item in evidence for index in item["landmarks"]}),
@@ -217,6 +222,10 @@ def _base_event(
     }
 
 
+def _at_kick(item: dict[str, Any]) -> bool:
+    return bool((item["evidence"] or {}).get("at_kick"))
+
+
 def _window(evidence: list[dict[str, Any]], fixation: int | None, fps: float) -> dict[str, Any] | None:
     if not evidence:
         return None
@@ -225,6 +234,7 @@ def _window(evidence: list[dict[str, Any]], fixation: int | None, fps: float) ->
     anchor = (start + end) // 2
     if fixation is not None:
         # Every event of a movement reaches the technique's end, so the video stops once there.
+        # Only kick results (no fixation given) stop at the kick: at the end the leg is down again.
         anchor = int(fixation)
         start, end = min(start, anchor), max(end, anchor)
     return {

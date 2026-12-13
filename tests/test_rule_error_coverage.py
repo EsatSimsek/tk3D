@@ -10,9 +10,12 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from PIL import Image
 
 from src.poomsae_scoring.picture_readings import load_picture_readings
-from src.poomsae_scoring.rule_events import REASON_LABELS
+from src.poomsae_scoring.error_video import _reading_pause_anchors
+from src.poomsae_scoring.rule_events import REASON_LABELS, build_rule_events
+from src.poomsae_scoring.rule_review import render_rule_pictures
 from src.poomsae_scoring.technique_rules import (
     DECIDING_MODES,
     DEVIATION,
@@ -227,6 +230,59 @@ def test_a_performance_over_ninety_seconds_is_found(ideal: Ideal, catalogue: dic
     assert _evaluate_performance(rule, ordered, frames / 90.0, True)["state"] == "boundary"
     assert _evaluate_performance(rule, ordered, frames / 91.0, True)["state"] == "candidate"
     assert _evaluate_performance(rule, ordered, frames / 91.0, False)["state"] == "not_in_recording"
+
+
+# --- the second half of the form, never yet recorded ------------------------------------
+
+
+def test_a_turned_head_does_not_hide_the_other_errors_of_the_movement(ideal: Ideal, catalogue: dict) -> None:
+    """The head alone lifted the mean of head and foot over the limit and silenced ten rules."""
+    points = ideal.points.copy()
+    ideal.turn_head(points, ideal.window("M18"), 90.0)
+    ideal.lean(points, ideal.window("M18"), 45.0)
+    before, after = ideal.evaluate(catalogue), ideal.evaluate(catalogue, points)
+    assert after["M18", "G-06"]["state"] == after["M18", "AG-06"]["state"] == "candidate"
+    hidden = {key for key, result in after.items() if result["state"] == "not_measurable"}
+    assert hidden == {key for key, result in before.items() if result["state"] == "not_measurable"}
+
+
+def test_the_punch_after_a_kick_has_a_preparation(ideal: Ideal, catalogue: dict) -> None:
+    """The punch leaves as the foot lands, so its chamber lies before the landing."""
+    results = ideal.evaluate(catalogue)
+    for movement in ("M14", "M16"):
+        assert ideal.segments[movement]["anchors"]["punch_execution"] <= ideal.segments[movement]["anchors"]["landing"] + 1
+        for rule_id in ("JR-01", "JR-02", "JR-09"):
+            assert results[movement, rule_id]["state"] == "measured_only", (movement, rule_id)
+
+
+def test_kick_errors_are_shown_at_the_kick(ideal: Ideal, catalogue: dict, tmp_path: Path) -> None:
+    """At the technique's end the support leg is straight again: the picture would contradict the error."""
+    points = ideal.points.copy()
+    ERRORS["AC-06"][1](ideal, points)  # support knee, at the apex
+    ERRORS["AC-07"][1](ideal, points)  # no re-chamber, after the apex
+    ideal.arm(points, ideal.window("M14"), "right", (0.45, 0.20, 1.30), (0.65, 0.35, 1.28))  # JR-05, at the end
+    report = ideal.report(catalogue, points)
+    events = {item["rule_id"]: item for item in build_rule_events(report, ideal.timeline)["events"]
+              if item["movement_id"] == "M14" and item["rule_id"]}
+    _, apex, landing = ideal.kick("M14")
+    fixation = ideal.segments["M14"]["anchors"]["fixation"]
+    frames = {key: item["evidence_window"]["anchor_frame"] for key, item in events.items()}
+    assert frames["AC-06"] == apex and apex <= frames["AC-07"] <= landing and frames["JR-05"] == fixation
+    assert {apex, frames["AC-07"], fixation} <= set(_reading_pause_anchors(list(events.values())))
+
+    import cv2
+
+    video, csv = tmp_path / "a.avi", tmp_path / "points.csv"
+    writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"MJPG"), 60.0, (64, 48))
+    for _ in range(len(points)):
+        writer.write(np.zeros((48, 64, 3), dtype=np.uint8))
+    writer.release()
+    rows = [f"{frame},a,1,{joint},{10 + joint},{5 + 2 * joint},0.9,True" for frame in (apex, fixation) for joint in range(17)]
+    csv.write_text("\n".join(["frame_idx,camera_id,person_id,joint_idx,x,y,score,valid", *rows]), encoding="utf-8")
+    only = {**report, "sections": [item for item in report["sections"] if item["movement_id"] in {"M13", "M14"}]}
+    plain, kick = (Image.open(path) for path in render_rule_pictures(only, [("a", video)], csv, tmp_path / "pictures"))
+    rows_of = {item["movement_id"]: sum(r["state"] != "not_observable" for r in item["results"]) for item in only["sections"]}
+    assert kick.height - plain.height - 34 * (rows_of["M14"] - rows_of["M13"]) == 800  # one more row of cameras
 
 
 # --- limits taken from the guideline pictures -------------------------------------------

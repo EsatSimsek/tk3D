@@ -324,6 +324,7 @@ def evaluate_technique_rules(
             "movement_id": movement["movement_id"], "movement_label": movement["display_name"],
             "present": segment is not None,
             "fixation_frame": None if ctx is None else ctx.fixation,
+            "kick_frame": None if ctx is None or ctx.kick is None else ctx.anchors.get("kick_apex"),
             "blocks": sorted(blocks),
             "results": [
                 _evaluate(rule, ctx, gates, foot_length, blocks)
@@ -483,7 +484,11 @@ def _movement_blocks(ctx: RuleContext, gates: dict[str, Any]) -> dict[str, str]:
     if advance is not None and advance["value"] < 0.0:
         blocks["feet_order"] = "expected_lead_foot_is_not_in_front"
     facing = _window_value(ctx, RULE_MEASURES["facing_error_deg"], gates, ctx.fixation)
-    if facing is not None and facing["value"] > FACING_SECTOR_HALF_WIDTH_DEG:
+    foot = _window_value(ctx, RULE_MEASURES["front_foot_outward_deg"], gates, ctx.fixation)
+    # The mean of head and foot also passes the limit when only the head is turned. The body
+    # then still faces the movement, and its stance and hands must be checked as usual.
+    foot_agrees = foot is not None and abs(foot["value"]) <= FACING_SECTOR_HALF_WIDTH_DEG
+    if facing is not None and facing["value"] > FACING_SECTOR_HALF_WIDTH_DEG and not foot_agrees:
         blocks["facing"] = "athlete_faces_another_direction"
     return blocks
 
@@ -539,6 +544,7 @@ def _evaluate(
     evidence = {
         **{key: reading[key] for key in ("start_frame", "end_frame", "sample_count", "valid_ratio")},
         "anchor_shift_change": reading["shift"],
+        "at_kick": measure.at_kick,
         "landmarks": sorted({
             index for token in measure.landmarks for index in _resolve_landmark_token(token, contract)
         }),

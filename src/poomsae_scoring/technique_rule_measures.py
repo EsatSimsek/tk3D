@@ -110,6 +110,7 @@ class RuleMeasure:
     landmarks: tuple[str, ...]
     needs_feet_order: bool = False
     needs_facing: bool = False
+    at_kick: bool = False  # read during the kick, not at the technique's end
 
 
 # --- geometry helpers -------------------------------------------------------------
@@ -534,9 +535,18 @@ def _extreme(ctx: RuleContext, first: int, last: int, fn: Callable[[int], float 
     return int(frames[row]), float(values[row, 0])
 
 
+def _preparation_start(ctx: RuleContext) -> int:
+    """First frame in which the technique may be prepared.
+
+    After a kick the hand is chambered while the foot comes down, and the punch may
+    leave as the foot lands: a window from the landing on would be empty.
+    """
+    return int(ctx.anchors.get("rechamber", ctx.anchors.get("landing", ctx.start)))
+
+
 def _chamber(ctx: RuleContext) -> tuple[int, float] | None:
     """Frame of the technique's own chamber before the strike, and its extreme value."""
-    start = int(ctx.anchors.get("landing", ctx.start))
+    start = _preparation_start(ctx)
     last = ctx.strike - 1
     wrist = f"{ctx.active}_wrist"
     if ctx.technique == "arae_makki":
@@ -576,7 +586,7 @@ def _at_chamber(ctx: RuleContext, fn: Callable[[int], Any]) -> Any:
 
 def chamber_fist_to_opposite_shoulder(ctx: RuleContext) -> float | None:
     result = _extreme(
-        ctx, int(ctx.anchors.get("landing", ctx.start)), ctx.strike - 1,
+        ctx, _preparation_start(ctx), ctx.strike - 1,
         lambda f: _distance_cm(_hand_centre(ctx.arrays, f, ctx.active), _point(ctx, f, f"{ctx.reaction}_shoulder")),
         largest=False,
     )
@@ -608,7 +618,7 @@ def reaction_peak_trunk_height(ctx: RuleContext) -> float | None:
     raised yet, so the chamber frame would miss its preparation.
     """
     result = _extreme(
-        ctx, int(ctx.anchors.get("landing", ctx.start)), ctx.strike - 1,
+        ctx, _preparation_start(ctx), ctx.strike - 1,
         lambda f: _trunk_percent(ctx, f, _hand_centre(ctx.arrays, f, ctx.reaction)), largest=True,
     )
     return None if result is None else result[1]
@@ -816,17 +826,24 @@ def _kick_frames(ctx: RuleContext) -> tuple[int, int, int] | None:
     return (start, apex, landing) if start < apex < landing else None
 
 
-def kick_knee_height(ctx: RuleContext) -> float | None:
+Moment = tuple[float, float, tuple[int, int]]  # value, extra allowance, frames it was read in
+
+
+def _moment(result: tuple[int, float] | None) -> Moment | None:
+    return None if result is None else (result[1], 0.0, (result[0] - 1, result[0] + 1))
+
+
+def kick_knee_height(ctx: RuleContext) -> Moment | None:
     frames = _kick_frames(ctx)
     if frames is None:
         return None
     result = _extreme(
         ctx, frames[0], frames[1], lambda f: _trunk_percent(ctx, f, _point(ctx, f, f"{ctx.kick}_knee")), largest=True
     )
-    return None if result is None else result[1]
+    return _moment(result)
 
 
-def kick_extension(ctx: RuleContext) -> float | None:
+def kick_extension(ctx: RuleContext) -> Moment | None:
     """Largest knee angle while the kicking foot is near its highest point."""
     frames = _kick_frames(ctx)
     if frames is None:
@@ -836,25 +853,27 @@ def kick_extension(ctx: RuleContext) -> float | None:
         ctx, max(frames[0], frames[1] - radius), min(frames[2], frames[1] + radius),
         lambda f: _knee(ctx, f, ctx.kick), largest=True,
     )
-    return None if result is None else result[1]
+    return _moment(result)
 
 
-def kick_path_deviation(ctx: RuleContext) -> float | None:
+def kick_path_deviation(ctx: RuleContext) -> Moment | None:
     frames = _kick_frames(ctx)
     if frames is None:
         return None
     chamber = _extreme(ctx, frames[0], frames[1], lambda f: _knee(ctx, f, ctx.kick), largest=False)
     if chamber is None:
         return None
-    return _path_deviation(_series(ctx, chamber[0], frames[1], lambda f: _point(ctx, f, f"{ctx.kick}_ankle")))
+    value = _path_deviation(_series(ctx, chamber[0], frames[1], lambda f: _point(ctx, f, f"{ctx.kick}_ankle")))
+    return None if value is None else (value, 0.0, (chamber[0], frames[1]))
 
 
-def _at_apex(ctx: RuleContext, fn: Callable[[int], Any]) -> Any:
+def _at_apex(ctx: RuleContext, fn: Callable[[int], float | None]) -> Moment | None:
     frames = _kick_frames(ctx)
-    return None if frames is None else _at(ctx, frames[1], fn)
+    value = None if frames is None else _at(ctx, frames[1], fn)
+    return None if value is None else _moment((frames[1], value))
 
 
-def kick_ankle_angle(ctx: RuleContext) -> float | None:
+def kick_ankle_angle(ctx: RuleContext) -> Moment | None:
     def angle(frame: int) -> float | None:
         knee, ankle = _point(ctx, frame, f"{ctx.kick}_knee"), _point(ctx, frame, f"{ctx.kick}_ankle")
         toe = _foot_part(ctx.arrays, frame, ctx.kick, "big_toe")
@@ -863,23 +882,23 @@ def kick_ankle_angle(ctx: RuleContext) -> float | None:
     return _at_apex(ctx, angle)
 
 
-def kick_support_heel_lift(ctx: RuleContext) -> float | None:
+def kick_support_heel_lift(ctx: RuleContext) -> Moment | None:
     return _at_apex(ctx, lambda f: _heel_lift(ctx, f, ctx.support))
 
 
-def kick_support_knee(ctx: RuleContext) -> float | None:
+def kick_support_knee(ctx: RuleContext) -> Moment | None:
     return _at_apex(ctx, lambda f: _knee(ctx, f, ctx.support))
 
 
-def kick_rechamber_knee(ctx: RuleContext) -> float | None:
+def kick_rechamber_knee(ctx: RuleContext) -> Moment | None:
     frames = _kick_frames(ctx)
     result = None if frames is None else _extreme(
         ctx, frames[1], frames[2], lambda f: _knee(ctx, f, ctx.kick), largest=False
     )
-    return None if result is None else result[1]
+    return _moment(result)
 
 
-def kick_fists_in_front(ctx: RuleContext) -> float | None:
+def kick_fists_in_front(ctx: RuleContext) -> Moment | None:
     """The rearmost wrist's distance in front of the trunk line at the apex."""
     def ahead(frame: int) -> float | None:
         centre, forward = _trunk_centre(ctx, frame), _torso_forward(ctx.arrays, frame)
@@ -891,7 +910,7 @@ def kick_fists_in_front(ctx: RuleContext) -> float | None:
     return _at_apex(ctx, ahead)
 
 
-def kick_support_foot_shift(ctx: RuleContext) -> float | None:
+def kick_support_foot_shift(ctx: RuleContext) -> Moment | None:
     frames = _kick_frames(ctx)
     series = None if frames is None else _series(
         ctx, frames[0], frames[2], lambda f: _point(ctx, f, f"{ctx.support}_ankle")
@@ -899,20 +918,21 @@ def kick_support_foot_shift(ctx: RuleContext) -> float | None:
     if series is None:
         return None
     points = series[1][:, :2]
-    return CM * float(np.percentile(np.linalg.norm(points - np.median(points, axis=0), axis=1), 95))
+    shift = CM * float(np.percentile(np.linalg.norm(points - np.median(points, axis=0), axis=1), 95))
+    return shift, 0.0, (frames[0], frames[2])
 
 
-def kick_torso_lean(ctx: RuleContext) -> float | None:
+def kick_torso_lean(ctx: RuleContext) -> Moment | None:
     return _at_apex(ctx, lambda f: torso_lean(ctx, f))
 
 
-def kick_height(ctx: RuleContext) -> float | None:
+def kick_height(ctx: RuleContext) -> Moment | None:
     """Highest ankle of the kick; one anchor frame could sit a few frames off the peak."""
     frames = _kick_frames(ctx)
     result = None if frames is None else _extreme(
         ctx, frames[0], frames[2], lambda f: _trunk_percent(ctx, f, _point(ctx, f, f"{ctx.kick}_ankle")), largest=True
     )
-    return None if result is None else result[1]
+    return _moment(result)
 
 
 # --- registry ---------------------------------------------------------------------
@@ -984,17 +1004,17 @@ _RECORDS = (
     _r("pelvis_sway_cm", "Bitişten sonra leğen kemiği salınımı", "cm", pelvis_sway, "hip:both"),
     _r("hand_after_feet_sec", "Ayaklar yerleştikten sonra elin bitmesine kadar geçen süre", "sec", hand_after_feet, "wrist:active", "ankle:both", "foot:both"),
     _r("idle_before_next_sec", "Teknik bitişinden sonraki harekete geçen süre", "sec", idle_before_next),
-    _r("kick_knee_height_pct", "Tekmede diz yüksekliği (kalça 0, omuz 100)", "percent", kick_knee_height, *_KICK, "torso"),
-    _r("kick_extension_deg", "Vuruşta tekme dizinin en açık hâli", "deg", kick_extension, *_KICK),
-    _r("kick_path_deviation_pct", "Tekme yolunun düz çizgiden sapması (yolun yüzdesi)", "percent", kick_path_deviation, *_KICK),
-    _r("kick_ankle_angle_deg", "Vuruşta ayak bileği açısı", "deg", kick_ankle_angle, *_KICK, "foot:kick"),
-    _r("kick_support_heel_lift_cm", "Vuruşta destek topuğunun yüksekliği", "cm", kick_support_heel_lift, "foot:both"),
-    _r("kick_support_knee_deg", "Vuruşta destek dizi açısı", "deg", kick_support_knee, "leg:both"),
-    _r("kick_rechamber_knee_deg", "Vuruştan sonra dizin en bükülü hâli", "deg", kick_rechamber_knee, *_KICK),
-    _r("kick_fists_front_cm", "Vuruşta geride kalan yumruğun gövdenin önündeki yeri", "cm", kick_fists_in_front, "wrist:both", "torso"),
-    _r("kick_support_shift_cm", "Tekmede destek ayağının kayması", "cm", kick_support_foot_shift, "ankle:both"),
-    _r("kick_torso_lean_deg", "Vuruşta gövdenin dikeyden eğimi", "deg", kick_torso_lean, "torso"),
-    _r("kick_height_pct", "Tekme yüksekliği (kalça 0, omuz 100)", "percent", kick_height, *_KICK, "torso"),
+    _r("kick_knee_height_pct", "Tekmede diz yüksekliği (kalça 0, omuz 100)", "percent", kick_knee_height, *_KICK, "torso", at_kick=True),
+    _r("kick_extension_deg", "Vuruşta tekme dizinin en açık hâli", "deg", kick_extension, *_KICK, at_kick=True),
+    _r("kick_path_deviation_pct", "Tekme yolunun düz çizgiden sapması (yolun yüzdesi)", "percent", kick_path_deviation, *_KICK, at_kick=True),
+    _r("kick_ankle_angle_deg", "Vuruşta ayak bileği açısı", "deg", kick_ankle_angle, *_KICK, "foot:kick", at_kick=True),
+    _r("kick_support_heel_lift_cm", "Vuruşta destek topuğunun yüksekliği", "cm", kick_support_heel_lift, "foot:both", at_kick=True),
+    _r("kick_support_knee_deg", "Vuruşta destek dizi açısı", "deg", kick_support_knee, "leg:both", at_kick=True),
+    _r("kick_rechamber_knee_deg", "Vuruştan sonra dizin en bükülü hâli", "deg", kick_rechamber_knee, *_KICK, at_kick=True),
+    _r("kick_fists_front_cm", "Vuruşta geride kalan yumruğun gövdenin önündeki yeri", "cm", kick_fists_in_front, "wrist:both", "torso", at_kick=True),
+    _r("kick_support_shift_cm", "Tekmede destek ayağının kayması", "cm", kick_support_foot_shift, "ankle:both", at_kick=True),
+    _r("kick_torso_lean_deg", "Vuruşta gövdenin dikeyden eğimi", "deg", kick_torso_lean, "torso", at_kick=True),
+    _r("kick_height_pct", "Tekme yüksekliği (kalça 0, omuz 100)", "percent", kick_height, *_KICK, "torso", at_kick=True),
 )
 
 RULE_MEASURES: Mapping[str, RuleMeasure] = MappingProxyType({record.measure_id: record for record in _RECORDS})

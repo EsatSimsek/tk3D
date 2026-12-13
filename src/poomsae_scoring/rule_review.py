@@ -46,7 +46,7 @@ def render_rule_pictures(
     keypoints_2d_csv: Path,
     output_dir: Path,
 ) -> list[Path]:
-    """One PNG per observed movement, at its fixation frame. Never overwrites."""
+    """One PNG per observed movement: its kick (if any) and its fixation frame. Never overwrites."""
     sections = [
         section for section in report["sections"]
         if section["present"] and section.get("fixation_frame") is not None
@@ -55,21 +55,31 @@ def render_rule_pictures(
     existing = [str(path) for path in targets if path.exists()]
     if existing:
         raise FileExistsError(f"refusing to overwrite: {existing}")
-    frames = {int(section["fixation_frame"]) for section in sections}
+    shown = [_shown_frames(section) for section in sections]
+    frames = {frame for moments in shown for _, frame in moments}
     observed = _load_observed_2d(
         keypoints_2d_csv, camera_ids={name for name, _ in cameras}, active_frames=frames,
         joint_indices=set(_JOINTS.values()),
     )
     images = {name: _read_frames(path, frames) for name, path in cameras}
     output_dir.mkdir(parents=True, exist_ok=True)
-    for section, target in zip(sections, targets, strict=True):
-        frame = int(section["fixation_frame"])
-        panes = [
-            (name, _camera_pane(images[name][frame], observed, name, frame, (_WIDTH - 3 * _MARGIN) // len(cameras)))
-            for name, _ in cameras
+    for section, moments, target in zip(sections, shown, targets, strict=True):
+        rows = [
+            (title, frame, [
+                (name, _camera_pane(images[name][frame], observed, name, frame, (_WIDTH - 3 * _MARGIN) // len(cameras)))
+                for name, _ in cameras
+            ])
+            for title, frame in moments
         ]
-        _compose(section, frame, panes).save(target)
+        _compose(section, rows).save(target)
     return targets
+
+
+def _shown_frames(section: dict[str, Any]) -> list[tuple[str, int]]:
+    """Kick rules are read at the kick; at the technique's end the leg is already down."""
+    kick = section.get("kick_frame")
+    moments = [] if kick is None else [("Tekme anı", int(kick))]
+    return [*moments, ("Teknik bitişi", int(section["fixation_frame"]))]
 
 
 def _read_frames(path: Path, wanted: set[int]) -> dict[int, np.ndarray]:
@@ -124,23 +134,26 @@ def _camera_pane(
     return pane
 
 
-def _compose(section: dict[str, Any], frame: int, panes: list[tuple[str, np.ndarray]]) -> Image.Image:
+def _compose(section: dict[str, Any], moments: list[tuple[str, int, list[tuple[str, np.ndarray]]]]) -> Image.Image:
     rows = sorted(
         (item for item in section["results"] if item["state"] in STATE_STYLE),
         key=lambda item: (_ORDER.index(item["state"]), item["rule_id"]),
     )
     top = 96
-    table_top = top + _PANE_HEIGHT + 56
+    table_top = top + len(moments) * (_PANE_HEIGHT + 40) + 16
     height = table_top + _ROW * (len(rows) + 1) + 64
     canvas = Image.new("RGB", (_WIDTH, height), (250, 250, 250))
     draw = ImageDraw.Draw(canvas)
     draw.text((_MARGIN, 18), f"{section['movement_id']} · {section['movement_label']}", font=_font(34), fill=(20, 40, 70))
-    draw.text((_MARGIN, 62), f"Teknik bitiş karesi: {frame}. Çizgiler kameraların kendi 2B noktaları: sarı = sporcunun solu, mavi = sağı.",
+    shown = ", ".join(f"{title.lower()} karesi: {frame}" for title, frame, _ in moments)
+    draw.text((_MARGIN, 62), f"{shown[0].upper()}{shown[1:]}. Çizgiler kameraların kendi 2B noktaları: sarı = sporcunun solu, mavi = sağı.",
               font=_font(20), fill=(80, 80, 80))
-    for index, (name, pane) in enumerate(panes):
-        x = _MARGIN + index * (pane.shape[1] + _MARGIN)
-        canvas.paste(Image.fromarray(cv2.cvtColor(pane, cv2.COLOR_BGR2RGB)), (x, top))
-        draw.text((x + 10, top + _PANE_HEIGHT + 6), name, font=_font(20), fill=(80, 80, 80))
+    for row, (title, frame, panes) in enumerate(moments):
+        y = top + row * (_PANE_HEIGHT + 40)
+        for index, (name, pane) in enumerate(panes):
+            x = _MARGIN + index * (pane.shape[1] + _MARGIN)
+            canvas.paste(Image.fromarray(cv2.cvtColor(pane, cv2.COLOR_BGR2RGB)), (x, y))
+            draw.text((x + 10, y + _PANE_HEIGHT + 6), f"{name} · {title}, kare {frame}", font=_font(20), fill=(80, 80, 80))
     columns = (_MARGIN, 125, 720, 960, 1520)
     for x, title in zip(columns, ("Kural", "Ölçüm", "Değer", "Kaynağın istediği", "Durum"), strict=True):
         draw.text((x, table_top), title, font=_font(20), fill=(20, 40, 70))

@@ -60,6 +60,9 @@ _PROFILE_KEYS = {
 # ``timeline_source: automatic`` makes the stand-alone segmentation write the
 # timeline the rules read; ``movement_timeline`` is then kept only as a comparison
 # reference. ``manual`` (the default) keeps the labelled timeline.
+# A new recording has neither labels nor an earlier pose: with ``automatic`` both
+# ``movement_timeline`` and ``reference_pose`` may be left out (with their bindings).
+# Without ``reference_pose`` only --process-video can run, because there is no pose yet.
 # ``technique_rule_catalogue`` is the only rule layer. Its foot-length rules need
 # ``athlete_foot_length_m``: one ruler value or a [low, high] range; a range decides only
 # when every length in it agrees. ``diagnostic_profile`` only
@@ -67,6 +70,7 @@ _PROFILE_KEYS = {
 # the direction reference; neither produces a candidate.
 _OPTIONAL_PROFILE_KEYS = {"timeline_source", "athlete_foot_length_m"}
 _TIMELINE_SOURCES = {"manual", "automatic"}
+_NEW_RECORDING_OPTIONAL_KEYS = {"movement_timeline", "reference_pose"}
 _PATH_KEYS = {
     "session",
     "output_root",
@@ -135,11 +139,12 @@ def run_workflow(
     run_stage = _run_stage if profiler is None else partial(_run_stage, profiler=profiler)
     profile_path = _resolve_profile(profile_value)
     profile = _load_profile(profile_path)
-    paths = {key: _resolve_path(profile[key]) for key in _PATH_KEYS}
+    if "reference_pose" not in profile and not process_video:
+        raise WorkflowError("This profile has no reference_pose yet; run it with --process-video first.")
+    paths = {key: _resolve_path(profile[key]) for key in _PATH_KEYS if key in profile}
     _verify_profile_bindings(profile, paths)
     session = load_session(paths["session"])
-    reference_pose = _read_json(paths["reference_pose"])
-    if reference_pose.get("session_id") != session.session_id:
+    if "reference_pose" in paths and _read_json(paths["reference_pose"]).get("session_id") != session.session_id:
         raise WorkflowError("Reference pose session_id does not match the profile session.")
 
     run_id = requested_run_id or _default_run_id(process_video)
@@ -279,8 +284,10 @@ def _execute_workflow(
         pose_path,
         "--poomsae-spec",
         config_paths["poomsae_spec"],
-        "--reference-timeline",
-        config_paths.get("reference_movement_timeline", config_paths["movement_timeline"]),
+        *(
+            ("--reference-timeline", config_paths["reference_movement_timeline"])
+            if "reference_movement_timeline" in config_paths else ()
+        ),
         *(arg for video in browser_videos for arg in ("--camera", f"{video['camera_id']}={video['path']}")),
         *(
             ("--output-timeline", config_paths["movement_timeline"], "--timeline-id", f"{run_id}-automatic-timeline")
@@ -546,11 +553,14 @@ def _load_profile(path: Path) -> dict[str, Any]:
     _require_file(path, "workflow profile")
     payload = load_yaml_mapping(path, label="workflow profile")
     keys = set(payload) - _OPTIONAL_PROFILE_KEYS
-    if keys != _PROFILE_KEYS:
+    optional = _NEW_RECORDING_OPTIONAL_KEYS if payload.get("timeline_source") == "automatic" else set()
+    if not _PROFILE_KEYS - optional <= keys <= _PROFILE_KEYS:
         raise WorkflowError(
             "Workflow profile keys are invalid; "
-            f"missing={sorted(_PROFILE_KEYS - keys)}, unexpected={sorted(keys - _PROFILE_KEYS)}"
+            f"missing={sorted(_PROFILE_KEYS - optional - keys)}, unexpected={sorted(keys - _PROFILE_KEYS)}"
         )
+    if "movement_timeline" in keys and "reference_pose" not in keys:
+        raise WorkflowError("movement_timeline is bound to a pose; the profile must name that reference_pose.")
     payload.setdefault("timeline_source", "manual")
     if payload["timeline_source"] not in _TIMELINE_SOURCES:
         raise WorkflowError(f"timeline_source must be one of {sorted(_TIMELINE_SOURCES)}.")
@@ -560,11 +570,11 @@ def _load_profile(path: Path) -> dict[str, Any]:
         raise WorkflowError(f"athlete_foot_length_m is invalid: {exc}") from exc
     if payload["schema_version"] != 1 or payload["profile_id"] != path.stem:
         raise WorkflowError("Workflow profile schema_version/profile_id is invalid.")
-    for key in _PATH_KEYS:
+    for key in _PATH_KEYS & keys:
         if not isinstance(payload[key], str) or not payload[key].strip():
             raise WorkflowError(f"Workflow profile {key} must be a non-empty path.")
     bindings = payload["bindings"]
-    expected_bindings = {"session_sha256", "reference_pose_sha256", "movement_timeline_sha256"}
+    expected_bindings = {"session_sha256"} | {f"{key}_sha256" for key in _NEW_RECORDING_OPTIONAL_KEYS & keys}
     if not isinstance(bindings, dict) or set(bindings) != expected_bindings:
         raise WorkflowError("Workflow profile bindings are incomplete or unexpected.")
     if any(not _is_sha256(value) for value in bindings.values()):
@@ -599,16 +609,10 @@ def _load_profile(path: Path) -> dict[str, Any]:
 
 
 def _verify_profile_bindings(profile: dict[str, Any], paths: dict[str, Path]) -> None:
-    for key in _PATH_KEYS - {"output_root"}:
+    for key in paths.keys() - {"output_root"}:
         _require_file(paths[key], key)
-    checks = {
-        "session_sha256": paths["session"],
-        "reference_pose_sha256": paths["reference_pose"],
-        "movement_timeline_sha256": paths["movement_timeline"],
-    }
-    for binding, path in checks.items():
-        actual = _sha256(path)
-        expected = profile["bindings"][binding]
+    for binding, expected in profile["bindings"].items():
+        actual = _sha256(paths[binding.removesuffix("_sha256")])
         if actual != expected:
             raise WorkflowError(f"Profile binding mismatch for {binding}: expected {expected}, got {actual}")
 
@@ -646,6 +650,8 @@ def _snapshot_configuration(
     for key, source in copies.items():
         shutil.copyfile(source, snapshots[key])
 
+    if "movement_timeline" not in paths:
+        return snapshots  # no labels: the segmentation stage writes the timeline to the usual path
     if process_video:
         timeline = _transfer_timeline_binding(
             timeline_path=paths["movement_timeline"],
@@ -669,6 +675,8 @@ def _snapshot_configuration(
         reference = config_root / "reference_movement_timeline.yaml"
         snapshots["movement_timeline"].replace(reference)
         snapshots["reference_movement_timeline"] = reference
+    else:
+        snapshots["reference_movement_timeline"] = snapshots["movement_timeline"]
     return snapshots
 
 
