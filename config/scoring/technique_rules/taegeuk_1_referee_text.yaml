@@ -240,7 +240,7 @@ rules:
     name: Yumruğun yüksekliği
     correct: Bitişte yumruk uyluktan iki yumruk uzaktadır; kabul aralığı 1–2 yumruk.
     error: Yumruk uyluğa 1 yumruktan yakın (çok alçak) ya da 2 yumruktan uzak (çok yüksek).
-    note: "Kaynak yumrukla, sistem gövde boyunun yüzdesiyle ölçer; ikisi arasında doğrulanmış bir çevirme yok. Sınırı yumruk olarak yazabilirsiniz."
+    note: "Kaynak yumrukla, sistem gövde boyunun yüzdesiyle ölçer; ikisi arasında doğrulanmış bir çevirme yok. Sınırı yumruk olarak yazabilirsiniz. Alçak tarafta yumruk uyluğa değse bile sistem en çok “sınırda, gözle bakın” diyebilir."
   AM-04:
     name: Kolun düzlüğü
     correct: Blok yapan kol düzdür, dirsek bükülmez.
@@ -286,6 +286,7 @@ rules:
     name: Bilek
     correct: Bilek düzdür.
     error: Bilek geriye bükülü.
+    note: "Kılavuzun hata resminde bilek yaklaşık 76° bükülüdür. Okuma ve ölçüm payı eklenince sınır 103° olurdu; bilek bu kadar bükülmediği için sistem karar vermez. Sizce hata kaç dereceden sonra başlar?"
   MA-07:
     name: Dirsek
     correct: Dirsek doğal olarak aşağı bakar.
@@ -310,6 +311,7 @@ rules:
     name: Alından uzaklık
     correct: Bilek alnın ortasından bir yumruk uzaktadır.
     error: Bilek alna bir yumruktan yakın ya da uzak.
+    note: "Sistem yalnız fazla uzak bileği denetler. “Çok yakın” tarafta ölçüm payı, resimdeki hatayı ayırt etmeye yetmiyor."
   EM-04:
     name: Ön kolun yüksekliği
     correct: Ön kol alnın önünde, doğru yüksekliktedir.

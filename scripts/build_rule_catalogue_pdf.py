@@ -1365,8 +1365,10 @@ def _picture_rows(pdf: _Pdf, rules: list[dict[str, Any]]) -> list[list[Any]]:
         values, limits = reading["values"], dict(zip(
             [side for side in ("low", "high") if side in reading["values"]], reading["limits"], strict=True,
         ))
+        used = {"range": ("low", "high"), "min": ("low",), "max": ("high",)}.get(checks[rule_id]["operator"], ())
         limit = " / ".join(
-            f"{format_value(limits[side], None, unit)} {word}" for side, word in (("low", "altı"), ("high", "üstü")) if side in limits
+            f"{format_value(limits[side], None, unit)} {word}" + ("" if side in used else " (kullanılmıyor)")
+            for side, word in (("low", "altı"), ("high", "üstü")) if side in limits
         )
         rows.append([
             pdf.p(rule_id, "cellb"), RULE_MEASURES[checks[rule_id]["measure"]].label,

@@ -121,7 +121,7 @@ def test_catalogue_covers_every_rule_and_never_carries_points(catalogue: dict) -
     # Read from an official error picture, not printed: never a pass (AD-063). Their limits come
     # from the stored readings (tests/test_rule_error_coverage.py).
     pictures = {rule["id"]: rule for rule in rules if rule["check"]["mode"] == "picture"}
-    assert len(pictures) == 19 and pictures["AS-01"]["check"]["limits"] == [1.29, 3.07]
+    assert len(pictures) == 18 and pictures["AS-01"]["check"]["limits"] == [1.29, 3.07]
     assert all(rule["check"]["reason"] in REASON_LABELS for rule in pictures.values())
     # A training source describes the correct form but no error: never a candidate (AD-064).
     deviations = {rule["id"]: rule for rule in rules if rule["check"]["mode"] == DEVIATION}

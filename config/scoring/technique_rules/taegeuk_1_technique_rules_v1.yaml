@@ -9,7 +9,7 @@
 #       tests/test_rule_error_coverage.py denetler. Elle işaretlemeyle karşılaştırmada bu kayma yaklaşık 0,7 cm çıktı.
 schema_version: 1
 catalogue_id: taegeuk1-technique-rules-v1
-version: 1.6.1
+version: 1.7.0
 status: draft_pending_expert_review
 poomsae_id: taegeuk_1_jang
 policy:
@@ -125,7 +125,7 @@ decisions:
   K-01:
     topic: 2014 ölçüleri puan keser mi?
     status: open
-    note: 'Puan kesilmiyor. 2014 kılavuzundaki 26 resimli −0,1 örneğinin 25 tanesi inceleme adayı olabilir. AM-04 ile AM-05 aynı resim olduğu için yalnız AM-05 denetlenir. Resimlerden okunan sınırlar kaynakta yazmaz.'
+    note: 'Puan kesilmiyor. 2014 kılavuzundaki 26 resimli −0,1 örneğinin 24 tanesi inceleme adayı olabilir. AM-04 ile AM-05 aynı resim olduğu için yalnız AM-05 denetlenir. MA-06''da payla birlikte sınır bileğin bükülebileceğinden büyük kaldığı için yalnız ölçüm var. Resimlerden okunan sınırlar kaynakta yazmaz.'
   K-02:
     topic: Gövde ne kadar açık olmalı?
     status: open
@@ -1324,7 +1324,8 @@ rules:
     - 100.0
     unit: percent
     uncertainty: 8.0
-    target: 'Uyluktan 2 yumruk (resim: gövdenin %20 altı, %100 üstü)'
+    # Uyluğa değen bir yumruk bile yaklaşık %15'tir; payla birlikte (%12) alçak taraf yalnız "sınırda" olabilir.
+    target: 'Uyluktan 2 yumruk (resim: gövdenin %20 altı yalnız gözle, %100 üstü)'
     reason: not_as_bad_as_error_picture
     params: {}
 - id: AM-04
@@ -1614,16 +1615,17 @@ rules:
   decisions: []
   error_group: ma_06
   check:
-    # Sınırın okumaları: guideline_picture_readings.yaml
-    mode: picture
+    # Hata resminde bilek yaklaşık 76° bükülü (guideline_picture_readings.yaml). Okuma payıyla sınır 85°, ölçüm
+    # payıyla aday ancak 103°'nin üstünde çıkardı. Bilek geriye ortalama 67 ± 14° bükülür; kural hiç karar
+    # veremezdi, bu yüzden yalnız ölçülür (AD-069).
+    mode: measure
     measure: wrist_bend_deg
-    operator: max
-    limits:
-    - 85.0
+    operator: null
+    limits: null
     unit: deg
     uncertainty: 18.0
-    target: 'Bilek düz (resim: 85° üstü)'
-    reason: not_as_bad_as_error_picture
+    target: 'Bilek düz (hata resminde yaklaşık 76°)'
+    reason: limit_beyond_body_reach
     params: {}
 - id: MA-07
   section: MA
@@ -1777,13 +1779,14 @@ rules:
     # Sınırın okumaları: guideline_picture_readings.yaml
     mode: picture
     measure: wrist_brow_cm
-    operator: range
+    # Yakın taraf denetlenmez: okuma payından sonra kalan 1 cm, 4 cm'lik ölçüm payından küçüktür ve uzaklık
+    # eksi olamaz; bu taraf hiçbir zaman aday gösteremezdi (AD-069).
+    operator: max
     limits:
-    - 1.0
     - 25.0
     unit: cm
     uncertainty: 4.0
-    target: 'Alından bir yumruk (resim: 1 cm altı, 25 cm üstü)'
+    target: 'Alından bir yumruk (resim: 25 cm üstü; çok yakın taraf denetlenemiyor)'
     reason: not_as_bad_as_error_picture
     params: {}
 - id: EM-04
@@ -2861,7 +2864,7 @@ rules:
     - 0.2
     unit: sec
     uncertainty: 0.15
-    target: Birlikte biter; Kukkiwon gösterisinde fark en çok 0,13 sn
+    target: En çok 0,2 sn sonra (Kukkiwon gösterisindeki en uzun fark 0,13 sn artı iki okuma karesi)
     reason: no_clear_deviation
     params: {}
 disclaimer: Bütün sonuçlar yalnız inceleme içindir. Hata adayı puan kesintisi, sapma ise hata değildir; uzman onayı

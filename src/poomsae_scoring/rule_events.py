@@ -45,6 +45,7 @@ REASON_LABELS = {
     "indirect_measurement_only": "yalnız dolaylı ölçülebiliyor",
     "informational_only": "bilgi amaçlı",
     "insufficient_valid_landmarks_or_anchors": "nokta veya faz kanıtı yetersiz",
+    "limit_beyond_body_reach": "hata resminin sınırı, ölçüm payıyla bedenin ulaşamayacağı kadar uzak",
     "local_foot_scale_not_measurable": "kayıttaki ayak ölçeği ölçülemedi",
     "movement_not_in_recording": "kayıtta yok",
     "needs_audio": "ses gerekir",

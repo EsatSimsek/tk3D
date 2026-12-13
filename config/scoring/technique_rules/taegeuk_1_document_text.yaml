@@ -4,8 +4,8 @@
 # Rules, limits, decision states and directions are NOT repeated here: they come from
 # the rule catalogue and the PoomsaeSpec, so the documents cannot drift from the code.
 schema_version: 1
-edition: 9
-date: 10 Aralık 2026
+edition: 10
+date: 13 Aralık 2026
 form: {edition: 4, date: 10 Aralık 2026}
 poomsae_title: Taegeuk 1 (Taegeuk Il Jang)
 
@@ -61,6 +61,8 @@ presentation:
     - Cansız hareket; küçük ara hareketler; tekdüze ritim; bakış, kihap veya özgüvenin eksik kalması.
 
 changes:
+  - [Düzeltildi (10), "MA-06, EM-03", "Hiçbir zaman hata gösteremeyen iki sınır kaldırıldı. MA-06'da ölçüm payıyla sınır 103° oluyordu; bilek bu kadar bükülmez, kural artık yalnız ölçüyor. EM-03'te bileğin alna çok yakın olması hiç aday olamıyordu; kural artık yalnız fazla uzak bileği denetliyor. 26 resimli hatanın 24'ü denetleniyor. Artık bir test, iki taraflı her sınırın iki tarafını da gerçekçi bir hatayla deniyor."]
+  - [Düzeltildi (10), "AM-03, SQ-10, JR-09, AC-03, G-06, HZ-05", "Yalnız yazılar değişti. SQ-10'un hedefi sistemin kullandığı 0,2 sn sınırını da yazıyor. JR-09 ve AC-03'ün yüzdesinin yol uzunluğuna göre olduğu belirtildi. AM-03'ün alçak tarafı yalnız “sınırda” olabiliyor."]
   - [Değişti (9), Uzman formu, "Form 4. sürüm. Sistemin sapma gösterdiği 16 kuralın sınırları (dizler, ön ayak, bilek, avuç, çekilen yumruk, an-makki bitişi, tekmede diz ve gövde, baş eğimi, el–ayak zamanlaması) artık soruluyor; sorularda sistemin sayıları yazmıyor. C bölümünde 19 soru var, soru numaraları değişti. Formun videoları formdaki kamera adıyla ve köşede süre yazılı olarak üretiliyor."]
   - [Eklendi (9), Kurallar tablosu, "Uzmana sorulan her kuralın yanında formdaki soru numarası yazıyor."]
   - [Değişti (8), "SQ-10", "Ayağın yerleşme anı 1 cm daha sıkı ve gevşek eşikle de okunuyor; okumaların farkı paya ekleniyor. Gürültü denemesinde M02'nin 0,48 sn'lik sapması 100 denemenin yalnız 7'sinde kaldı: topuk son yerine 3–5 cm uzakta duruyordu. Artık M02 sapma değil, sınırda; gözle bakılmalı."]

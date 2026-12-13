@@ -932,7 +932,7 @@ def _r(measure_id: str, label: str, unit: str, fn: Callable[..., Any], *landmark
 _STANCE = {"needs_feet_order": True, "needs_facing": True}
 _RECORDS = (
     _w("torso_opening_deg", "Gövdenin hareket yönünden açılması", "deg", torso_opening, "torso", needs_facing=True),
-    _w("head_direction_error_deg", "Başın hareket yönünden sapması", "deg", head_error, *_HEAD),
+    _w("head_direction_error_deg", "Başın bakması gereken yönden sapması", "deg", head_error, *_HEAD),
     _w("head_down_deg", "Başın hazır duruşa göre aşağı eğimi", "deg", head_down, *_HEAD),
     _w("facing_error_deg", "Bakılan yönün sapması (baş ve ön ayak)", "deg", facing_error, *_HEAD, "foot:lead"),
     _w("front_foot_outward_deg", "Ön ayağın dışa açısı", "deg", front_foot_angle, "foot:lead", **_STANCE),
@@ -975,7 +975,7 @@ _RECORDS = (
     _r("chamber_fist_hip_cm", "Hazırlıkta bilekten kalça eklemine en kısa mesafe", "cm", chamber_fist_to_hip, "wrist:active", "hip:active"),
     _r("torso_rotation_deg", "Hazırlıktan bitişe gövde dönüşü", "deg", torso_rotation_in_strike, "shoulder:both"),
     _r("wrist_trunk_distance_cm", "Kol yükselirken bileğin gövdeden en uzak mesafesi", "cm", wrist_distance_from_trunk, "torso", "wrist:active"),
-    _r("punch_path_deviation_pct", "Yumruk yolunun düz çizgiden sapması", "percent", punch_path_deviation, "wrist:active", "torso"),
+    _r("punch_path_deviation_pct", "Yumruk yolunun düz çizgiden sapması (yolun yüzdesi)", "percent", punch_path_deviation, "wrist:active", "torso"),
     _r("largest_foot_shift_cm", "En çok kayan ayağın yer değiştirmesi", "cm", largest_foot_shift, "ankle:both"),
     _r("pelvis_backward_shift_cm", "Leğen kemiğinin geriye kayması", "cm", pelvis_backward_shift, "hip:both"),
     _r("pelvis_drop_speed_cm_s", "Leğen kemiğinin en hızlı alçalması", "cm_per_sec", pelvis_drop_speed, "hip:both"),
@@ -985,7 +985,7 @@ _RECORDS = (
     _r("idle_before_next_sec", "Teknik bitişinden sonraki harekete geçen süre", "sec", idle_before_next),
     _r("kick_knee_height_pct", "Tekmede diz yüksekliği (kalça 0, omuz 100)", "percent", kick_knee_height, *_KICK, "torso"),
     _r("kick_extension_deg", "Vuruşta tekme dizinin en açık hâli", "deg", kick_extension, *_KICK),
-    _r("kick_path_deviation_pct", "Tekme yolunun düz çizgiden sapması", "percent", kick_path_deviation, *_KICK),
+    _r("kick_path_deviation_pct", "Tekme yolunun düz çizgiden sapması (yolun yüzdesi)", "percent", kick_path_deviation, *_KICK),
     _r("kick_ankle_angle_deg", "Vuruşta ayak bileği açısı", "deg", kick_ankle_angle, *_KICK, "foot:kick"),
     _r("kick_support_heel_lift_cm", "Vuruşta destek topuğunun yüksekliği", "cm", kick_support_heel_lift, "foot:both"),
     _r("kick_support_knee_deg", "Vuruşta destek dizi açısı", "deg", kick_support_knee, "leg:both"),

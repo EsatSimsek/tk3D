@@ -459,13 +459,13 @@ Bu grupların ayrılması tek başına dış doğruluk kanıtı değildir.
 ### Kaynaklı teknik kurallar
 
 `config\scoring\technique_rules\taegeuk_1_technique_rules_v1.yaml` Taegeuk 1'in 95
-kuralını kaynağı ve dayanağıyla tutar. 36 kural inceleme adayı üretebilir: 6'sı
+kuralını kaynağı ve dayanağıyla tutar. 35 kural inceleme adayı üretebilir: 6'sı
 kaynaktaki sayıyı (`limit`), 11'i açık hatayı (`detection`: yanlış ayak, el, yön
-veya bölge gibi), 19'u kılavuzun −0,1 hata resmini (`picture`) denetler. Resimli
+veya bölge gibi), 18'i kılavuzun −0,1 hata resmini (`picture`) denetler. Resimli
 kural ancak ölçüm payıyla birlikte resimden de kötüyse aday gösterir. Yalnız değer
 kötüyse sonuç "sınırda" olur. Resim kadar kötü değilse "uygun" demez, yalnız ölçümü
 gösterir. Kaynakta toleransı olmayan
-ya da uzman kararı bekleyen 31 kural yalnız ölçüm gösterir (`measure`); 12 kural bu
+ya da uzman kararı bekleyen 32 kural yalnız ölçüm gösterir (`measure`); 12 kural bu
 katmanda ölçülmez (`none`, nedeni yazılıdır). Öneri ve eğitim kaynakları aday üretemez. Hiçbir sonuç puan
 veya kesinti taşımaz; ölçüm payları mühendislik tahminidir.
 
@@ -499,8 +499,11 @@ kurallarda da geçerlidir.
 
 `tests\test_rule_error_coverage.py` kuralları yapay veride sınar. Kaynaklara göre
 düzeltilmiş ideal sporcuda (`tests\ideal_athlete.py`) hiçbir kural uyarmamalıdır. Uyarı
-verebilen 52 kuralın her biri, kendi hatası eklendiğinde onu bulmalıdır; listesi eksik
-kalırsa test başarısız olur. Bu kuralların ölçüm payı, her eklemin 1 cm (tekmede 2 cm)
+verebilen 51 kuralın her biri, kendi hatası eklendiğinde onu bulmalıdır; listesi eksik
+kalırsa test başarısız olur. İki taraflı sınırların öbür tarafı da, bedenin yapabileceği bir
+hatayla ayrıca denenir. Bu denemede hiç hata gösteremediği görülen iki sınır kaldırıldı:
+MA-06 artık yalnız ölçer, EM-03 yalnız fazla uzak bileği denetler. AM-03'ün alçak tarafı en
+çok "sınırda" olur. Bu kuralların ölçüm payı, her eklemin 1 cm (tekmede 2 cm)
 yanlış yerde olmasını karşılamalıdır. Bunlar kural testidir, gerçek kayıtta doğruluk
 kanıtı değildir.
 

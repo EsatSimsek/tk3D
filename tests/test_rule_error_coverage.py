@@ -102,7 +102,6 @@ ERRORS: dict[str, tuple[str, Edit]] = {
     "MA-03": ("M07", lambda a, p: a.arm(p, a.window("M07"), a.active("M07"), (0.45, 0.10, 1.25), (0.60, 0.15, 1.38))),
     "MA-04": ("M07", lambda a, p: a.arm(p, a.window("M07"), a.active("M07"), (0.15, 0.35, 1.50), (0.02, 0.40, 1.68))),
     "MA-05": ("M07", lambda a, p: a.arm(p, a.window("M07"), a.active("M07"), (0.10, 0.28, 1.40), (0.00, 0.55, 1.38))),
-    "MA-06": ("M07", lambda a, p: a.hand(p, a.window("M07"), a.active("M07"), bend=115.0)),
     "MA-07": ("M07", lambda a, p: a.arm(p, a.window("M07"), a.active("M07"), (0.35, 0.25, 1.55), (0.05, 0.40, 1.40))),
     "MA-08": ("M07", lambda a, p: a.pull(p, "M07", 0.28)),
     "EM-03": ("M13", lambda a, p: _high_block(a, p, 0.30, 0.0, 0.0)),
@@ -128,6 +127,41 @@ ERRORS: dict[str, tuple[str, Edit]] = {
     "SQ-03": ("M12", lambda a, p: _step(a, p, "M12")),
     "SQ-10": ("M02", lambda a, p: _early_feet(a, p, "M02", 16)),
 }
+
+
+def _fist_on_thigh(a: Ideal, p: np.ndarray) -> None:
+    """The palm centre 8.5 cm off the hip-knee line: half a thigh and half a fist, so the two touch."""
+    window, side = a.window("M05"), a.active("M05")
+    hip, knee, _ = LEG[side]
+    thigh = unit(p[window, knee] - p[window, hip])
+    above = unit(UP - np.sum(UP * thigh, axis=1, keepdims=True) * thigh)
+    first = ARM[side][3]
+    delta = (p[window, hip] + p[window, knee]) / 2.0 + 0.085 * above - p[window, first + 9]
+    for joint in (ARM[side][1], ARM[side][2], *range(first, first + 21)):
+        p[window, joint] += delta
+
+
+# The other side of every two-sided limit, with an error a body can make.
+OTHER_SIDE: dict[str, tuple[str, Edit]] = {
+    "HZ-01": ("READY", lambda a, p: a.move_foot(p, a.ready(), "left", outward=-0.20)),
+    "HZ-02": ("READY", lambda a, p: a.turn_foot(p, a.ready(), "right", -70.0)),
+    "AS-01": ("M02", lambda a, p: a.move_foot(p, a.whole("M02"), a.lead("M02"), forward=1.6 * a.foot)),
+    "AS-02": ("M01", lambda a, p: a.turn_foot(p, a.window("M01"), a.lead("M01"), -70.0)),
+    "AG-01": ("M05", lambda a, p: a.move_foot(p, a.whole("M05"), a.lead("M05"), forward=1.2 * a.foot)),
+    "AG-02": ("M05", lambda a, p: a.turn_foot(p, a.window("M05"), a.lead("M05"), -70.0)),
+    "AG-05": ("M05", lambda a, p: a.move_foot(p, a.window("M05"), a.lead("M05"), outward=-0.35)),
+    "AG-06": ("M05", lambda a, p: a.lean(p, a.window("M05"), -45.0)),
+    "AM-03": ("M05", _fist_on_thigh),
+    "AM-05": ("M01", lambda a, p: a.arm(p, a.window("M01"), "left", (0.05, 0.20, 1.10), (-0.25, 0.35, 0.95))),
+    "MA-03": ("M07", lambda a, p: a.arm(p, a.window("M07"), a.active("M07"), (0.10, 0.25, 1.25), (-0.25, 0.40, 1.38))),
+    "MA-04": ("M07", lambda a, p: a.arm(p, a.window("M07"), a.active("M07"), (0.20, 0.20, 1.05), (0.02, 0.40, 1.15))),
+    "MA-05": ("M07", lambda a, p: a.arm(p, a.window("M07"), a.active("M07"), (0.15, 0.40, 1.20), (0.02, 0.25, 1.38))),
+    "EM-04": ("M13", lambda a, p: _high_block(a, p, 0.0, 0.25, 0.0)),
+    "EM-05": ("M13", lambda a, p: _high_block(a, p, 0.0, 0.0, 0.25)),
+    "JR-04": ("M02", lambda a, p: a.arm(p, a.window("M02"), "right", (0.12, 0.28, 1.45), (0.0, 0.50, 1.65))),
+    "JR-05": ("M02", lambda a, p: a.arm(p, a.window("M02"), "right", (0.05, 0.28, 1.30), (-0.30, 0.45, 1.28))),
+}
+ONLY_TO_LOOK_AT = {"AM-03"}  # a fist touching the thigh is inside the allowance: boundary, never a candidate
 TIMED = {"G-05", "G-09"}  # durations: no pose can show them, tested on the timeline
 
 
@@ -164,6 +198,27 @@ def test_each_rule_finds_its_own_error(ideal: Ideal, catalogue: dict, rule_id: s
     assert result["score_effect"] is None and result["deduction_points"] is None
 
 
+def test_every_two_sided_limit_has_both_sides_tried(catalogue: dict) -> None:
+    assert set(OTHER_SIDE) == {rule["id"] for rule in catalogue["rules"] if rule["check"]["operator"] == "range"}
+
+
+@pytest.mark.parametrize("rule_id", sorted(OTHER_SIDE))
+def test_the_other_side_of_a_limit_is_found_too(ideal: Ideal, catalogue: dict, rule_id: str) -> None:
+    """A side no body can pass would be a check in name only (AD-069: MA-06, EM-03)."""
+    found = {}
+    for name, (movement, edit) in (("first", ERRORS[rule_id]), ("other", OTHER_SIDE[rule_id])):
+        points = ideal.points.copy()
+        edit(ideal, points)
+        found[name] = ideal.evaluate(catalogue, points)[movement, rule_id]
+    low, high = found["other"]["limits"]
+    sides = {name: "low" if result["value"] < low else "high" if result["value"] > high else "inside"
+             for name, result in found.items()}
+    assert set(sides.values()) == {"low", "high"}, sides
+    mode = next(rule["check"]["mode"] for rule in catalogue["rules"] if rule["id"] == rule_id)
+    expected = "boundary" if rule_id in ONLY_TO_LOOK_AT else DEVIATION if mode == DEVIATION else "candidate"
+    assert found["other"]["state"] == expected, (found["other"]["value"], found["other"]["uncertainty"])
+
+
 def test_a_performance_over_ninety_seconds_is_found(ideal: Ideal, catalogue: dict) -> None:
     rule = next(item for item in catalogue["rules"] if item["id"] == "G-09")
     ordered = sorted(ideal.segments.values(), key=lambda item: item["start_frame"])
@@ -181,11 +236,18 @@ def test_picture_limits_come_from_the_stored_readings(catalogue: dict) -> None:
     readings = load_picture_readings(RULES / "guideline_picture_readings.yaml")
     rules = {rule["id"]: rule for rule in catalogue["rules"]}
     pictures = {key for key, rule in rules.items() if rule["check"]["mode"] == "picture"}
-    assert set(readings) == pictures
+    assert set(readings) - pictures == {"MA-06"}  # read, but its limit lies beyond a wrist's reach (AD-069)
+    assert pictures <= set(readings)
     for rule_id, reading in readings.items():
         check = rules[rule_id]["check"]
-        assert (check["operator"], check["limits"]) == (reading["operator"], reading["limits"]), rule_id
         assert any(f"s.{page}" in rules[rule_id]["source"] for page in reading["pages"]), rule_id
+        if rule_id == "MA-06":
+            assert reading["limits"][0] + check["uncertainty"] > 95.0  # 67 +/- 14 degrees is a normal wrist
+        elif rule_id == "EM-03":  # a distance cannot be below zero, so the near side could never decide
+            assert reading["limits"][0] - check["uncertainty"] < 0.0
+            assert (check["operator"], check["limits"]) == ("max", reading["limits"][1:])
+        else:
+            assert (check["operator"], check["limits"]) == (reading["operator"], reading["limits"]), rule_id
     # A described form without its own picture borrows the limit of the picture that shows the same fault.
     borrowed = {
         "HZ-03": "AC-06", "AS-04": "AC-06", "AG-09": "AC-06", "HZ-06": "JR-06",
@@ -196,11 +258,11 @@ def test_picture_limits_come_from_the_stored_readings(catalogue: dict) -> None:
     assert rules["AC-11"]["check"]["limits"] == [max(abs(limit) for limit in readings["AG-06"]["limits"])]
 
 
-def test_only_one_pictured_error_is_left_unchecked(catalogue: dict) -> None:
+def test_two_pictured_errors_are_left_unchecked(catalogue: dict) -> None:
     pictured = {rule["id"]: rule["check"] for rule in catalogue["rules"] if rule["basis"] == "pictured_minor_2014"}
     assert len(pictured) == 26
     unchecked = {key: check["reason"] for key, check in pictured.items() if check["mode"] not in DECIDING_MODES}
-    assert unchecked == {"AM-04": "same_picture_as_another_rule"}
+    assert unchecked == {"AM-04": "same_picture_as_another_rule", "MA-06": "limit_beyond_body_reach"}
 
 
 def test_every_rule_that_only_measures_says_why(catalogue: dict) -> None:
@@ -219,7 +281,7 @@ KICK_RULES = {"AC-02", "AC-04", "AC-06", "AC-07", "AC-11"}  # read at the fastes
 # These angles cannot go below 0 or above 180 degrees, so their spread on a perfect pose is
 # too small; the allowance is the spread near the limit, worked out from the bone lengths.
 NEAR_LIMIT = {
-    "G-06": 13.7, "HZ-05": 13.7, "HZ-03": 6.4, "AS-04": 6.4, "AG-09": 6.4, "HZ-06": 17.6, "MA-06": 17.6,
+    "G-06": 13.7, "HZ-05": 13.7, "HZ-03": 6.4, "AS-04": 6.4, "AG-09": 6.4, "HZ-06": 17.6,
     "JR-03": 26.2, "JR-06": 17.6, "AC-02": 12.8, "AC-06": 12.8, "AC-07": 10.4,
 }
 
