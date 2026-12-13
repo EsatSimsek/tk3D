@@ -18,7 +18,7 @@ from src.artifact_contracts import (
     validate_artifact_manifest_binding,
     validate_run_quality_artifact,
 )
-from src.calibration_refinement import calibration_consistency_report
+from src.calibration_refinement import REFINED_CALIBRATION_MODE, calibration_consistency_report
 from src.camera_calibration import PRODUCTION_CALIBRATION_MODES, load_calibration_bundle, save_calibrations
 from src.coordinate_system import (
     ANALYSIS_COORDINATE_SYSTEM,
@@ -1283,9 +1283,15 @@ def _execute_multiview_pose(
     )
     if not quality_passed and not args.allow_low_quality_output:
         raise MultiviewQualityError(
-            (
-                "3D output failed production quality gates. Diagnostic files were kept, "
-                "but this run was not promoted as latest. Inspect run_quality_report.json."
+            quality_failure_message(
+                quality_checks,
+                observed_valid_body_ratio=observed_valid_body_ratio,
+                minimum_body_valid_ratio=minimum_body_valid_ratio,
+                empty_edges_sec=empty_recording_edges(body_valid, fps / max(args.stride, 1)),
+                calibration_consistency=calibration_consistency,
+                calibration_mode=calibration_mode,
+                calibration_path=calibrations_path,
+                run_root=output_paths["root"],
             ),
             result,
         )
@@ -1295,6 +1301,81 @@ def _execute_multiview_pose(
         else:
             mark_run_completed(output_paths["root"], session.session_id, run_id)
     return result
+
+
+def empty_recording_edges(body_valid: np.ndarray, fps: float) -> tuple[float, float, float]:
+    """Seconds at which the athlete is first and last there, and the recording's length.
+
+    A frame counts when at least half of the body joints have a 3D point for most of
+    half a second around it, so one good frame while walking in does not count.
+    """
+    present = (np.asarray(body_valid, dtype=bool).mean(axis=1) >= 0.5).astype(float)
+    window = min(max(1, int(round(0.5 * fps))), len(present))
+    steady = np.flatnonzero(np.convolve(present, np.ones(window) / window, mode="same")[:len(present)] > 0.5)
+    duration = len(present) / fps
+    if steady.size == 0:
+        return duration, duration, duration
+    return float(steady[0] / fps), float((steady[-1] + 1) / fps), duration
+
+
+def quality_failure_message(
+    quality_checks: dict[str, bool],
+    *,
+    observed_valid_body_ratio: float,
+    minimum_body_valid_ratio: float,
+    empty_edges_sec: tuple[float, float, float],
+    calibration_consistency: dict,
+    calibration_mode: str,
+    calibration_path: Path,
+    run_root: Path,
+) -> str:
+    """Name the gates that failed and, for a shifted calibration, the next command."""
+    lines = [
+        "3B çıktı kalite kapısından geçemedi. Dosyalar incelenmek üzere saklandı, sonuç olarak kullanılmadı.",
+    ]
+    needs_trim = False
+    if not quality_checks["production_ready_calibration"]:
+        lines.append("- Kalibrasyon gerçek bir kalibrasyon değil (yaklaşık veya sentetik).")
+    if not quality_checks["observed_body17_valid_ratio_at_least_minimum"]:
+        lines.append(
+            f"- Gövde eklemlerinin 3B bulunma oranı %{100 * observed_valid_body_ratio:.0f}; "
+            f"en az %{100 * minimum_body_valid_ratio:.0f} gerekir."
+        )
+        first, last, duration = empty_edges_sec
+        if first >= duration:
+            lines.append("  Sporcu kaydın hiçbir yerinde iki kamerada birden yeterince görünmüyor.")
+        elif first >= 0.5 or duration - last >= 0.5:
+            needs_trim = True
+            lines += [
+                f"  Sporcu yaklaşık {first:.1f}. saniyeden önce ve {last:.1f}. saniyeden sonra iki kamerada birden",
+                f"  yeterince görünmüyor (video {duration:.1f} sn). Kaydı yeni bir oturum adıyla, --start-sec ve --end-sec ile",
+                "  yalnız poomsae kısmını alarak yeniden hazırlayın.",
+            ]
+    if not quality_checks["calibration_consistent_with_recording"]:
+        failed = [pair for pair in calibration_consistency["pairs"] if not pair["passed"]]
+        for pair in failed:
+            lines.append(
+                f"- Kalibrasyon kayda uymuyor: {pair['cameras'][0]} ile {pair['cameras'][1]} arasında "
+                f"{abs(pair['signed_median_px']):.1f} piksel kayma var (sınır "
+                f"{calibration_consistency['max_abs_signed_epipolar_median_px']:g}). Eksik eklemlerin nedeni bu olabilir."
+            )
+        if calibration_mode == REFINED_CALIBRATION_MODE or len(calibration_consistency["pairs"]) != 1:
+            lines.append("  Kameraları yerlerinden oynatmadan yeniden kalibre edin.")
+        elif needs_trim:
+            # Frames of the athlete walking in and out would pull the correction off.
+            lines.append("  Önce kaydı kısaltıp yeniden çalıştırın; kayma sürerse düzeltme komutu o koşunun sonunda yazılır.")
+        else:
+            refined_path = calibration_path.with_name(f"{calibration_path.stem}_keypoint_refined_{run_root.name}.json")
+            lines += [
+                "  En iyisi kameraları oynatmadan yeniden kalibre etmektir. Kayıt tekrarlanamıyorsa kayma",
+                "  kaydın kendisinden düzeltilebilir (README 6.1):",
+                f'  python scripts\\refine_calibration_from_keypoints.py --calibration "{calibration_path}" '
+                f'--keypoints-2d "{run_root / "csv" / "vitpose_keypoints_2d_flat.csv"}" '
+                f"--reference-camera {failed[0]['cameras'][0]} --output \"{refined_path}\"",
+                f'  Sonra aynı analizi yeni bir --run-id ve şu ekle çalıştırın: --calibration "{refined_path}"',
+            ]
+    lines.append(f"Ayrıntı: {run_root / 'json' / 'run_quality_report.json'}")
+    return "\n".join(lines)
 
 
 def _run_crossview_2d_feedback(

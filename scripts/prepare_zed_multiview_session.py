@@ -24,6 +24,7 @@ from src.zed_svo import (
     common_timestamp_timeline,
     nearest_timestamp_indices,
     timestamp_mapping_report,
+    trim_timeline,
 )
 
 
@@ -43,6 +44,11 @@ def main() -> None:
         default="ffv1",
         help="FFV1 is lossless and recommended for highest-quality inference.",
     )
+    parser.add_argument(
+        "--start-sec", type=float,
+        help="Leave out everything before this time: the athlete must be fully visible in every camera.",
+    )
+    parser.add_argument("--end-sec", type=float, help="Leave out everything after this time (same clock as --start-sec).")
     parser.add_argument("--skip-sha256", action="store_true")
     args = parser.parse_args()
 
@@ -74,7 +80,11 @@ def main() -> None:
     output_fps = float(args.fps or min(item.fps for item in metadata))
     if output_fps > min(item.fps for item in metadata) + 1e-6:
         raise SystemExit("Output FPS cannot exceed the slowest source recording")
-    timeline = common_timestamp_timeline([item.timestamps_ns for item in metadata], output_fps)
+    common_timeline = common_timestamp_timeline([item.timestamps_ns for item in metadata], output_fps)
+    try:
+        timeline = trim_timeline(common_timeline, args.start_sec, args.end_sec)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     mappings = {
         item.serial_number: nearest_timestamp_indices(item.timestamps_ns, timeline)
         for item in metadata
@@ -208,6 +218,9 @@ def main() -> None:
             "timestamp_timeline_start_ns": int(timeline[0]),
             "timestamp_timeline_end_ns": int(timeline[-1]),
             "prepared_frame_count": int(timeline.size),
+            "untrimmed_frame_count": int(common_timeline.size),
+            "trimmed_start_sec": float((timeline[0] - common_timeline[0]) / 1e9),
+            "trimmed_end_sec": float((timeline[-1] - common_timeline[0]) / 1e9),
             "video_codec": args.codec,
             "depth_sources": depth_sources,
             "imu_usage": "gravity/orientation calibration; not framewise athlete motion correction",

@@ -50,6 +50,23 @@ def common_timestamp_timeline(
     return timeline[timeline <= end_ns]
 
 
+def trim_timeline(timeline_ns: np.ndarray, start_sec: float | None, end_sec: float | None) -> np.ndarray:
+    """Keep the part of a common timeline between two times, in seconds from its start."""
+    timeline = np.asarray(timeline_ns, dtype=np.int64)
+    duration = float(timeline[-1] - timeline[0]) / 1e9
+    start = 0.0 if start_sec is None else float(start_sec)
+    end = duration if end_sec is None else float(end_sec)
+    if not (np.isfinite(start) and np.isfinite(end)) or not 0.0 <= start < end:
+        raise ValueError("trim needs 0 <= start < end, in seconds")
+    if end > duration + 1e-6:
+        raise ValueError(f"trim end {end:g} s is after the end of the common recording ({duration:.2f} s)")
+    elapsed = (timeline - timeline[0]) / 1e9
+    kept = timeline[(elapsed >= start - 1e-6) & (elapsed <= end + 1e-6)]
+    if kept.size < 2:
+        raise ValueError("trim leaves fewer than two frames")
+    return kept
+
+
 def nearest_timestamp_indices(source_timestamps_ns: np.ndarray, target_timestamps_ns: np.ndarray) -> np.ndarray:
     source = np.asarray(source_timestamps_ns, dtype=np.int64)
     target = np.asarray(target_timestamps_ns, dtype=np.int64)

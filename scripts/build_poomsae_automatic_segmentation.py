@@ -28,6 +28,15 @@ from src.poomsae_scoring.fixation_review import build_fixation_review_html  # no
 from src.poomsae_scoring.fixation import build_fixation_review_binding  # noqa: E402
 
 
+def _workspace_path(path: Path) -> str:
+    """Repository-relative when possible, so that the readiness check can find and hash the file."""
+    resolved = path.resolve()
+    try:
+        return resolved.relative_to(ROOT).as_posix()
+    except ValueError:
+        return resolved.as_posix()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Build scoreless pose-driven movement and phase boundary diagnostics."
@@ -102,7 +111,7 @@ def main() -> None:
             source_binding={
                 "session_id": pose_payload.get("session_id"),
                 "run_id": pose_payload.get("run_id"),
-                "pose_file": pose_path.name,
+                "pose_file": _workspace_path(pose_path),
                 "pose_file_sha256": pose_sha256,
             },
             timeline_id=args.timeline_id or f"automatic-{pose_payload.get('run_id')}",

@@ -914,3 +914,28 @@ def test_judge_questionnaire_claims_nothing_and_stays_out_of_the_scoring_run(tmp
     )
     assert again.returncode != 0
     assert "üzerine yazılmayacak" in again.stderr
+
+
+def test_review_lists_the_automatic_movements_when_there_is_nothing_to_compare_with() -> None:
+    from src.poomsae_scoring.review_report import _automatic_segmentation_html
+
+    report = {
+        "summary": {"selected_movement_count": 2, "expected_movement_count": 2, "detected_candidate_count": 3},
+        "reference_comparison": {"movements": []},
+        "segments": [
+            {"movement_id": "M01", "start_frame": 10, "end_frame": 70, "anchors": {"fixation": 60}},
+            {"movement_id": "M02", "start_frame": 71, "end_frame": 120, "anchors": {}},
+        ],
+    }
+    stat, section = _automatic_segmentation_html(report, 60.0)
+    assert "2/2" in stat and "<code>M01</code>" in section and 'data-seek="1.000000"' in section
+    assert 'data-seek="2.000000"' in section and "—" in section
+    assert "farkı" not in stat + section
+
+
+def test_automatic_timeline_names_a_pose_file_the_readiness_check_can_open(tmp_path: Path) -> None:
+    from scripts.build_poomsae_automatic_segmentation import ROOT, _workspace_path
+
+    assert _workspace_path(ROOT / "outputs" / "a" / "pose.json") == "outputs/a/pose.json"
+    outside = tmp_path / "pose.json"
+    assert (ROOT / _workspace_path(outside)).resolve() == outside.resolve()

@@ -1078,6 +1078,8 @@ def _automatic_segmentation_html(
     ) or '<tr><td colspan="7">Karşılaştırılabilir otomatik segment bulunmadı.</td></tr>'
     selected = int(summary.get("selected_movement_count", 0))
     expected = int(summary.get("expected_movement_count", 0))
+    if not movement_rows:
+        return _unlabelled_segmentation_section(report, selected, expected, fps)
     anchor_mae = summary.get("phase_anchor_mae_frames")
     stat = (
         '<div class="stat"><span>Otomatik segment/faz</span>'
@@ -1092,6 +1094,31 @@ def _automatic_segmentation_html(
       en büyük faz farkı {_number(summary.get("phase_anchor_max_error_frames"), " kare")}.</p>
       <div class="metric-table-wrap"><table class="metric-table"><thead><tr><th>Hareket</th><th>Oto başlangıç</th><th>Referans başlangıç</th>
       <th>Başlangıç farkı</th><th>Oto fixation</th><th>Fixation farkı</th><th>Kanıt</th></tr></thead><tbody>{rows}</tbody></table></div>
+    </section>'''
+    return stat, section
+
+
+def _unlabelled_segmentation_section(
+    report: dict[str, Any], selected: int, expected: int, fps: float,
+) -> tuple[str, str]:
+    """A recording without hand labels has nothing to compare; show what was found."""
+    rows = []
+    for segment in report.get("segments", []):
+        fixation = segment.get("anchors", {}).get("fixation")
+        seek = float(segment["end_frame"] if fixation is None else fixation) / fps
+        rows.append(
+            f'''<tr><td><code>{_escape(segment["movement_id"])}</code></td><td>{int(segment["start_frame"])}</td>
+      <td>{int(segment["end_frame"])}</td><td>{"—" if fixation is None else int(fixation)}</td>
+      <td><button type="button" data-seek="{seek:.6f}">Videoda göster</button></td></tr>'''
+        )
+    body = "".join(rows) or '<tr><td colspan="5">Otomatik hareket bulunamadı.</td></tr>'
+    stat = f'<div class="stat"><span>Otomatik bulunan hareket</span><b>{selected}/{expected}</b></div>'
+    section = f'''<section class="section" id="automatic-segmentation"><h2>Otomatik bulunan hareketler</h2>
+      <div class="notice"><div>⏱</div><div><strong>Bu kayıtta elle işaretlenmiş zaman çizelgesi yok; sınırlar otomatiktir.</strong>
+      <p>{int(report.get("summary", {}).get("detected_candidate_count", 0))} hareket kümesi bulundu; {selected}/{expected} hareket seçildi.
+      Hareketlerin kimliği sıraya göre verilir. Videoda kontrol edin.</p></div></div>
+      <div class="metric-table-wrap"><table class="metric-table"><thead><tr><th>Hareket</th><th>Başlangıç karesi</th>
+      <th>Bitiş karesi</th><th>Teknik bitişi</th><th>Video</th></tr></thead><tbody>{body}</tbody></table></div>
     </section>'''
     return stat, section
 

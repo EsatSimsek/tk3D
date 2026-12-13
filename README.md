@@ -336,10 +336,14 @@ Write-Host "Poomsae tam çıktı: $((Resolve-Path "outputs\poomsae_1_zed2i_20260
 ### Yeni bir kaydı analiz etmek
 
 Yeni kayıtta elle etiketlenmiş zaman çizelgesi ve önceden üretilmiş 3B poz gerekmez.
-Kameralar kayıttan hemen önce, yerlerinden oynatılmadan kalibre edilmelidir. Önce SVO
+Kameralar kayıttan hemen önce, yerlerinden oynatılmadan kalibre edilmelidir. Sporcunun
+başı ve ayakları poomsae boyunca iki kamerada da kadrajın içinde kalmalıdır. Önce SVO
 dosyaları hazırlanır, sonra kaydın profili yazılır. İlk çalıştırma 3B pozu da üretir
 (GPU gerekir). Üç yolu ve oturum adını kendi kaydınıza göre değiştirin; ayak boyu
-sporcunundur, bilinmiyorsa `--foot-length-m 0.26 0.28` kısmını silin:
+sporcunundur, bilinmiyorsa `--foot-length-m 0.26 0.28` kısmını silin. `--start-sec` ve
+`--end-sec` poomsae'nin başladığı ve bittiği saniyelerdir (hazır duruşundan az önce, son
+hareketten az sonra). Sporcunun kadraja girdiği ve çıktığı kısım alınırsa koşu durur;
+kayıt yalnız poomsae'den oluşuyorsa ikisini de silin:
 
 ```powershell
 Set-Location "$env:USERPROFILE\Desktop\tk3D"
@@ -348,7 +352,7 @@ $ad = "poomsae_2"
 $fusion = "C:\kayit\fusion.json"
 $svo1 = "C:\kayit\kamera1.svo2"
 $svo2 = "C:\kayit\kamera2.svo2"
-python -m scripts.prepare_zed_multiview_session --session-id $ad --task-name taegeuk_1 --fusion-config $fusion --svo $svo1 $svo2
+python -m scripts.prepare_zed_multiview_session --session-id $ad --task-name taegeuk_1 --fusion-config $fusion --svo $svo1 $svo2 --start-sec 3 --end-sec 45
 if ($LASTEXITCODE -ne 0) { throw 'Kayıt hazırlanamadı.' }
 python scripts\create_poomsae_profile.py --session "outputs\$ad\source\session.yaml" --profile-id $ad --foot-length-m 0.26 0.28
 if ($LASTEXITCODE -ne 0) { throw 'Profil yazılamadı.' }
@@ -356,6 +360,10 @@ $runId = "ilk-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
 tk3d-poomsae --profile $ad --process-video --run-id $runId
 Write-Host "Çıktı: $((Resolve-Path "outputs\$ad\runs\$runId").Path)"
 ```
+
+Analiz "kalibrasyon kayda uymuyor" diyerek durursa kameralar kalibrasyondan sonra
+oynamıştır. Program kaymayı ve düzeltme komutunu ekrana yazar; ayrıntı
+[6.1](#61-kalibrasyon-kayıtla-uyuşmuyor) bölümündedir.
 
 Aynı pozla, videoyu yeniden işlemeden analiz için tamamlanan koşunun pozunu gösteren
 ikinci bir profil yazın (`--pose outputs\<ad>\runs\<run_id>\json\vitpose_session_3d.json`).

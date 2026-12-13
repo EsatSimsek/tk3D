@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from src.zed_svo import (
     absolute_camera_pose,
@@ -8,6 +9,7 @@ from src.zed_svo import (
     common_timestamp_timeline,
     nearest_timestamp_indices,
     timestamp_mapping_report,
+    trim_timeline,
 )
 
 
@@ -50,3 +52,14 @@ def test_camera_pose_is_inverted_for_world_projection() -> None:
     world_point = np.asarray([1.0, 2.0, 0.0, 1.0])
     projected = calibration.projection_matrix @ world_point
     assert np.allclose(projected[:2] / projected[2], [50.0, 40.0])
+
+
+def test_trim_keeps_only_the_asked_seconds_of_the_common_timeline() -> None:
+    timeline = 5_000_000_000 + np.arange(101, dtype=np.int64) * 100_000_000  # 10 s at 10 FPS
+    assert np.array_equal(trim_timeline(timeline, None, None), timeline)
+    kept = trim_timeline(timeline, 2.0, 7.5)
+    assert (kept[0] - timeline[0]) / 1e9 == 2.0 and (kept[-1] - timeline[0]) / 1e9 == 7.5
+    assert set(kept) <= set(timeline) and kept.size == 56
+    for start, end in ((-1.0, None), (5.0, 5.0), (6.0, 2.0), (None, 11.0), (float("nan"), None), (2.01, 2.05)):
+        with pytest.raises(ValueError):
+            trim_timeline(timeline, start, end)

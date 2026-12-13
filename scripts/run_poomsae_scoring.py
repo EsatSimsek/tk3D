@@ -89,11 +89,12 @@ def _print_summary(summary: dict[str, Any], summary_path: Path) -> None:
         f"ölçülemedi: {results['technique_rule_not_measurable_count']}"
     )
     print("Puan veya kesinti üretilmez.")
+    phase_mae = results["automatic_segmentation_phase_anchor_mae_frames"]
+    comparison = "" if phase_mae is None else f" · taslakla faz farkı {phase_mae} kare (doğruluk kanıtı değil)"
     print(
         "Otomatik hareket/faz önerisi: "
         f"{results['automatic_segmentation_selected_count']}/"
-        f"{results['automatic_segmentation_expected_count']} · "
-        f"taslakla faz farkı {results['automatic_segmentation_phase_anchor_mae_frames']} kare (doğruluk kanıtı değil)"
+        f"{results['automatic_segmentation_expected_count']}{comparison}"
     )
     print(
         "WholeBody ölçüm kapsamı: "

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -10,6 +12,8 @@ from src.multiview_application import (
     _repeat_array_for_video,
     _repeat_count,
     _target_sample_count,
+    empty_recording_edges,
+    quality_failure_message,
 )
 from scripts.setup_aist_test import DEFAULT_SEQUENCE, KNOWN_FRAME_OFFSETS
 from src.multiview_sync import global_frame_range, local_frame_for_global, synchronized_frame_map
@@ -117,3 +121,53 @@ def test_timestamp_sync_rejects_nonfinite_camera_fps() -> None:
             frame_counts={"cam_a": 10, "cam_b": 10},
             fps_by_camera={"cam_a": 30.0, "cam_b": float("nan")},
         )
+
+
+def _failure(mode: str = "zed_fusion_multiview", *, shifted: bool = True, ratio: float = 0.72,
+             edges: tuple[float, float, float] = (0.0, 12.0, 12.0)) -> str:
+    return quality_failure_message(
+        {
+            "production_ready_calibration": True,
+            "observed_body17_valid_ratio_at_least_minimum": ratio >= 0.9,
+            "calibration_consistent_with_recording": not shifted,
+        },
+        observed_valid_body_ratio=ratio,
+        minimum_body_valid_ratio=0.9,
+        empty_edges_sec=edges,
+        calibration_consistency={
+            "max_abs_signed_epipolar_median_px": 3.0,
+            "pairs": [{"cameras": ["cam_a", "cam_b"], "passed": not shifted, "signed_median_px": -10.01}],
+        },
+        calibration_mode=mode,
+        calibration_path=Path("outputs/s/calibration/cameras.json"),
+        run_root=Path("outputs/s/runs/first-01"),
+    )
+
+
+def test_shifted_calibration_failure_names_the_shift_and_the_next_command() -> None:
+    message = _failure()
+    assert "10.0 piksel" in message and "%72" in message
+    assert "refine_calibration_from_keypoints.py" in message and "--reference-camera cam_a" in message
+    assert message.count("cameras_keypoint_refined_first-01.json") == 2
+
+
+def test_failure_offers_no_second_correction_and_no_calibration_advice_without_a_shift() -> None:
+    again = _failure("zed_fusion_multiview_keypoint_refined")
+    assert "refine_calibration_from_keypoints.py" not in again and "yeniden kalibre edin" in again
+    only_ratio = _failure(shifted=False)
+    assert "alibrasyon" not in only_ratio and "%72" in only_ratio
+
+
+def test_failure_names_the_seconds_in_which_the_athlete_is_not_in_view() -> None:
+    valid = np.zeros((600, 17), dtype=bool)
+    valid[120:480] = True
+    valid[30] = True  # one frame while walking in is not the athlete being there
+    first, last, duration = empty_recording_edges(valid, 60.0)
+    assert duration == 10.0
+    assert first == pytest.approx(2.0, abs=0.05) and last == pytest.approx(8.0, abs=0.05)
+    message = _failure(shifted=False, edges=(first, last, duration))
+    assert "--start-sec" in message and "2.0. saniyeden önce" in message and "8.0. saniyeden sonra" in message
+    assert "--start-sec" not in _failure(shifted=False)
+    both = _failure(edges=(first, last, duration))
+    assert "Önce kaydı kısaltıp" in both and "refine_calibration_from_keypoints.py" not in both
+    assert "hiçbir yerinde" in _failure(shifted=False, edges=empty_recording_edges(np.zeros((10, 17), bool), 60.0))
