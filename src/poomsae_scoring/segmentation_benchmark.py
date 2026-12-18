@@ -18,6 +18,8 @@ SCENARIOS = (
     Scenario("no_hold_between_movements", seed=6, flow_after=(1, 3, 5, 9, 11), noise_m=0.010),
     Scenario("fast_and_slow_tempo", seed=7, tempo=(0.75, 1.35), noise_m=0.010),
     Scenario("truncated_after_m06", seed=8, movement_count=6, noise_m=0.010),
+    Scenario("left_out_m05", seed=9, noise_m=0.010, left_out=("M05",)),
+    Scenario("left_out_kick_m13", seed=10, noise_m=0.010, left_out=("M13",)),
 )
 EVENT_KEYS = ("start", "turn", "step", "weight_transfer", "execution", "kick_execution", "kick_apex",
               "rechamber", "landing", "punch_execution", "fixation")
@@ -52,6 +54,9 @@ def run_scenario(movements: list[dict[str, Any]], scenario: Scenario) -> dict[st
         "detected_movements": len(result["segments"]),
         "identity_and_count_correct": identity_ok,
         "selection_status": result["selection"]["status"],
+        "left_out_movement_ids": list(scenario.left_out),
+        "not_found_movement_ids": [key for key, row in result["movement_presence"].items() if row["status"] == "not_found"],
+        "unclear_movement_ids": [key for key, row in result["movement_presence"].items() if row["status"] == "unclear"],
         "events": {
             key: {
                 "count": len(values), "missing": missing[key],
@@ -73,5 +78,6 @@ def run_benchmark(movements: list[dict[str, Any]], scenarios: tuple[Scenario, ..
         "data_kind": "synthetic_kinematic_athlete_not_recording",
         "scenario_count": len(rows),
         "identity_and_count_correct": sum(row["identity_and_count_correct"] for row in rows),
+        "left_out_named_exactly": sum(row["not_found_movement_ids"] == row["left_out_movement_ids"] for row in rows),
         "scenarios": rows,
     }

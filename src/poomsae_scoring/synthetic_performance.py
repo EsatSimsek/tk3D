@@ -44,6 +44,8 @@ class Scenario:
     stray_start: bool = False
     long_pause_after: tuple[int, ...] = ()
     flow_after: tuple[int, ...] = field(default_factory=tuple)
+    # Movements the athlete leaves out (a skipped movement, an error the detector must name).
+    left_out: tuple[str, ...] = ()
 
 
 def _bump(frames: np.ndarray, start: float, end: float) -> np.ndarray:
@@ -80,7 +82,7 @@ def generate_performance(movements: list[dict[str, Any]], scenario: Scenario) ->
     """Points [t,133,3], quality arrays and the true event frames of each movement."""
     rng = np.random.default_rng(scenario.seed)
     count = scenario.movement_count or len(movements)
-    plan = movements[:count]
+    plan = [movement for movement in movements[:count] if movement["movement_id"] not in scenario.left_out]
     # Key states over time, filled movement by movement.
     events: list[dict[str, Any]] = []
     cursor = 0

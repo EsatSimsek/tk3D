@@ -48,6 +48,7 @@ REASON_LABELS = {
     "limit_beyond_body_reach": "hata resminin sınırı, ölçüm payıyla bedenin ulaşamayacağı kadar uzak",
     "local_foot_scale_not_measurable": "kayıttaki ayak ölçeği ölçülemedi",
     "movement_not_in_recording": "kayıtta yok",
+    "movement_not_found": "kayıtta bulunamadı; yapılmamış olabilir, videoda kontrol edin",
     "needs_audio": "ses gerekir",
     "needs_court_boundary": "alan sınırı gerekir",
     "needs_human_review": "insan incelemesi gerekir",

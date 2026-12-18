@@ -159,10 +159,16 @@ def build_review_html(
                        review_status=timeline_review_status(timeline, segment["movement_id"])["status"])
         for segment in timeline["segments"]
     )
+    not_found = timeline["coverage"].get("not_found_movement_ids", [])
     missing_cards = "".join(
-        f'<span class="missing-chip">{_escape(movement_id)} · {_escape(movement_by_id[movement_id]["display_name"])}</span>'
+        f'<span class="missing-chip">{_escape(movement_id)} · {_escape(movement_by_id[movement_id]["display_name"])}'
+        f'{" · bulunamadı" if movement_id in not_found else ""}</span>'
         for movement_id in missing
     )
+    missing_note = (
+        "Bulunamayan hareket yapılmamış olabilir ya da kayıt ondan sonra başlamış olabilir; videoda kontrol edin. "
+        if not_found else ""
+    ) + (f"Kayıt {observed[-1]} sonrasında devam etmiyor." if missing[len(not_found):] and observed else "")
     fixation_link = '<a href="#fixation-review">Otomatik sabitlemeler</a>' if automatic_segmentation_report and "fixation_candidates" in automatic_segmentation_report else ""
     blockers = readiness_report.get("blockers", [])
     blocker_html = "".join(
@@ -296,7 +302,7 @@ def build_review_html(
     {_detail_section("Presentation göstergeleri", presentation_section)}
   </div>
   <div class="two-col">
-    <section class="section"><h2>Kayıtta bulunmayan hareketler</h2><p style="margin-bottom:12px">Bunlar etiketleme hatası değildir; kaynak video M06 sonrasında devam etmiyor.</p><div class="missing-list">{missing_cards}</div></section>
+    <section class="section"><h2>Kayıtta bulunmayan hareketler</h2><p style="margin-bottom:12px">{_escape(missing_note) or "Eksik hareket yok."}</p><div class="missing-list">{missing_cards}</div></section>
     <section class="section"><h2>Puanlamayı kapalı tutan kapılar</h2><ul>{blocker_html}</ul></section>
   </div>
   <section class="section"><h2>Kaynaklar ve yorum sınırı</h2><p>{_escape(evidence_report.get("interpretation", ""))}</p><div class="sources">{sources}</div></section>
@@ -1103,15 +1109,23 @@ def _unlabelled_segmentation_section(
 ) -> tuple[str, str]:
     """A recording without hand labels has nothing to compare; show what was found."""
     rows = []
+    presence = report.get("movement_presence", {})
+    for movement_id, row in presence.items():
+        if row.get("status") == "not_found":
+            rows.append((movement_id, f'''<tr><td><code>{_escape(movement_id)}</code></td>
+      <td colspan="4">Bulunamadı: yapılmamış olabilir ya da kayıt ondan sonra başlamış olabilir. Videoda kontrol edin.</td></tr>'''))
     for segment in report.get("segments", []):
         fixation = segment.get("anchors", {}).get("fixation")
         seek = float(segment["end_frame"] if fixation is None else fixation) / fps
-        rows.append(
-            f'''<tr><td><code>{_escape(segment["movement_id"])}</code></td><td>{int(segment["start_frame"])}</td>
+        unclear = presence.get(segment["movement_id"], {}).get("status") == "unclear"
+        label = _escape(segment["movement_id"]) + (" · yapılıp yapılmadığı belirsiz" if unclear else "")
+        rows.append((segment["movement_id"],
+            f'''<tr><td><code>{label}</code></td><td>{int(segment["start_frame"])}</td>
       <td>{int(segment["end_frame"])}</td><td>{"—" if fixation is None else int(fixation)}</td>
       <td><button type="button" data-seek="{seek:.6f}">Videoda göster</button></td></tr>'''
-        )
-    body = "".join(rows) or '<tr><td colspan="5">Otomatik hareket bulunamadı.</td></tr>'
+        ))
+    # Movement ids sort in form order (M01 ... M18).
+    body = "".join(row_html for _key, row_html in sorted(rows)) or '<tr><td colspan="5">Otomatik hareket bulunamadı.</td></tr>'
     stat = f'<div class="stat"><span>Otomatik bulunan hareket</span><b>{selected}/{expected}</b></div>'
     section = f'''<section class="section" id="automatic-segmentation"><h2>Otomatik bulunan hareketler</h2>
       <div class="notice"><div>⏱</div><div><strong>Bu kayıtta elle işaretlenmiş zaman çizelgesi yok; sınırlar otomatiktir.</strong>

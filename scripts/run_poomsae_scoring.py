@@ -96,6 +96,16 @@ def _print_summary(summary: dict[str, Any], summary_path: Path) -> None:
         f"{results['automatic_segmentation_selected_count']}/"
         f"{results['automatic_segmentation_expected_count']}{comparison}"
     )
+    if coverage.get("not_found_movement_ids"):
+        print(
+            "Kayıtta bulunamayan hareket (yapılmamış olabilir, videoda kontrol edin; puan yok): "
+            + ", ".join(coverage["not_found_movement_ids"])
+        )
+    if coverage.get("unclear_movement_ids"):
+        print(
+            "Yapılıp yapılmadığından emin olunamayan hareket (videoda kontrol edin): "
+            + ", ".join(coverage["unclear_movement_ids"])
+        )
     print(
         "WholeBody ölçüm kapsamı: "
         f"{results['wholebody_measurable_metric_count']}/{results['wholebody_thresholded_metric_count']}"

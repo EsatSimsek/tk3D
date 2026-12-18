@@ -46,6 +46,7 @@ def main() -> None:
         events = row["events"]
         print(f"{row['scenario']:28s} {row['detected_movements']:2d}/{row['expected_movements']:2d} "
               f"identity={'ok' if row['identity_and_count_correct'] else 'WRONG'} "
+              f"not_found={','.join(row['not_found_movement_ids']) or '-'} "
               f"execution_mae={events.get('execution', {}).get('mae_frames')} "
               f"fixation_mae={events.get('fixation', {}).get('mae_frames')} "
               f"start_mae={events.get('start', {}).get('mae_frames')}")

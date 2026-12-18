@@ -245,3 +245,109 @@ def test_synthetic_benchmark_full_form_and_flowing_movements() -> None:
         assert events["kick_apex"]["max_abs_frames"] <= 4, name
         assert events["start"]["max_abs_frames"] <= 12, name
         assert events["turn"]["max_abs_frames"] <= 8, name
+
+
+def _gap_report() -> dict:
+    """M01, M02 and M04 found; M03 not."""
+    def segment(index: int, start: int) -> dict:
+        return {"sequence_index": index, "movement_id": f"M{index:02d}", "start_frame": start, "end_frame": start + 59,
+                "anchors": {"preparation": start, "execution": start + 30, "fixation": start + 40},
+                "confidence": 0.8, "direction_check": {"status": "match"}}
+    return {"frame_count": 400, "fps": 60.0, "segments": [segment(1, 10), segment(2, 80), segment(4, 150)]}
+
+
+def test_automatic_timeline_names_a_movement_that_was_not_found() -> None:
+    from pathlib import Path
+
+    import pytest
+    import yaml
+
+    from src.poomsae_scoring.automatic_segmentation import build_segmentation_timeline
+    from src.poomsae_scoring.contracts import ScoringContractError, validate_movement_timeline
+
+    root = Path(__file__).resolve().parents[1]
+    spec = yaml.safe_load((root / "config/scoring/poomsae/taegeuk_1_jang_v0_draft.yaml").read_text(encoding="utf-8"))
+    binding = {"session_id": "s1", "run_id": "r1", "pose_file": "pose.json", "pose_file_sha256": "0" * 64}
+    report = _gap_report()
+    report["segments"][2]["presence"] = {"status": "unclear", "margin_to_opposite": 1.0}
+    timeline = build_segmentation_timeline(report, spec, source_binding=binding, timeline_id="auto-gap")
+    coverage = timeline["coverage"]
+    assert coverage["not_found_movement_ids"] == ["M03"]
+    assert coverage["observed_movement_ids"] == ["M01", "M02", "M04"]
+    assert coverage["missing_movement_ids"][0] == "M03" and coverage["recording_scope"] == "partial_sequence"
+    assert "did not find M03" in coverage["source_end_reason"]
+    assert [segment["sequence_index"] for segment in timeline["segments"]] == [1, 2, 4]
+    # A movement whose presence is a close call is never a plain proposal.
+    assert timeline["segments"][2]["label_status"] == "ambiguous"
+    # A gap must be named; a cut-off end must not be.
+    unnamed = {**timeline, "coverage": {key: value for key, value in coverage.items() if key != "not_found_movement_ids"}}
+    with pytest.raises(ScoringContractError, match="not_found_movement_ids"):
+        validate_movement_timeline(unnamed, spec)
+    overstated = {**timeline, "coverage": {**coverage, "not_found_movement_ids": ["M03", "M05"]}}
+    with pytest.raises(ScoringContractError, match="not_found_movement_ids"):
+        validate_movement_timeline(overstated, spec)
+    # sequence_index is the movement's place in the form, not in the list.
+    renumbered = {**timeline, "segments": [{**segment, "sequence_index": index}
+                                           for index, segment in enumerate(timeline["segments"], start=1)]}
+    with pytest.raises(ScoringContractError, match="sequence_index"):
+        validate_movement_timeline(renumbered, spec)
+    # A recording that ends early still has no not-found list.
+    report["segments"] = report["segments"][:2]
+    prefix = build_segmentation_timeline(report, spec, source_binding=binding, timeline_id="auto-prefix")
+    assert "not_found_movement_ids" not in prefix["coverage"]
+
+
+def test_rules_of_a_movement_not_found_say_so() -> None:
+    from src.poomsae_scoring.rule_events import REASON_LABELS
+    from src.poomsae_scoring.technique_rules import _not_found
+
+    result = {"rule_id": "X", "state": "not_in_recording", "reason": "movement_not_in_recording"}
+    assert _not_found(result, True)["reason"] == "movement_not_found"
+    assert _not_found(result, False)["reason"] == "movement_not_in_recording"
+    measured = {"rule_id": "X", "state": "conforms", "reason": None}
+    assert _not_found(measured, True) == measured
+    assert "yapılmamış olabilir" in REASON_LABELS["movement_not_found"]
+
+
+def test_a_skipped_movement_is_not_found_and_a_full_form_has_none() -> None:
+    """Synthetic athlete: leaving out an arm technique or a kick movement is reported."""
+    from pathlib import Path
+
+    import yaml
+
+    from src.poomsae_scoring.segmentation_benchmark import SCENARIOS
+    from src.poomsae_scoring.synthetic_performance import generate_performance
+
+    root = Path(__file__).resolve().parents[1]
+    movements = yaml.safe_load(
+        (root / "config/scoring/poomsae/taegeuk_1_jang_v0_draft.yaml").read_text(encoding="utf-8"))["movements"]
+    clean = next(item for item in SCENARIOS if item.name == "clean_full_form")
+    flowing = next(item for item in SCENARIOS if item.name == "no_hold_between_movements")
+    for scenario, skipped in ((clean, "M05"), (clean, "M13"), (flowing, None)):
+        performed = [movement for movement in movements if movement["movement_id"] != skipped]
+        data = generate_performance(performed, scenario)
+        result = detect_automatic_segments(data["points"], fps=data["fps"], movements=movements, quality=data["quality"])
+        assert [segment["movement_id"] for segment in result["segments"]] == [row["movement_id"] for row in data["truth"]]
+        states = {key: row["status"] for key, row in result["movement_presence"].items()}
+        assert [key for key, state in states.items() if state != "performed"] == ([skipped] if skipped else [])
+        if skipped:
+            assert states[skipped] == "not_found"
+            # The movements around the gap keep their own technique completion.
+            truth = {row["movement_id"]: row["fixation"] for row in data["truth"]}
+            assert all(abs(segment["anchors"]["fixation"] - truth[segment["movement_id"]]) <= 3
+                       for segment in result["segments"])
+            index = int(skipped[1:])
+            assert [segment["sequence_index"] for segment in result["segments"]][index - 2:index] == [index - 1, index + 1]
+
+
+def test_review_page_lists_a_not_found_and_an_unclear_movement() -> None:
+    from src.poomsae_scoring.review_report import _automatic_segmentation_html
+
+    report = {**_gap_report(), "summary": {"selected_movement_count": 3, "expected_movement_count": 4},
+              "reference_comparison": {"movements": []},
+              "movement_presence": {"M01": {"status": "performed"}, "M02": {"status": "unclear"},
+                                    "M03": {"status": "not_found"}, "M04": {"status": "performed"}}}
+    _stat, section = _automatic_segmentation_html(report, 60.0)
+    assert "M02 · yapılıp yapılmadığı belirsiz" in section
+    assert section.index("<code>M02") < section.index("<code>M03") < section.index("<code>M04")
+    assert "Bulunamadı: yapılmamış olabilir" in section

@@ -371,6 +371,13 @@ ikinci bir profil yazın (`--pose outputs\<ad>\runs\<run_id>\json\vitpose_sessio
 Tekme kuralları tekme anında ölçülür. Video bu hatalarda tekme karesinde, diğerlerinde
 tekniğin bitişinde durur; hareket fotoğrafında ikisi de vardır.
 
+Hareketler kayıtta sırayla aranır. Sporcu bir hareketi atlarsa o hareket "kayıtta
+bulunamadı" diye yazılır; kuralları ölçülmez, puan etkisi yoktur. Program ayırt
+edemediğinde hareketi "yapılıp yapılmadığı belirsiz" diye işaretler. İkisini de videoda
+kontrol edin. Hareketler hiç duraksamadan birbirine bağlanırsa atlanan hareket
+kaçırılabilir. Kayıt hazır duruşundan sonra, poomsae'nin ortasından başlıyorsa
+hareketlere yanlış ad verilir: kaydı hazır duruşundan başlatın.
+
 Poomsae workflow'u ölçümler, otomatik segmentasyon önerileri, teknik teşhisler,
 işaretli video ve HTML inceleme ekranı üretir. Bunlar resmî hakem puanı değildir.
 

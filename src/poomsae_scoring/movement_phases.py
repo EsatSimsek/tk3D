@@ -478,6 +478,25 @@ STRIKE_SHARE = 0.5
 STRIKE_PENALTY = 2.0
 MAX_SKIPPED_ATOMS = 3
 AMBIGUITY_MARGIN = 1.0
+# A movement the athlete did not perform: it takes no atom, at a price above any single
+# cue contradiction, so a movement performed wrongly stays assigned (and wrong).
+OMIT_PENALTY = 4.0
+# The chamber of a technique can look like the movement before it (the other hand is in
+# front). Time tells them apart: an unbroken run of motion that lasts as long as one
+# technique holds one technique, and an early atom of it is its chamber. A run long
+# enough for two leaves the early atom alone.
+CHAMBER_PART_OF_RUN = 0.65
+ONE_TECHNIQUE_RUN_SHARE = (1.25, 1.5)
+CHAMBER_PENALTY = 14.0
+# Three or more atoms may also be a quick technique that flows into the next one: the
+# penalty then ties both readings and the movement is reported as unclear.
+CHAMBER_PENALTY_LONG_CHAIN = 9.5
+MINIMUM_MOTION_RUNS = 4
+# "Performed" or "not performed" is only stated when it beats the opposite by this much.
+PERFORMED_MARGIN = 2.0
+# A front kick raises the ankle; a step does not come near this share of the leg length.
+KICK_RAISE_LEG_SHARE = 0.45
+KICK_SCORE = (1.0, -3.0)
 LEAD_FOOT_MARGIN_M = 0.08
 ACTIVE_HAND_MARGIN_M = 0.08
 SPLIT_VALLEY_RATIO = 0.6
@@ -596,59 +615,132 @@ def spec_has_identity_cues(movements: list[dict[str, Any]]) -> bool:
     return any(value is not None for movement in movements for value in expected_cues(movement).values())
 
 
+def raised_foot(points: np.ndarray, low: int, high: int) -> str | None:
+    """The foot lifted to kicking height between two frames, or None."""
+    block = points[low:high + 1]
+    raised: dict[str, float] = {}
+    for side, hip, ankle in (("left", 11, 15), ("right", 12, 16)):
+        rise = centered_median(block[:, ankle, 2], 3) - float(np.nanmin(points[:, ankle, 2])) if np.any(
+            np.isfinite(points[:, ankle, 2])) else np.full(len(block), np.nan)
+        leg = np.linalg.norm(points[:, hip] - points[:, ankle], axis=1)
+        if np.any(np.isfinite(rise)) and np.any(np.isfinite(leg)):
+            raised[side] = float(np.nanmax(rise)) / max(float(np.nanpercentile(leg, 90)), 1e-9)
+    side = max(raised, key=raised.get) if raised else None
+    return side if side is not None and raised[side] >= KICK_RAISE_LEG_SHARE else None
+
+
+def _kick_gain(cues: list[dict[str, Any]], low: int, high: int, movement: dict[str, Any]) -> float:
+    """A kick belongs to the movement that names one, and to no other."""
+    if any("raised_foot" not in cue for cue in cues[low:high + 1]):
+        return 0.0
+    expected = any(item.get("technique_id") == "ap_chagi" for item in movement.get("techniques") or [])
+    seen = any(cue["raised_foot"] is not None for cue in cues[low:high + 1])
+    if expected:
+        return KICK_SCORE[0] if seen else KICK_SCORE[1]
+    return KICK_SCORE[1] if seen else 0.0
+
+
+def chamber_penalties(cues: list[dict[str, Any]]) -> tuple[list[float], float | None]:
+    """How much each atom, as the end of a movement, contradicts the recording's own pace."""
+    penalties = [0.0] * len(cues)
+    if any("start_frame" not in cue for cue in cues):
+        return penalties, None
+    runs: list[list[int]] = []
+    for index in range(len(cues)):
+        if index and cues[index - 1].get("continues_into_next"):
+            runs[-1].append(index)
+        else:
+            runs.append([index])
+    lengths = [cues[run[-1]]["completion_frame"] - cues[run[0]]["start_frame"] for run in runs]
+    if len(runs) < MINIMUM_MOTION_RUNS:
+        return penalties, None
+    typical = float(np.median(lengths))
+    for run, length in zip(runs, lengths, strict=True):
+        if length <= 0 or typical <= 0:
+            continue
+        certain, none = ONE_TECHNIQUE_RUN_SHARE
+        weight = float(np.clip((none - length / typical) / (none - certain), 0.0, 1.0))
+        for index in run[:-1]:
+            part = (cues[index]["completion_frame"] - cues[run[0]]["start_frame"]) / length
+            if part <= CHAMBER_PART_OF_RUN and not cues[index].get("hold_observed"):
+                penalties[index] = weight * (CHAMBER_PENALTY if len(run) == 2 else CHAMBER_PENALTY_LONG_CHAIN)
+    return penalties, typical
+
+
+# score, first atom, movement indices, atom groups, cue checks
+Reading = tuple[float, int, list[int], list[tuple[int, int]], list[dict[str, Any]]]
+
+
 def align_sequence(cues: list[dict[str, Any]], movements: list[dict[str, Any]]) -> tuple[list[tuple[int, int]], dict[str, Any]]:
-    """Map a prefix of the spec movements onto atom groups by dynamic programming.
+    """Map the spec movements, in order, onto atom groups by dynamic programming.
 
     Each movement takes one to ``MAX_MERGED_ATOMS`` consecutive atoms (a kick and its
     punch can show as two motion bursts); up to ``MAX_SKIPPED_ATOMS`` stray atoms may
     be skipped between movements at a cost; motion before the first and after the
-    last movement is free. The best total score wins; a different start or movement
-    count within ``AMBIGUITY_MARGIN`` marks the result ambiguous.
+    last movement is free. The best total score wins; a different reading within
+    ``AMBIGUITY_MARGIN`` marks the result ambiguous.
+
+    Whether each movement was performed is a second question, asked with two more
+    kinds of evidence: a kick belongs only to a movement that names one, and an early
+    atom of a motion run as long as one technique is a chamber, not a technique.
+    A movement is ``not_found`` only when leaving it out beats the best reading that
+    keeps it by ``PERFORMED_MARGIN``; the boundaries then come from the reading
+    without it. Otherwise the boundaries are those of the plain alignment and a close
+    call is reported as ``unclear``. ``movement_indices`` names the movement of each
+    group.
     """
-    n, count = len(cues), len(movements)
+    count = len(movements)
     expected = [expected_cues(movement) for movement in movements]
-    endings: list[tuple[float, int, int, list[tuple[int, int]], list[dict[str, Any]]]] = []
-    for first in range(n):
-        ready = cues[first]["ready_heading_deg"]
-        states: dict[int, tuple[float, list[tuple[int, int]], list[dict[str, Any]]]] = {first: (0.0, [], [])}
-        for position in range(count):
-            following: dict[int, tuple[float, list[tuple[int, int]], list[dict[str, Any]]]] = {}
-            for atom, (score, groups, checks) in states.items():
-                for skip in range(0, MAX_SKIPPED_ATOMS + 1 if position else 1):
-                    low = atom + skip
-                    for merge in range(MAX_MERGED_ATOMS):
-                        high = low + merge
-                        if high >= n:
-                            break
-                        gain, check = score_assignment(cues[high], expected[position], ready)
-                        side = expected[position]["active_hand"]
-                        if side is not None and merge:
-                            peaks = [cues[atom]["hand_peaks"].get(side) for atom in range(low, high + 1)]
-                            known = [value for value in peaks if value is not None]
-                            if known and (peaks[-1] is None or peaks[-1] < STRIKE_SHARE * max(known)):
-                                gain -= STRIKE_PENALTY
-                        total = score + gain - skip * SKIP_PENALTY - merge * MERGE_PENALTY
-                        if high + 1 not in following or total > following[high + 1][0]:
-                            following[high + 1] = (total, [*groups, (low, high)], [*checks, check])
-            if not following:
-                break
-            states = following
-            for score, groups, checks in states.values():
-                # Motion after the last movement is free only after a pause: an atom
-                # that continues straight on is part of that movement (or the next).
-                last = groups[-1][1]
-                if cues[last].get("continues_into_next"):
-                    score -= SKIP_PENALTY
-                endings.append((score, first, position + 1, groups, checks))
+    chambers, typical_run = chamber_penalties(cues)
+    cache: dict[tuple[bool, int, int, int, int], tuple[float, dict[str, Any]]] = {}
+
+    def gain(presence: bool, first: int, position: int, low: int, high: int) -> tuple[float, dict[str, Any]]:
+        key = (presence, first, position, low, high)
+        if key not in cache:
+            value, check = score_assignment(cues[high], expected[position], cues[first]["ready_heading_deg"])
+            side = expected[position]["active_hand"]
+            if side is not None and high > low:
+                peaks = [cues[atom]["hand_peaks"].get(side) for atom in range(low, high + 1)]
+                known = [peak for peak in peaks if peak is not None]
+                if known and (peaks[-1] is None or peaks[-1] < STRIKE_SHARE * max(known)):
+                    value -= STRIKE_PENALTY
+            if presence:
+                value += _kick_gain(cues, low, high, movements[position]) - chambers[high]
+            cache[key] = value - (high - low) * MERGE_PENALTY, check
+        return cache[key]
+
+    def plain(*args: int) -> tuple[float, dict[str, Any]]:
+        return gain(False, *args)
+
+    def with_presence(*args: int) -> tuple[float, dict[str, Any]]:
+        return gain(True, *args)
+
+    endings = _readings(cues, count, plain)
     if not endings:
         return [], {"status": "no_motion_episode", "method": "dynamic_programming_alignment"}
-    endings.sort(key=lambda row: row[0], reverse=True)
+    presence_best = _readings(cues, count, with_presence, omit=True)[0]
+    presence: list[dict[str, Any]] = []
+    for index in range(presence_best[2][-1] + 1):
+        performed = index in presence_best[2]
+        opposite = _readings(cues, count, with_presence, omit=True,
+                             **({"forbidden": frozenset({index})} if performed else {"required": index}))
+        difference = round(presence_best[0] - opposite[0][0], 3) if opposite else None
+        presence.append({
+            "movement_index": index,
+            "status": ("unclear" if difference is not None and difference < PERFORMED_MARGIN
+                       else "performed" if performed else "not_found"),
+            "margin_to_opposite": difference,
+        })
+    omitted = frozenset(row["movement_index"] for row in presence if row["status"] == "not_found")
+    if omitted:
+        endings = _readings(cues, count, plain, forbidden=omitted) or endings
     best = endings[0]
-    # A rival is a different reading of the recording: another movement count or
-    # other atoms completing the movements. Absorbing a stray atom into the first
-    # movement is the same reading.
-    signature = (best[2], tuple(group[1] for group in best[3]))
-    rival = next((row for row in endings[1:] if (row[2], tuple(group[1] for group in row[3])) != signature), None)
+    # A rival is a different reading of the recording: other movements or other atoms
+    # completing them. Absorbing a stray atom into the first movement is the same reading.
+    def reading(row: Reading) -> tuple:
+        return tuple(zip(row[2], (group[1] for group in row[3]), strict=True))
+
+    rival = next((row for row in endings[1:] if reading(row) != reading(best)), None)
     margin = None if rival is None else round(best[0] - rival[0], 3)
     mismatches = sum(check[key]["status"] == "mismatch" for check in best[4] for key in ("heading", "lead_foot", "active_hand"))
     status = ("ambiguous_alignment" if margin is not None and margin < AMBIGUITY_MARGIN
@@ -658,12 +750,57 @@ def align_sequence(cues: list[dict[str, Any]], movements: list[dict[str, Any]]) 
         "status": status,
         "score": round(best[0], 3),
         "margin_to_best_alternative": margin,
-        "alternative": None if rival is None else {"first_atom": rival[1], "movement_count": rival[2], "score": round(rival[0], 3)},
+        "alternative": None if rival is None else {"first_atom": rival[1], "movement_count": len(rival[2]),
+                                                   "movement_indices": list(rival[2]), "score": round(rival[0], 3)},
         "first_atom": best[1],
-        "movement_count": best[2],
+        "movement_count": len(best[2]),
+        "movement_indices": list(best[2]),
+        "omitted_movement_indices": sorted(index for index in omitted if index < best[2][-1]),
+        "movement_presence": [row for row in presence if row["movement_index"] <= best[2][-1]],
+        "typical_motion_run_frames": typical_run,
         "atom_groups": [list(group) for group in best[3]],
         "cue_mismatches": mismatches,
         "cue_checks": best[4],
         "weights": {"heading": HEADING_SCORE, "cue": CUE_SCORE, "assign_bonus": ASSIGN_BONUS,
-                    "skip_penalty": SKIP_PENALTY, "merge_penalty": MERGE_PENALTY},
+                    "skip_penalty": SKIP_PENALTY, "merge_penalty": MERGE_PENALTY, "omit_penalty": OMIT_PENALTY,
+                    "chamber_penalty": CHAMBER_PENALTY, "kick": KICK_SCORE},
     }
+
+
+def _readings(
+    cues: list[dict[str, Any]], count: int, gain: Any, *, omit: bool = False,
+    required: int | None = None, forbidden: frozenset[int] = frozenset(),
+) -> list[Reading]:
+    """Every best reading by its last movement and atom, highest score first.
+
+    With ``omit`` any movement may be left out at ``OMIT_PENALTY``; ``forbidden``
+    movements are always left out and ``required`` never is.
+    """
+    n = len(cues)
+    endings: list[Reading] = []
+    for first in range(n):
+        states: dict[int, Reading] = {first: (0.0, first, [], [], [])}
+        for position in range(count):
+            # Leaving this movement out keeps every state where it is.
+            leave_out = position in forbidden or (omit and position != required)
+            following: dict[int, Reading] = {
+                atom: (state[0] - OMIT_PENALTY, *state[1:]) for atom, state in states.items()} if leave_out else {}
+            for atom, (score, _first, taken, groups, checks) in states.items() if position not in forbidden else ():
+                for skip in range(0, MAX_SKIPPED_ATOMS + 1 if groups else 1):
+                    low = atom + skip
+                    for high in range(low, min(low + MAX_MERGED_ATOMS, n)):
+                        value, check = gain(first, position, low, high)
+                        total = score + value - skip * SKIP_PENALTY
+                        if high + 1 not in following or total > following[high + 1][0]:
+                            following[high + 1] = (total, first, [*taken, position], [*groups, (low, high)], [*checks, check])
+            states = following
+            for score, _first, taken, groups, checks in states.values():
+                if not taken or taken[-1] != position or (required is not None and required not in taken):
+                    continue
+                # Motion after the last movement is free only after a pause: an atom
+                # that continues straight on is part of that movement (or the next).
+                if cues[groups[-1][1]].get("continues_into_next"):
+                    score -= SKIP_PENALTY
+                endings.append((score, first, taken, groups, checks))
+    endings.sort(key=lambda row: row[0], reverse=True)
+    return endings

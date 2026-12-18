@@ -410,6 +410,7 @@ def validate_movement_timeline(
     spec_movements = {item["movement_id"]: item for item in spec["movements"]}
     normalized_segments: list[dict[str, Any]] = []
     previous_end = -1
+    previous_index = 0
     for expected_index, raw_segment in enumerate(segments, start=1):
         segment = _require_mapping(raw_segment, f"timeline segment {expected_index}")
         _require_exact_keys(
@@ -425,13 +426,16 @@ def validate_movement_timeline(
             },
             f"timeline segment {expected_index}",
         )
-        if segment["sequence_index"] != expected_index:
-            raise ScoringContractError("timeline sequence_index values must be contiguous and start at 1")
+        # sequence_index is the movement's place in the PoomsaeSpec. It runs 1, 2, 3...
+        # unless a movement was not found (coverage.not_found_movement_ids).
         movement_id = segment["movement_id"]
         if movement_id not in spec_movements:
             raise ScoringContractError(f"timeline references unknown movement_id: {movement_id}")
-        if spec_movements[movement_id]["sequence_index"] != expected_index:
+        if spec_movements[movement_id]["sequence_index"] <= previous_index:
             raise ScoringContractError("timeline movement order must match PoomsaeSpec")
+        if segment["sequence_index"] != spec_movements[movement_id]["sequence_index"]:
+            raise ScoringContractError("timeline movement order must match PoomsaeSpec: sequence_index is the spec's")
+        previous_index = segment["sequence_index"]
         start = _frame_index(segment["start_frame"], "start_frame", data["frame_count"])
         end = _frame_index(segment["end_frame"], "end_frame", data["frame_count"])
         if start > end:
@@ -476,7 +480,8 @@ def validate_movement_timeline(
     coverage = _require_mapping(data["coverage"], "MovementTimeline coverage")
     _require_exact_keys(
         coverage,
-        {"recording_scope", "observed_movement_ids", "missing_movement_ids", "source_end_reason"},
+        {"recording_scope", "observed_movement_ids", "missing_movement_ids", "source_end_reason"}
+        | ({"not_found_movement_ids"} if "not_found_movement_ids" in coverage else set()),
         "MovementTimeline coverage",
     )
     if coverage["recording_scope"] not in {"complete_performance", "partial_sequence"}:
@@ -495,8 +500,22 @@ def validate_movement_timeline(
         raise ScoringContractError("coverage.observed_movement_ids must exactly match timeline segments")
     if len(set(observed_ids + missing_ids)) != len(observed_ids) + len(missing_ids):
         raise ScoringContractError("MovementTimeline coverage movement ids cannot repeat")
-    if observed_ids + missing_ids != expected_ids:
+    not_found_ids = _require_string_list(
+        coverage.get("not_found_movement_ids", []),
+        "MovementTimeline coverage.not_found_movement_ids",
+    )
+    if sorted(observed_ids + missing_ids, key=lambda item: expected_ids.index(item) if item in expected_ids else -1) != expected_ids:
         raise ScoringContractError("MovementTimeline coverage must partition the ordered PoomsaeSpec movements")
+    if missing_ids != [item for item in expected_ids if item in missing_ids]:
+        raise ScoringContractError("MovementTimeline coverage.missing_movement_ids must follow the PoomsaeSpec order")
+    # A movement missing before the last observed one was not found in the recording
+    # (left out, or the recording starts after it); only the end may simply be cut off.
+    last_observed = expected_ids.index(observed_ids[-1]) if observed_ids else -1
+    gaps = [item for item in missing_ids if expected_ids.index(item) < last_observed]
+    if not_found_ids != gaps:
+        raise ScoringContractError(
+            "coverage.not_found_movement_ids must list exactly the missing movements before the last observed one"
+        )
     if coverage["recording_scope"] == "complete_performance":
         if missing_ids or coverage["source_end_reason"] is not None:
             raise ScoringContractError("complete_performance coverage cannot have missing movements or an end reason")
@@ -525,6 +544,7 @@ def validate_movement_timeline(
         **coverage,
         "observed_movement_ids": observed_ids,
         "missing_movement_ids": missing_ids,
+        **({"not_found_movement_ids": not_found_ids} if "not_found_movement_ids" in coverage else {}),
     }
     if "review" in data:
         data["review"] = validate_timeline_review_record(data["review"], data)

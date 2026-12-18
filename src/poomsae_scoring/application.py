@@ -816,6 +816,8 @@ def _build_summary(
             "timeline_review": timeline_review,
             "observed_movement_ids": coverage["observed_movement_ids"],
             "missing_movement_ids": coverage["missing_movement_ids"],
+            "not_found_movement_ids": coverage.get("not_found_movement_ids", []),
+            "unclear_movement_ids": automatic_summary.get("unclear_movement_ids", []),
         },
         "results": {
             "result_kind": "technique_rule_review_candidates",

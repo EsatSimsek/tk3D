@@ -24,7 +24,7 @@ from src.poomsae_scoring.fixation import (
     FixationParameters, build_fixation_timing_diagnostics, evaluate_fixation_candidates, prepare_fixation_signals,
 )
 from src.poomsae_scoring.movement_phases import (
-    FIRST_MOVEMENT_SEARCH_SEC, align_sequence, atom_cues, centered_median, movement_start, phase_anchors,
+    FIRST_MOVEMENT_SEARCH_SEC, align_sequence, atom_cues, centered_median, movement_start, phase_anchors, raised_foot,
     spec_has_identity_cues, split_atoms,
 )
 from src.scoring_readiness import adaptive_motion_threshold
@@ -90,6 +90,7 @@ def build_automatic_segmentation_diagnostics(
         "reference_review_status": reference_review,
         "accuracy_claim_allowed": False,
         "selected_scope_movement_ids": observed_ids,
+        "movement_presence": detection["movement_presence"],
         "detector": {
             "signal": SEGMENTATION_ENERGY_SIGNAL,
             "smoothing": "centered_nanmedian",
@@ -104,6 +105,8 @@ def build_automatic_segmentation_diagnostics(
             "detected_candidate_count": len(detection["candidate_episodes"]),
             "selected_movement_count": len(detection["segments"]),
             "movement_count_match": len(detection["segments"]) == len(observed_ids),
+            "not_found_movement_ids": [key for key, row in detection["movement_presence"].items() if row["status"] == "not_found"],
+            "unclear_movement_ids": [key for key, row in detection["movement_presence"].items() if row["status"] == "unclear"],
             "start_boundary_mae_frames": comparison["summary"]["start_boundary_mae_frames"],
             "end_boundary_mae_frames": comparison["summary"]["end_boundary_mae_frames"],
             "phase_anchor_mae_frames": comparison["summary"]["phase_anchor_mae_frames"],
@@ -133,6 +136,8 @@ def build_automatic_segmentation_diagnostics(
             "Sabitleme adayları el, ayak, pelvis ve gövdenin kalite kapılı hareket kanıtından önerilir. "
             "Elle işaretler doğru kabul edilmez ve dedektörü ayarlamak için kullanılmaz. "
             "Hareket kimliği kapsam sırasına dayalı varsayımdır; diğer fazlar yaklaşık önerilerdir. "
+            "Bulunamayan hareket yapılmamış olabilir ya da kayıt ondan sonra başlamış olabilir; "
+            "emin olunamayan hareket ayrıca işaretlenir. İkisi de videoda kontrol edilir, puan etkisi yoktur. "
             "Girdi zaman çizelgesi değiştirilmez. Kare farkları bu çizelgeyle uyumu gösterir; "
             "onay kaydı eksikse doğrulanmamış taslakla karşılaştırmadır. İnceleme kaydı bulunsa "
             "bile bu tek kayıt karşılaştırması bağımsız doğruluk, puan veya kesinti kanıtı değildir."
@@ -208,6 +213,10 @@ def detect_automatic_segments(
         following = next((other for other in episode_rows if other["start_frame"] > row["end_frame"]), None)
         cue["continues_into_next"] = following is not None and (
             int(following["start_frame"]) - int(row["end_frame"]) <= int(round(CONTINUATION_GAP_SEC * fps)))
+        cue["start_frame"] = int(row["start_frame"])
+        cue["hold_observed"] = evidence["status"] == "hold_observed"
+        cue["raised_foot"] = raised_foot(
+            observed, int(cues[-1]["completion_frame"]) if cues else 0, int(completion_frame))
         cues.append(cue)
     if not episode_rows:
         groups, selection = [], {"status": "no_motion_episode"}
@@ -220,6 +229,12 @@ def detect_automatic_segments(
         fallback_indices, fallback = _select_episode_sequence(episode_rows, len(movements), fps)
         selection = {**fallback, "alignment": selection}
         groups = [(index, index) for index in fallback_indices]
+    # The alignment may leave movements out; without it the movements are a prefix.
+    performed = [movements[index] for index in selection.get("movement_indices", range(len(groups)))]
+    presence = {
+        movements[row["movement_index"]]["movement_id"]: {key: row[key] for key in ("status", "margin_to_opposite")}
+        for row in selection.get("movement_presence", [])
+    }
     selection["selected_candidate_episode_ids"] = [index for low, high in groups for index in range(low, high + 1)]
 
     # Movement starts: the onset of the rise out of the stillest frame after the
@@ -248,7 +263,7 @@ def detect_automatic_segments(
     segments: list[dict[str, Any]] = []
     valid_signal_ratio = float(np.mean(np.isfinite(smoothed)))
     cue_checks = selection.get("cue_checks") or []
-    for index, (movement, (low_atom, high_atom)) in enumerate(zip(movements, groups, strict=False)):
+    for index, (movement, (low_atom, high_atom)) in enumerate(zip(performed, groups, strict=True)):
         start = int(starts[index]["onset_frame"])
         end = int(starts[index + 1]["onset_frame"]) - 1 if index + 1 < len(groups) else points.shape[0] - 1
         first_episode, episode = episode_rows[low_atom], episode_rows[high_atom]
@@ -266,7 +281,7 @@ def detect_automatic_segments(
         checks = cue_checks[index] if index < len(cue_checks) else None
         segments.append(
             {
-                "sequence_index": index + 1,
+                "sequence_index": movements.index(movement) + 1,
                 "movement_id": movement["movement_id"],
                 "start_frame": start,
                 "end_frame": end,
@@ -276,6 +291,7 @@ def detect_automatic_segments(
                 "anchor_methods": anchor_methods,
                 "phase_evidence": phase_evidence,
                 "identity_checks": checks,
+                "presence": presence.get(movement["movement_id"]),
                 "direction_check": None if checks is None else checks["heading"],
                 "alignment_status": selection["status"],
                 "confidence": confidence,
@@ -321,6 +337,7 @@ def detect_automatic_segments(
         "valid_signal_ratio": round(valid_signal_ratio, 6),
         "candidate_episodes": episode_rows,
         "selection": selection,
+        "movement_presence": presence,
         "segments": segments,
         "fixation_candidates": fixation_candidates,
         "fixation_timing_diagnostics": build_fixation_timing_diagnostics(signals, fixation_candidates),
@@ -618,12 +635,20 @@ def build_segmentation_timeline(
         raise ScoringContractError("automatic segmentation selected no movement; no timeline can be built")
     expected = [movement["movement_id"] for movement in spec["movements"]]
     observed = [segment["movement_id"] for segment in detected]
-    if observed != expected[: len(observed)]:
-        raise ScoringContractError("automatic movements must be a prefix of the PoomsaeSpec order")
-    missing = expected[len(observed):]
+    if observed != [item for item in expected if item in observed]:
+        raise ScoringContractError("automatic movements must follow the PoomsaeSpec order")
+    missing = [item for item in expected if item not in observed]
+    last = expected.index(observed[-1])
+    not_found = [item for item in missing if expected.index(item) < last]
+    reasons = []
+    if not_found:
+        reasons.append(f"Automatic segmentation did not find {', '.join(not_found)} before {observed[-1]}.")
+    if missing[len(not_found):]:
+        reasons.append(f"The recording ends after {observed[-1]}.")
     segments = []
     for segment in detected:
         check = (segment.get("direction_check") or {}).get("status")
+        unclear = (segment.get("presence") or {}).get("status") == "unclear"
         segments.append({
             "sequence_index": int(segment["sequence_index"]),
             "movement_id": segment["movement_id"],
@@ -631,7 +656,7 @@ def build_segmentation_timeline(
             "end_frame": int(segment["end_frame"]),
             "anchors": {phase: int(frame) for phase, frame in segment["anchors"].items() if frame is not None},
             "confidence": float(segment["confidence"]),
-            "label_status": "ambiguous" if check == "mismatch" else "provisional",
+            "label_status": "ambiguous" if check == "mismatch" or unclear else "provisional",
         })
     timeline = {
         "schema_version": 2,
@@ -649,9 +674,10 @@ def build_segmentation_timeline(
             "observed_movement_ids": observed,
             "missing_movement_ids": missing,
             "source_end_reason": (
-                f"Automatic segmentation found {len(observed)} of {len(expected)} movements; "
-                f"the recording ends after {observed[-1]}." if missing else None
+                f"Automatic segmentation found {len(observed)} of {len(expected)} movements. " + " ".join(reasons)
+                if missing else None
             ),
+            **({"not_found_movement_ids": not_found} if not_found else {}),
         },
         "segments": segments,
     }

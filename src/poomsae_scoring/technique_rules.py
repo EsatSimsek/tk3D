@@ -300,6 +300,7 @@ def evaluate_technique_rules(
         expected_pose_sha256=binding["pose_file_sha256"],
     )
     segments = {segment["movement_id"]: segment for segment in timeline["segments"]}
+    not_found = set(timeline["coverage"].get("not_found_movement_ids", []))
     ordered = sorted(segments.values(), key=lambda item: item["start_frame"])
     next_start = {a["movement_id"]: int(b["start_frame"]) for a, b in zip(ordered, ordered[1:], strict=False)}
     fps = float(timeline["fps"])
@@ -323,11 +324,12 @@ def evaluate_technique_rules(
         sections.append({
             "movement_id": movement["movement_id"], "movement_label": movement["display_name"],
             "present": segment is not None,
+            "not_found": movement["movement_id"] in not_found,
             "fixation_frame": None if ctx is None else ctx.fixation,
             "kick_frame": None if ctx is None or ctx.kick is None else ctx.anchors.get("kick_apex"),
             "blocks": sorted(blocks),
             "results": [
-                _evaluate(rule, ctx, gates, foot_length, blocks)
+                _not_found(_evaluate(rule, ctx, gates, foot_length, blocks), movement["movement_id"] in not_found)
                 for rule in catalogue["rules"] if rule_applies_to_movement(rule, movement)
             ],
         })
@@ -637,6 +639,13 @@ def _local_foot_length_cm(ctx: RuleContext, gates: dict[str, Any]) -> list[float
             return None
         lengths.append(100.0 * float(np.median(values)))
     return lengths
+
+
+def _not_found(result: dict[str, Any], not_found: bool) -> dict[str, Any]:
+    """A movement missing before the last one found was not found, not cut off."""
+    if not_found and result["state"] == "not_in_recording":
+        return {**result, "reason": "movement_not_found"}
+    return result
 
 
 def _evaluate_performance(rule: dict[str, Any], ordered: list[dict], fps: float, complete: bool) -> dict[str, Any]:
