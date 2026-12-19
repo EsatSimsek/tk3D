@@ -419,6 +419,26 @@ görüntüyle doğrulama yapılamaz. Çıktılar yeni run klasörüne yazılmal�
 komut var olan dosyanın üzerine yazmayı reddeder. Algoritmanın `confidence`
 değeri kalibre edilmiş doğruluk olasılığı değildir.
 
+### Bitiş anlarını kare şeridinde işaretlemek
+
+Her Poomsae koşusu `fixation_quality\end_moment_strips.html` sayfasını üretir; inceleme
+ekranında **Bitiş anlarını işaretle** bağlantısıyla açılır. Her hareket için vuran ya da
+bloklayan elin yakın plan kareleri iki kamerada alt alta durur. Tekniğin bittiği ilk
+kareyi tıklayın: el son yerine varmıştır, artık ilerlemez. Sağ/sol okla kare kare
+ilerleyebilir, emin değilseniz Shift ile aralık seçebilirsiniz. Sayfa otomatik sonucu
+göstermez. Kodunuzu yazıp **İşaretleri JSON indir** deyin; sonra farkları görün:
+
+```powershell
+Set-Location "$env:USERPROFILE\Desktop\tk3D"
+$run = "outputs\poomsae_1_zed2i_20260731_trimmed\runs\KOSU_ADI"
+$isaret = "$env:USERPROFILE\Downloads\bitis_anlari_KOD_tur-1.json"
+.\.venv312\Scripts\python.exe -m scripts.build_fixation_quality_workspace --report "$run\json\automatic_segmentation_report.json" --end-moment-labels $isaret
+```
+
+Komut yeni bir klasör açar ve `quality_report.html` yolunu yazar. Artı fark, otomatik
+bitişin işaretten geç olduğunu gösterir. Aynı kayıt yeniden analiz edilse de işaret
+dosyası geçerli kalır. İşaretler insan okumasıdır; otomatik sonucu ve puanı değiştirmez.
+
 ### Bağımsız işaretleme, kanıt denetimi ve sürüm karşılaştırması
 
 Ana inceleme sayfasında elle oluşturulmuş çizelge düğmeleri **Elle işaret**,

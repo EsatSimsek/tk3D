@@ -17,6 +17,24 @@ EVENT_KINDS = ("completion", "hold_onset", "hold_end", "no_hold", "uncertain")
 PREDICTION_FIELDS = {"completion": "completion_candidate_frame", "hold_onset": "fixation_frame", "hold_end": "hold_end_frame"}
 
 
+def _predictions(report: dict, kind: str) -> list[dict]:
+    """Automatic events of one kind.
+
+    "Completion" in the protocol is the technique reaching its final place: the frame the
+    rules read (the movement's fixation anchor, AD-052). The episode's exit from motion is
+    used only for reports that hold no movement.
+    """
+    segments = report.get("segments") or []
+    if kind == "completion" and segments:
+        rows = [(segment["movement_id"], (segment.get("anchors") or {}).get("fixation")) for segment in segments]
+    else:
+        rows = [(str(c["candidate_episode_id"]), c[PREDICTION_FIELDS[kind]]) for c in report["fixation_candidates"]]
+    found = [{"event_id": identifier, "frame": frame} for identifier, frame in rows if frame is not None]
+    if any(not _frame(row["frame"], report["frame_count"]) for row in found):
+        raise ScoringContractError("benchmark prediction frame outside recording")
+    return found
+
+
 def recording_binding(report: dict) -> dict:
     """Paths, candidate times and detector parameters never define recording identity."""
     sources = report["bindings"]
@@ -216,6 +234,7 @@ def build_fixation_benchmark(report: dict, annotations: list[dict], tolerances_m
     result = {
         "schema_version": 1, "recording_binding": binding, "status": "awaiting_independent_annotations",
         "reviewer_count": len(reviewer_ids), "annotation_count": len(annotations),
+        "completion_prediction_source": "movement_fixation_anchor" if report.get("segments") else "episode_motion_exit",
         "aggregation_unit": "annotation_round", "per_reviewer": [], "reviewer_agreement": [],
         "incomplete_reviewers": [a["reviewer"] for a in annotations if not a["coverage_complete"]],
         "nonblind_reviewers": [a["reviewer"] for a in annotations if not a["blinded_to_predictions"]],
@@ -232,9 +251,8 @@ def build_fixation_benchmark(report: dict, annotations: list[dict], tolerances_m
         row = {"reviewer": a["reviewer"], "annotation_round": _annotation_round(a), "blinded_to_predictions": a["blinded_to_predictions"],
                "athlete_id": a["athlete_id"], "session_id": a["session_id"], "coverage": a["coverage"],
                "excluded_uncertain_frames": len(excluded), "evaluable_frames": evaluable, "metrics": {}}
-        for kind, field in PREDICTION_FIELDS.items():
-            all_predictions = [{"event_id": str(c["candidate_episode_id"]), "frame": c[field]}
-                               for c in report["fixation_candidates"] if c[field] is not None]
+        for kind in PREDICTION_FIELDS:
+            all_predictions = _predictions(report, kind)
             values = []
             for tolerance in tolerances:
                 guard = _guarded_exclusion(excluded, start, end, tolerance)
