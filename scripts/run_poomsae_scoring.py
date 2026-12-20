@@ -116,6 +116,13 @@ def _print_summary(summary: dict[str, Any], summary_path: Path) -> None:
         f"{results.get('automatic_fixation_unresolved_count', 0)} çözümlenmemiş aday. "
         "Elle etiketler dedektörün doğrusu kabul edilmez."
     )
+    holds = results.get("image_hold_by_movement")
+    if holds:
+        groups = {label: [movement for movement, status in holds.items() if status == key]
+                  for key, label in (("held", "durdu"), ("not_held", "durmadı"))}
+        groups["emin değil"] = [movement for movement, status in holds.items() if status not in {"held", "not_held"}]
+        print("Bitişten sonra durma (videodan, puan yok): "
+              + " · ".join(f"{label}: {', '.join(found)}" for label, found in groups.items() if found))
     print(
         "Presentation ölçülebilir proxy: "
         f"{results['presentation_measurable_proxy_count']}/"

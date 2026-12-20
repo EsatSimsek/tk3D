@@ -439,6 +439,15 @@ Komut yeni bir klasör açar ve `quality_report.html` yolunu yazar. Artı fark, 
 bitişin işaretten geç olduğunu gösterir. Aynı kayıt yeniden analiz edilse de işaret
 dosyası geçerli kalır. İşaretler insan okumasıdır; otomatik sonucu ve puanı değiştirmez.
 
+### Bitişten sonra durma
+
+Her koşu, sporcunun her bitişten sonra durup durmadığını iki kameranın piksel
+hareketinden ölçer. Sonuç konsolda, inceleme ekranının teknik ayrıntılarında **Bitişten
+sonra durma** başlığında ve `fixation_quality\image_hold.json` dosyasındadır. "Durdu"
+demek için eller, ayaklar ve gövde iki kamerada birlikte en az 0,10 saniye yavaş
+kalmalıdır. Sınıra yakın sonuç "emin değil", ölçülemeyen bölüm "görüntü yetersiz" yazılır.
+Düz renkli giysi hareketi gizleyebilir. Sınırlar uzman onaylı değildir; hata veya puan üretmez.
+
 ### Bağımsız işaretleme, kanıt denetimi ve sürüm karşılaştırması
 
 Ana inceleme sayfasında elle oluşturulmuş çizelge düğmeleri **Elle işaret**,

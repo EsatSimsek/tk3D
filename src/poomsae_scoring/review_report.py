@@ -8,6 +8,7 @@ from typing import Any
 from src.poomsae_scoring.report_style import REPORT_CSS
 from src.poomsae_scoring.rule_events import EVENT_KINDS, STATE_LABELS, format_value, reason_label
 from src.poomsae_scoring.timeline_review import timeline_review_status
+from src.poomsae_scoring.image_hold import image_hold_section
 from src.poomsae_scoring.fixation_review import FIXATION_REVIEW_JS, fixation_review_section
 
 from src.poomsae_scoring.decision_evidence import (
@@ -78,6 +79,7 @@ def build_review_html(
     fixation_quality_urls: dict[str, str | None] | None = None,
     technique_rules_report: dict[str, Any] | None = None,
     technique_rule_picture_urls: dict[str, str] | None = None,
+    image_hold_report: dict[str, Any] | None = None,
 ) -> str:
     """Build a self-contained, synchronized two-camera review page.
 
@@ -295,6 +297,7 @@ def build_review_html(
   <div id="details"><h2>Teknik ayrıntılar</h2>
     <details class="report-detail"><summary>Ölçüm kapsamı ve teşhis özeti<small>Raporlanan tüm göstergeler</small></summary><div class="stats">{wholebody_stat}{categorical_stat}{technical_stat}{accuracy_diagnostic_stat}{presentation_stat}{automatic_stat}</div></details>
     {_detail_section("Hareket ve faz sınırları", automatic_section)}
+    {_detail_section("Bitişten sonra durma", image_hold_section(image_hold_report))}
     {_detail_section("WholeBody ölçümleri", wholebody_section)}
     {_detail_section("Hareket ve duruş kimliği", categorical_section)}
     {_detail_section("Hareket bazlı teknik uygunluk", technical_section)}

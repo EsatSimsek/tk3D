@@ -28,6 +28,7 @@ from src.poomsae_scoring.fixation_annotation import build_independent_annotation
 from src.poomsae_scoring.fixation_audit import attach_camera_audit, build_fixation_audit  # noqa: E402
 from src.poomsae_scoring.fixation_experiments import build_fixation_sensitivity  # noqa: E402
 from src.poomsae_scoring.fixation_validation import annotation_template, build_fixation_benchmark, recording_binding, validate_dataset_split  # noqa: E402
+from src.poomsae_scoring.image_hold import build_image_hold_report, image_hold_section  # noqa: E402
 from src.poomsae_scoring.report_style import REPORT_CSS  # noqa: E402
 
 
@@ -73,7 +74,7 @@ def _end_moment_html(comparison: dict, has_page: bool) -> str:
             f'<p>Karşılaştırılan kare, kuralların okuduğu bitiş anıdır. İşaretler insan okumasıdır; kesin doğru sayılmaz ve otomatik sonucu değiştirmez.</p>{body}</section>')
 
 
-def _quality_html(audit: dict, benchmarks: list[dict], sensitivity: dict, end_comparison: dict, has_strips: bool) -> str:
+def _quality_html(audit: dict, benchmarks: list[dict], sensitivity: dict, end_comparison: dict, has_strips: bool, image_hold: dict | None) -> str:
     def display(value):
         return "—" if value is None else f"{value:.3f}"
 
@@ -113,6 +114,7 @@ def _quality_html(audit: dict, benchmarks: list[dict], sensitivity: dict, end_co
     return f'''<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TK3D — Sabitleme kalite incelemesi</title><style>{REPORT_CSS}td,th{{padding:.6rem}}</style></head><body><main>
 <header><h1>Sabitleme kalite incelemesi</h1><p>{audit['frame_count']} kare · {audit['fps']} FPS</p><a href="blind_annotation.html">Bağımsız işaretleme ekranını aç</a></header>
 {_end_moment_html(end_comparison, has_strips)}
+{image_hold_section(image_hold)}
 <section class="section"><h2>Kaynak kanıtı</h2><p>BODY-17 geçerli oranı %{audit['body17_valid_ratio'] * 100:.1f}; bütün hareket kanallarının birlikte gözlenebilirliği %{audit['all_components_valid_ratio'] * 100:.1f}.</p><p>Kalite maskesinin ret kararı, kamera sayısı ve reprojection geçse de korunur. Tablodaki süreler hareketten çıkış adayından sonraki gözleme aittir. Sabit duruş için en az {audit['minimum_hold_sec']:.3f} sn ortak kanıt gerekir. Ayrıntılı eklem/kare ret aralıkları <a href="fixation_audit.json">JSON raporundadır</a>.</p>
 <div class="metric-table-wrap"><table><thead><tr><th>Aday</th><th>Kare aralığı</th><th>Durum</th><th>En uzun ortak gözlem</th><th>En uzun ortak düşük hareket</th><th>Kaynak ret nedenleri / kare sayısı</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div></section>
 <section class="section"><h2>Eşik duyarlılığı</h2><p>Aynı pose, hareket kümeleri, filtre ve kalite maskesi üzerinde {sensitivity['configuration_count']} deney yapıldı. Bekleme süresi %75/%100/%125; hareket eşikleri %80/%100/%120 oranında denendi. Destek veren deney sayısı doğruluk olasılığı değildir; kare aralığı güven aralığı değildir. Varsayılanlar değiştirilmedi.</p><table><thead><tr><th>Aday</th><th>V1 karesi</th><th>Kararlı duruş veren deney</th><th>Deneylerdeki kare aralığı</th><th>V1 kararından farklı deney</th></tr></thead><tbody>{sensitivity_rows}</tbody></table><p><a href="fixation_sensitivity.json">Deneylerin parametreleri ve tüm sonuçları</a></p></section>
@@ -199,12 +201,18 @@ def main() -> None:
                                            "split_plan": {"path": str(args.split_plan.resolve()), "sha256": sha256_file(args.split_plan)} if args.split_plan else None})
         relative = {name: quote(Path(os.path.relpath(path, output)).as_posix(), safe="/") for name, path in video_paths.items()}
         (output / "blind_annotation.html").write_text(build_independent_annotation_html(binding, relative), encoding="utf-8")
+        image_hold = None
+        if has_2d:
+            image_hold = {**build_image_hold_report(primary, video_paths, csv_path),
+                          "source": {"report_sha256": sha256_file(paths[0]), "videos": end_binding["video_sha256"],
+                                     "keypoints_2d_sha256": sha256_file(csv_path)}}
+            _write(output / "image_hold.json", image_hold)
         if has_2d and windows:
             images = extract_strips(video_paths, wrist_track(csv_path, video_paths, binding["frame_count"]), windows, output / "strips")
             (output / "end_moment_strips.html").write_text(build_strip_html(end_binding, windows, images), encoding="utf-8")
         _write(output / "end_moment_comparison.json", end_comparison)
         (output / "quality_report.html").write_text(
-            _quality_html(audit, benchmarks, sensitivity, end_comparison, has_2d and bool(windows)), encoding="utf-8")
+            _quality_html(audit, benchmarks, sensitivity, end_comparison, has_2d and bool(windows), image_hold), encoding="utf-8")
         state["status"] = "completed"
     except Exception:
         state["status"] = "failed"

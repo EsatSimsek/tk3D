@@ -31,6 +31,7 @@ def main() -> None:
     parser.add_argument("--fixation-quality-url")
     parser.add_argument("--independent-fixation-url")
     parser.add_argument("--end-moment-url")
+    parser.add_argument("--image-hold", help="image_hold.json of the same run")
     parser.add_argument("--run-history-url")
     parser.add_argument("--analysis-run-id", help="Analysis run identity (distinct from the source pose run).")
     parser.add_argument("--video-a", required=True)
@@ -74,6 +75,8 @@ def main() -> None:
         inputs["technical_conformance"] = _resolve(args.technical_conformance)
     if args.presentation_diagnostics:
         inputs["presentation_diagnostics"] = _resolve(args.presentation_diagnostics)
+    if args.image_hold:
+        inputs["image_hold"] = _resolve(args.image_hold)
     if args.automatic_segmentation:
         inputs["automatic_segmentation"] = _resolve(args.automatic_segmentation)
     extra_videos: list[tuple[str, Path]] = []
@@ -170,6 +173,7 @@ def main() -> None:
                                "Bağımsız işaretleme": args.independent_fixation_url},
         technique_rules_report=technique_rules,
         technique_rule_picture_urls=picture_urls,
+        image_hold_report=_read_json(inputs["image_hold"]) if "image_hold" in inputs else None,
     )
 
     output.parent.mkdir(parents=True, exist_ok=True)

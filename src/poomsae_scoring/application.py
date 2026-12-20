@@ -457,6 +457,7 @@ def _execute_workflow(
         "--fixation-quality-url", "../fixation_quality/quality_report.html",
         "--independent-fixation-url", "../fixation_quality/blind_annotation.html",
         *(("--end-moment-url", "../fixation_quality/end_moment_strips.html") if outputs["end_moment_strips"].is_file() else ()),
+        *(("--image-hold", outputs["image_hold"]) if outputs["image_hold"].is_file() else ()),
         "--run-history-url",
         "run_history.html",
         "--analysis-run-id",
@@ -841,6 +842,10 @@ def _build_summary(
             ),
             "automatic_fixation_observed_count": int(automatic_summary.get("fixation_observed_count", 0)),
             "automatic_fixation_unresolved_count": int(automatic_summary.get("fixation_unresolved_count", 0)),
+            "image_hold_by_movement": (
+                {row["movement_id"]: row["status"] for row in _read_json(outputs["image_hold"])["movements"]}
+                if "image_hold" in outputs and outputs["image_hold"].is_file() else None
+            ),
             "automatic_segmentation_movement_count_match": bool(
                 automatic_summary.get("movement_count_match", False)
             ),
@@ -881,6 +886,7 @@ def _output_paths(run_root: Path) -> dict[str, Path]:
         "fixation_quality_report": run_root / "fixation_quality" / "quality_report.html",
         "independent_fixation_annotation": run_root / "fixation_quality" / "blind_annotation.html",
         "end_moment_strips": run_root / "fixation_quality" / "end_moment_strips.html",
+        "image_hold": run_root / "fixation_quality" / "image_hold.json",
         "fixation_audit": run_root / "fixation_quality" / "fixation_audit.json",
         "fixation_benchmark": run_root / "fixation_quality" / "fixation_benchmark.json",
         "fixation_sensitivity": run_root / "fixation_quality" / "fixation_sensitivity.json",
