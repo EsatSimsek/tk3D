@@ -845,3 +845,35 @@ def test_without_a_direction_reference_direction_rules_do_not_decide(
         assert results["M07", rule_id]["state"] == "not_measurable"
     assert results["M07", "MA-05"]["state"] == "conforms"
     assert _candidates(report) == set()
+
+
+def test_rules_stay_silent_at_an_end_moment_that_was_not_seen(performance: Performance, catalogue: dict) -> None:
+    timeline, segments = performance.timeline, performance.timeline["segments"]
+    marked = [{**item, "end_moment": "not_seen"} if item["movement_id"] == "M14" else item for item in segments]
+    before = _results(performance.evaluate(catalogue))
+    performance.timeline = {**timeline, "segments": marked}
+    try:
+        results = _results(performance.evaluate(catalogue))
+    finally:
+        performance.timeline = timeline
+    changed = {key: item for key, item in results.items() if item != before[key]}
+    assert changed and {movement for movement, _rule in changed} == {"M14"}
+    assert {(item["state"], item["reason"]) for item in changed.values()} == {("not_measurable", "end_moment_not_seen")}
+    # The kick is read at its own moment and keeps its measurement.
+    assert results["M14", "AC-02"] == before["M14", "AC-02"] and results["M14", "AC-02"]["state"] == "measured_only"
+
+
+def test_without_the_first_movement_there_is_no_ready_stance(performance: Performance, catalogue: dict) -> None:
+    spec, timeline = performance.spec, performance.timeline
+    names = [item["movement_id"] for item in spec["movements"]]
+    late = {**timeline, "segments": timeline["segments"][6:], "coverage": {
+        "recording_scope": "partial_sequence", "observed_movement_ids": names[6:], "missing_movement_ids": names[:6],
+        "not_found_movement_ids": names[:6], "source_end_reason": "The recording starts at M07."}}
+    shape = performance.points.shape[:2]
+    pose = {"keypoints_3d_world": performance.points, "reliability_valid_mask": np.ones(shape, dtype=bool),
+            "used_cameras": np.full(shape, 2), "reprojection_error": np.ones(shape)}
+    envelope = derive_athlete_local_direction_reference(pose, spec, late, load_technical_accuracy_profile(PROFILE_PATH))
+    assert envelope["reference"] is None  # forward is read from M01's ready stance only
+    report = evaluate_technique_rules(pose, spec, late, catalogue, direction_reference=None)
+    ready = next(section for section in report["sections"] if section["movement_id"] == "READY")
+    assert ready["present"] is False and _candidates(report) == set()

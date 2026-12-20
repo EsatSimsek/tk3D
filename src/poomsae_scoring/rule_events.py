@@ -47,6 +47,7 @@ REASON_LABELS = {
     "insufficient_valid_landmarks_or_anchors": "nokta veya faz kanıtı yetersiz",
     "limit_beyond_body_reach": "hata resminin sınırı, ölçüm payıyla bedenin ulaşamayacağı kadar uzak",
     "local_foot_scale_not_measurable": "kayıttaki ayak ölçeği ölçülemedi",
+    "end_moment_not_seen": "tekniğin bitişi görülemedi; noktalar o anda kayıp",
     "movement_not_in_recording": "kayıtta yok",
     "movement_not_found": "kayıtta bulunamadı; yapılmamış olabilir, videoda kontrol edin",
     "needs_audio": "ses gerekir",

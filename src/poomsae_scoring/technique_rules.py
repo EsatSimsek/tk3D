@@ -307,7 +307,9 @@ def evaluate_technique_rules(
     foot_reference, trunk_reference = _skeleton_foot_length(arrays), _skeleton_trunk_length(arrays)
 
     sections: list[dict[str, Any]] = []
-    ready = _ready_context(arrays, ordered, direction, fps, gates, foot_reference, trunk_reference)
+    # Only the stance before the form's first movement is the ready stance.
+    opens = bool(ordered) and ordered[0]["movement_id"] == spec["movements"][0]["movement_id"]
+    ready = _ready_context(arrays, ordered, direction, fps, gates, foot_reference, trunk_reference) if opens else None
     head = {} if ready is None else ready_head(ready)
     ready_rules = [rule for rule in catalogue["rules"] if rule["applies_to"]["scope"] == "ready"]
     sections.append({
@@ -321,6 +323,8 @@ def evaluate_technique_rules(
             foot_reference, trunk_reference, head,
         )
         blocks = {} if ctx is None else _movement_blocks(ctx, gates)
+        if segment is not None and segment.get("end_moment") == "not_seen":
+            blocks["end_moment"] = "end_moment_not_seen"
         sections.append({
             "movement_id": movement["movement_id"], "movement_label": movement["display_name"],
             "present": segment is not None,
@@ -531,7 +535,9 @@ def _evaluate(
     if check["params"]:
         ctx = replace(ctx, params=check["params"])
     blocked = next(
-        (blocks[name] for name, needed in (("feet_order", measure.needs_feet_order), ("facing", measure.needs_facing))
+        (blocks[name] for name, needed in (
+            # Everything but the kick is read at the end moment.
+            ("end_moment", not measure.at_kick), ("feet_order", measure.needs_feet_order), ("facing", measure.needs_facing))
          if needed and name in blocks), None,
     )
     # A wrong foot or direction is itself decided by its own detection rule.

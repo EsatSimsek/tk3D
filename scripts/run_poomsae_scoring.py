@@ -96,10 +96,20 @@ def _print_summary(summary: dict[str, Any], summary_path: Path) -> None:
         f"{results['automatic_segmentation_selected_count']}/"
         f"{results['automatic_segmentation_expected_count']}{comparison}"
     )
+    if coverage.get("recording_start") == "recording_starts_later":
+        print(f"Kayıt formun ortasından başlıyor: ilk hareket {coverage['observed_movement_ids'][0]}. "
+              "Hazır duruşu ve yön kuralları ölçülmez.")
+    elif coverage.get("recording_start") == "unclear":
+        print("Kaydın hangi hareketle başladığı belirsiz; hareket adlarını videoda kontrol edin.")
     if coverage.get("not_found_movement_ids"):
         print(
             "Kayıtta bulunamayan hareket (yapılmamış olabilir, videoda kontrol edin; puan yok): "
             + ", ".join(coverage["not_found_movement_ids"])
+        )
+    if coverage.get("end_moment_not_seen_ids"):
+        print(
+            "Bitiş anı görülemeyen hareket (noktalar kayıp; kuralları ölçülmez): "
+            + ", ".join(coverage["end_moment_not_seen_ids"])
         )
     if coverage.get("unclear_movement_ids"):
         print(

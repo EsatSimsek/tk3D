@@ -423,9 +423,12 @@ def validate_movement_timeline(
                 "anchors",
                 "confidence",
                 "label_status",
-            },
+            } | ({"end_moment"} if "end_moment" in segment else set()),
             f"timeline segment {expected_index}",
         )
+        # Set by the detector when lost points hide the end of the technique.
+        if "end_moment" in segment and (segment["end_moment"] != "not_seen" or segment["label_status"] == "confirmed"):
+            raise ScoringContractError("timeline end_moment can only say not_seen, on an unconfirmed segment")
         # sequence_index is the movement's place in the PoomsaeSpec. It runs 1, 2, 3...
         # unless a movement was not found (coverage.not_found_movement_ids).
         movement_id = segment["movement_id"]

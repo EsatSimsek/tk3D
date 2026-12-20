@@ -375,8 +375,12 @@ Hareketler kayıtta sırayla aranır. Sporcu bir hareketi atlarsa o hareket "kay
 bulunamadı" diye yazılır; kuralları ölçülmez, puan etkisi yoktur. Program ayırt
 edemediğinde hareketi "yapılıp yapılmadığı belirsiz" diye işaretler. İkisini de videoda
 kontrol edin. Hareketler hiç duraksamadan birbirine bağlanırsa atlanan hareket
-kaçırılabilir. Kayıt hazır duruşundan sonra, poomsae'nin ortasından başlıyorsa
-hareketlere yanlış ad verilir: kaydı hazır duruşundan başlatın.
+kaçırılabilir. Kayıt poomsae'nin ortasından başlıyorsa program ilk hareketi bulur ve
+söyler; hazır duruşu ve yön kuralları ölçülmez. Yalnız birkaç hareket varsa "başlangıç
+belirsiz" yazabilir: adları videoda kontrol edin. En iyisi kaydı hazır duruşundan başlatmaktır.
+
+Tekniğin bittiği anda el birkaç kare görünmezse o hareket "bitiş anı görülemedi" diye
+yazılır ve tekme dışındaki kuralları ölçülmez; yanlış anda okunan kural yanlış hata verirdi.
 
 Poomsae workflow'u ölçümler, otomatik segmentasyon önerileri, teknik teşhisler,
 işaretli video ve HTML inceleme ekranı üretir. Bunlar resmî hakem puanı değildir.

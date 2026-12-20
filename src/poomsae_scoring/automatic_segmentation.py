@@ -24,7 +24,7 @@ from src.poomsae_scoring.fixation import (
     FixationParameters, build_fixation_timing_diagnostics, evaluate_fixation_candidates, prepare_fixation_signals,
 )
 from src.poomsae_scoring.movement_phases import (
-    FIRST_MOVEMENT_SEARCH_SEC, align_sequence, atom_cues, centered_median, movement_start, phase_anchors, raised_foot,
+    FIRST_MOVEMENT_SEARCH_SEC, align_sequence, atom_cues, centered_median, end_moment_evidence, movement_start, phase_anchors, raised_foot, _technique_side,
     spec_has_identity_cues, split_atoms,
 )
 from src.scoring_readiness import adaptive_motion_threshold
@@ -91,6 +91,7 @@ def build_automatic_segmentation_diagnostics(
         "accuracy_claim_allowed": False,
         "selected_scope_movement_ids": observed_ids,
         "movement_presence": detection["movement_presence"],
+        "recording_start": detection["selection"].get("start_status", "form_start"),
         "detector": {
             "signal": SEGMENTATION_ENERGY_SIGNAL,
             "smoothing": "centered_nanmedian",
@@ -105,6 +106,7 @@ def build_automatic_segmentation_diagnostics(
             "detected_candidate_count": len(detection["candidate_episodes"]),
             "selected_movement_count": len(detection["segments"]),
             "movement_count_match": len(detection["segments"]) == len(observed_ids),
+            "end_moment_not_seen_ids": [s["movement_id"] for s in detection["segments"] if s["end_moment"]["status"] != "seen"],
             "not_found_movement_ids": [key for key, row in detection["movement_presence"].items() if row["status"] == "not_found"],
             "unclear_movement_ids": [key for key, row in detection["movement_presence"].items() if row["status"] == "unclear"],
             "start_boundary_mae_frames": comparison["summary"]["start_boundary_mae_frames"],
@@ -186,6 +188,8 @@ def detect_automatic_segments(
         max_gap_frames=merge_gap_frames,
         valid=np.isfinite(smoothed),
     )
+    if onset_threshold is not None:
+        episodes = _through_lost_points(episodes, smoothed, onset_threshold, merge_gap_frames)
     # Over-segment at deep internal valleys; the alignment merges atoms back.
     side_speeds = {side: centered_median(signals["hand_observations"][f"{side}_hand"]["body_frame"], smoothing_frames)
                    for side in ("left", "right")}
@@ -210,6 +214,13 @@ def detect_automatic_segments(
             block = side_speeds[side][int(row["start_frame"]):int(row["end_frame"]) + 1]
             hand_peaks[side] = float(np.nanmax(block)) if np.any(np.isfinite(block)) else None
         cue = atom_cues(observed, int(completion_frame), max(0, int(row["start_frame"]) - ready_offset), hand_peaks)
+        # Before the form both feet stand side by side and both fists are alike; one foot
+        # and one hand in front is the end of a technique. Read where the body is stillest
+        # before this motion: the hands leave that pose early.
+        search = smoothed[max(0, int(row["peak_frame"]) - int(round(FIRST_MOVEMENT_SEARCH_SEC * fps))):int(row["peak_frame"]) + 1]
+        still = int(row["peak_frame"]) - len(search) + 1 + int(np.nanargmin(search))
+        before = atom_cues(observed, still, still)
+        cue["starts_from_technique"] = before["lead_foot"] is not None and before["active_hand"] is not None
         following = next((other for other in episode_rows if other["start_frame"] > row["end_frame"]), None)
         cue["continues_into_next"] = following is not None and (
             int(following["start_frame"]) - int(row["end_frame"]) <= int(round(CONTINUATION_GAP_SEC * fps)))
@@ -270,7 +281,12 @@ def detect_automatic_segments(
         evidence = evidence_by_id[episode["candidate_episode_id"]]
         completion = evidence["technique_completion"]
         fixation = min(max(completion_of(high_atom), start), end)
-        anchors, phase_evidence = phase_anchors(signals, observed, movement, start=start, fixation=fixation, end=end)
+        anchors, phase_evidence = phase_anchors(
+            signals, observed, movement, start=start, fixation=fixation, end=end, active_end=int(episode["end_frame"]))
+        end_moment = end_moment_evidence(
+            signals, observed, _technique_side(movement, final=True), start=start, fixation=int(anchors.get("fixation", fixation)), end=end,
+            slowdown_observed=completion["status"] == "observed"
+            or phase_evidence.get("fixation", {}).get("method") == "technique_completion_after_final_strike")
         anchor_methods = {phase: row.get("method") for phase, row in phase_evidence.items() if phase in anchors}
         phase_evidence["preparation"] = {**phase_evidence.get("preparation", {}), **{
             key: value for key, value in starts[index].items() if key != "onset_frame"}}
@@ -298,6 +314,7 @@ def detect_automatic_segments(
                 "confidence_kind": "uncalibrated_motion_heuristic_not_probability",
                 "fixation_status": evidence["status"],
                 "technique_completion": completion,
+                "end_moment": end_moment,
                 "hold": {
                     "status": evidence["status"],
                     "onset_frame": evidence["fixation_frame"],
@@ -488,6 +505,29 @@ def _merge_runs(runs: list[tuple[int, int]], *, max_gap_frames: int, valid: np.n
     return merged
 
 
+def _through_lost_points(
+    episodes: list[tuple[int, int]], energy: np.ndarray, threshold: float, max_gap_frames: int,
+) -> list[tuple[int, int]]:
+    """Carry an episode that stops at lost points on to where the motion is seen to end.
+
+    Losing the points is not stopping. The episode runs on through unseen frames, at most
+    ``max_gap_frames`` in a row, until a seen frame is slow or the next episode begins.
+    """
+    result = []
+    for index, (start, end) in enumerate(episodes):
+        limit = episodes[index + 1][0] if index + 1 < len(episodes) else len(energy)
+        last, frame = end, end + 1
+        while frame < limit and frame - last <= max_gap_frames:
+            if np.isfinite(energy[frame]):
+                if energy[frame] < threshold:
+                    last = frame - 1
+                    break
+                last = frame
+            frame += 1
+        result.append((start, last))
+    return result
+
+
 def _episode_row(index: int, start: int, end: int, energy: np.ndarray, fps: float) -> dict[str, Any]:
     window = energy[start : end + 1]
     peak_offset = int(np.nanargmax(window))
@@ -641,14 +681,24 @@ def build_segmentation_timeline(
     last = expected.index(observed[-1])
     not_found = [item for item in missing if expected.index(item) < last]
     reasons = []
-    if not_found:
-        reasons.append(f"Automatic segmentation did not find {', '.join(not_found)} before {observed[-1]}.")
+    recording_start = report.get("recording_start")
+    before = [item for item in not_found if expected.index(item) < expected.index(observed[0])]
+    if recording_start == "recording_starts_later" and before:
+        reasons.append(f"The recording starts at {observed[0]}.")
+        unexplained = not_found[len(before):]
+    else:
+        unexplained = not_found
+    if recording_start == "unclear":
+        reasons.append("It is unclear which movement the recording starts with; check the movement names in the video.")
+    if unexplained:
+        reasons.append(f"Automatic segmentation did not find {', '.join(unexplained)} before {observed[-1]}.")
     if missing[len(not_found):]:
         reasons.append(f"The recording ends after {observed[-1]}.")
     segments = []
     for segment in detected:
         check = (segment.get("direction_check") or {}).get("status")
         unclear = (segment.get("presence") or {}).get("status") == "unclear"
+        not_seen = (segment.get("end_moment") or {}).get("status") == "not_seen"
         segments.append({
             "sequence_index": int(segment["sequence_index"]),
             "movement_id": segment["movement_id"],
@@ -656,7 +706,8 @@ def build_segmentation_timeline(
             "end_frame": int(segment["end_frame"]),
             "anchors": {phase: int(frame) for phase, frame in segment["anchors"].items() if frame is not None},
             "confidence": float(segment["confidence"]),
-            "label_status": "ambiguous" if check == "mismatch" or unclear else "provisional",
+            "label_status": "ambiguous" if check == "mismatch" or unclear or not_seen or recording_start == "unclear" else "provisional",
+            **({"end_moment": "not_seen"} if not_seen else {}),
         })
     timeline = {
         "schema_version": 2,

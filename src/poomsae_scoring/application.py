@@ -819,6 +819,8 @@ def _build_summary(
             "observed_movement_ids": coverage["observed_movement_ids"],
             "missing_movement_ids": coverage["missing_movement_ids"],
             "not_found_movement_ids": coverage.get("not_found_movement_ids", []),
+            "recording_start": automatic_segmentation.get("recording_start", "form_start"),
+            "end_moment_not_seen_ids": automatic_summary.get("end_moment_not_seen_ids", []),
             "unclear_movement_ids": automatic_summary.get("unclear_movement_ids", []),
         },
         "results": {

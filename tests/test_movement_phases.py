@@ -351,3 +351,106 @@ def test_review_page_lists_a_not_found_and_an_unclear_movement() -> None:
     assert "M02 · yapılıp yapılmadığı belirsiz" in section
     assert section.index("<code>M02") < section.index("<code>M03") < section.index("<code>M04")
     assert "Bulunamadı: yapılmamış olabilir" in section
+
+
+def _dropout_form(**changes):
+    from dataclasses import replace
+    from pathlib import Path
+
+    import yaml
+
+    from src.poomsae_scoring.segmentation_benchmark import SCENARIOS
+    from src.poomsae_scoring.synthetic_performance import generate_performance
+
+    root = Path(__file__).resolve().parents[1]
+    spec = yaml.safe_load((root / "config/scoring/poomsae/taegeuk_1_jang_v0_draft.yaml").read_text(encoding="utf-8"))
+    scenario = replace(next(item for item in SCENARIOS if item.name == "noise_and_dropout"), **changes)
+    return spec, generate_performance(spec["movements"], scenario)
+
+
+def test_points_lost_in_the_strike_do_not_end_the_technique_at_its_chamber() -> None:
+    """M07 of this form ended 24.5 frames early: its points vanish for a moment mid-strike."""
+    spec, data = _dropout_form(seed=5)
+    result = detect_automatic_segments(data["points"], fps=data["fps"], movements=spec["movements"], quality=data["quality"])
+    truth = {row["movement_id"]: row["fixation"] for row in data["truth"]}
+    assert max(abs(s["anchors"]["fixation"] - truth[s["movement_id"]]) for s in result["segments"]) <= 5
+
+
+def test_an_end_moment_hidden_by_lost_points_is_said_to_be_unseen() -> None:
+    from src.poomsae_scoring.automatic_segmentation import build_segmentation_timeline
+
+    spec, data = _dropout_form(seed=1, dropout_ratio=0.0, noise_m=0.0, movement_count=4)
+    quality = {key: np.array(value) if isinstance(value, np.ndarray) else value for key, value in data["quality"].items()}
+    end = int(next(row for row in data["truth"] if row["movement_id"] == "M02")["fixation"])
+    quality["reliability_valid_mask"][end - 6:end + 2, [9, 10]] = False
+    result = detect_automatic_segments(data["points"], fps=data["fps"], movements=spec["movements"], quality=quality)
+    status = {segment["movement_id"]: segment["end_moment"]["status"] for segment in result["segments"]}
+    assert status == {"M01": "seen", "M02": "not_seen", "M03": "seen", "M04": "seen"}
+    report = {"frame_count": len(data["points"]), "fps": data["fps"], "segments": result["segments"]}
+    binding = {"session_id": "s1", "run_id": "r1", "pose_file": "pose.json", "pose_file_sha256": "0" * 64}
+    timeline = build_segmentation_timeline(report, spec, source_binding=binding, timeline_id="auto-unseen")
+    by_id = {segment["movement_id"]: segment for segment in timeline["segments"]}
+    assert by_id["M02"]["end_moment"] == "not_seen" and by_id["M02"]["label_status"] == "ambiguous"
+    assert "end_moment" not in by_id["M01"]
+
+
+def test_an_unseen_end_moment_cannot_be_confirmed() -> None:
+    import pytest
+    import yaml
+    from pathlib import Path
+
+    from src.poomsae_scoring.automatic_segmentation import build_segmentation_timeline
+    from src.poomsae_scoring.contracts import ScoringContractError, validate_movement_timeline
+
+    root = Path(__file__).resolve().parents[1]
+    spec = yaml.safe_load((root / "config/scoring/poomsae/taegeuk_1_jang_v0_draft.yaml").read_text(encoding="utf-8"))
+    binding = {"session_id": "s1", "run_id": "r1", "pose_file": "pose.json", "pose_file_sha256": "0" * 64}
+    timeline = build_segmentation_timeline(_gap_report(), spec, source_binding=binding, timeline_id="auto-1")
+    for change in ({"end_moment": "seen"}, {"end_moment": "not_seen", "label_status": "confirmed"}):
+        timeline["segments"][0] = {**timeline["segments"][0], "label_status": "provisional", **change}
+        with pytest.raises(ScoringContractError, match="end_moment"):
+            validate_movement_timeline(timeline, spec)
+
+
+def test_an_episode_runs_on_through_lost_points_only_until_it_is_seen_to_slow() -> None:
+    from src.poomsae_scoring.automatic_segmentation import _through_lost_points
+
+    energy = np.full(40, 0.1)
+    energy[5:15] = 1.0
+    energy[15:18] = np.nan
+    energy[18] = 1.0
+    assert _through_lost_points([(5, 14)], energy, 0.5, 9) == [(5, 18)]
+    energy[15:40] = np.nan  # never seen again: at most the allowed gap is bridged
+    assert _through_lost_points([(5, 14)], energy, 0.5, 9) == [(5, 14)]
+    seen = np.full(40, 0.1)
+    seen[5:15] = 1.0
+    assert _through_lost_points([(5, 14)], seen, 0.5, 9) == [(5, 14)]
+
+
+def test_a_recording_that_starts_in_the_middle_is_named_from_where_it_starts() -> None:
+    from src.poomsae_scoring.automatic_segmentation import build_segmentation_timeline
+
+    spec, data = _dropout_form(seed=1, dropout_ratio=0.0, noise_m=0.01)
+    movements = spec["movements"]
+    binding = {"session_id": "s1", "run_id": "r1", "pose_file": "pose.json", "pose_file_sha256": "0" * 64}
+    for index in (6, 12):  # no ready stance: the athlete still faces the way of the movement before
+        cut = int(data["truth"][index]["start"]) - 8
+        quality = {key: value[cut:] if isinstance(value, np.ndarray) and len(value) == len(data["points"]) else value
+                   for key, value in data["quality"].items()}
+        result = detect_automatic_segments(data["points"][cut:], fps=data["fps"], movements=movements, quality=quality)
+        names = [row["movement_id"] for row in data["truth"][index:]]
+        assert [segment["movement_id"] for segment in result["segments"]] == names
+        assert result["selection"]["start_status"] == "recording_starts_later"
+        report = {"frame_count": len(data["points"]) - cut, "fps": data["fps"], "segments": result["segments"],
+                  "recording_start": result["selection"]["start_status"]}
+        timeline = build_segmentation_timeline(report, spec, source_binding=binding, timeline_id="auto-late")
+        assert f"The recording starts at {names[0]}." in timeline["coverage"]["source_end_reason"]
+        assert "did not find" not in timeline["coverage"]["source_end_reason"]
+    # Two movements alone do not settle it: the stance before them is a technique, not ready.
+    cut, last = int(data["truth"][2]["start"]) - 8, int(data["truth"][4]["start"]) - 4
+    quality = {key: value[cut:last] if isinstance(value, np.ndarray) and len(value) == len(data["points"]) else value
+               for key, value in data["quality"].items()}
+    short = detect_automatic_segments(data["points"][cut:last], fps=data["fps"], movements=movements, quality=quality)
+    assert short["selection"]["start_status"] in {"unclear", "recording_starts_later"}
+    whole = detect_automatic_segments(data["points"], fps=data["fps"], movements=movements, quality=data["quality"])
+    assert whole["selection"]["start_status"] == "form_start" and len(whole["segments"]) == 18

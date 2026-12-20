@@ -246,12 +246,18 @@ def phase_anchors(
     start: int,
     fixation: int,
     end: int | None = None,
+    active_end: int | None = None,
 ) -> tuple[dict[str, int], dict[str, dict[str, Any]]]:
     """Frame of every spec phase of one movement, in spec order, fixation included.
 
     ``fixation`` is the episode's technique completion. When the final hand technique
     is found after it (a punch after a kick, or a completion caught on an earlier
     deceleration), the completion is measured again after that technique.
+
+    ``active_end`` is the end of the motion episode. When the finishing hand strikes
+    again inside it after ``fixation``, the hands had only slowed down between the
+    chamber and the strike. Only the hand that finishes the technique is asked: the
+    reaction hand jitters after the end.
     """
     end = fixation if end is None else int(end)
     phases = list(movement["phases"])
@@ -259,6 +265,12 @@ def phase_anchors(
     # Every phase lies before the technique completion; motion after it belongs to
     # the hold or to the next movement.
     bound = fixation
+    side = _technique_side(movement, final=True)
+    if side is not None and active_end is not None and int(active_end) > fixation:
+        late = final_strike(centered_median(signals["hand_observations"][f"{side}_hand"]["body_frame"], window),
+                            start, min(int(active_end), end))
+        if late is not None and int(late["peak_frame"]) > fixation and int(late["onset_frame"]) >= fixation:
+            bound = int(late["peak_frame"])
     found_rows: dict[str, dict[str, Any] | None] = {}
     turn_end = None
     for phase in phases:
@@ -340,6 +352,46 @@ def phase_anchors(
         previous = frame
         evidence[phase] = {**{key: _plain(value) for key, value in found.items()}, "status": status, "frame": frame}
     return anchors, evidence
+
+
+# Frames a hand may be unseen without hiding a technique's end.
+MAX_UNSEEN_END_FRAMES = 2
+
+
+def end_moment_evidence(
+    signals: dict[str, Any], points: np.ndarray, side: str | None, *,
+    start: int, fixation: int, end: int, slowdown_observed: bool,
+) -> dict[str, Any]:
+    """Whether the finishing hand was seen while it came to its end.
+
+    An end moment found among lost points can be tens of frames wrong. It counts as seen
+    when both hands were observed slowing down, the finishing hand was seen between its
+    last fast frame and the end, and it did not travel during a later unseen gap (the
+    real strike would then be hidden in that gap).
+    """
+    result: dict[str, Any] = {"status": "seen", "reason": None, "hand": side, "last_fast_frame": None}
+    if not slowdown_observed:
+        return {**result, "status": "not_seen", "reason": "slowdown_not_observed"}
+    if side is None:
+        return result
+    speed = signals["hand_observations"][f"{side}_hand"]["absolute"]
+    seen = np.isfinite(speed)
+    if not np.any(seen[start:fixation + 1]):
+        return {**result, "status": "not_seen", "reason": "finishing_hand_not_seen"}
+    top = float(np.nanmax(speed[start:fixation + 1]))
+    fast = int(start + np.flatnonzero(np.nan_to_num(speed[start:fixation + 1], nan=-1.0) >= FINAL_PEAK_FRACTION * top)[-1])
+    result["last_fast_frame"] = fast
+    if int((~seen[fast:fixation + 1]).sum()) > MAX_UNSEEN_END_FRAMES:
+        return {**result, "status": "not_seen", "reason": "finishing_hand_lost_at_the_end"}
+    limit = float(signals["parameters"]["completion_peak_fraction"]) * top
+    scale, times, wrist = signals["body_scale_m"], signals["times"], points[:, 9 if side == "left" else 10]
+    known = fixation + np.flatnonzero(np.all(np.isfinite(wrist[fixation:end + 1]), axis=1))
+    for before, after in zip(known, known[1:], strict=False):
+        if after - before - 1 > MAX_UNSEEN_END_FRAMES and scale:
+            travel = float(np.linalg.norm(wrist[after] - wrist[before])) / scale / float(times[after] - times[before])
+            if travel > limit:
+                return {**result, "status": "not_seen", "reason": "finishing_hand_moved_while_unseen"}
+    return result
 
 
 def _completion_after(signals: dict[str, Any], onset: int, peak: int, end: int) -> int | None:
@@ -481,6 +533,9 @@ AMBIGUITY_MARGIN = 1.0
 # A movement the athlete did not perform: it takes no atom, at a price above any single
 # cue contradiction, so a movement performed wrongly stays assigned (and wrong).
 OMIT_PENALTY = 4.0
+# A recording that starts after the first movements: one event, so one price however many
+# movements came before it, above that of leaving out a single movement.
+LATE_START_PENALTY = 6.0
 # The chamber of a technique can look like the movement before it (the other hand is in
 # front). Time tells them apart: an unbroken run of motion that lasts as long as one
 # technique holds one technique, and an early atom of it is its chamber. A run long
@@ -688,16 +743,23 @@ def align_sequence(cues: list[dict[str, Any]], movements: list[dict[str, Any]]) 
     without it. Otherwise the boundaries are those of the plain alignment and a close
     call is reported as ``unclear``. ``movement_indices`` names the movement of each
     group.
+
+    The recording may also start in the middle of the form. The athlete then first
+    stands in the ready stance, or still faces the way of the movement before. That
+    reading is used only when it beats the form's own start by ``PERFORMED_MARGIN``;
+    when the two are close, ``start_status`` is ``unclear``.
     """
     count = len(movements)
     expected = [expected_cues(movement) for movement in movements]
     chambers, typical_run = chamber_penalties(cues)
-    cache: dict[tuple[bool, int, int, int, int], tuple[float, dict[str, Any]]] = {}
+    cache: dict[tuple[bool, float, int, int, int, int], tuple[float, dict[str, Any]]] = {}
+    facing = 0.0  # where the athlete faces at the start, relative to the form's forward
 
     def gain(presence: bool, first: int, position: int, low: int, high: int) -> tuple[float, dict[str, Any]]:
-        key = (presence, first, position, low, high)
+        key = (presence, facing, first, position, low, high)
         if key not in cache:
-            value, check = score_assignment(cues[high], expected[position], cues[first]["ready_heading_deg"])
+            ready = cues[first]["ready_heading_deg"]
+            value, check = score_assignment(cues[high], expected[position], None if ready is None else ready - facing)
             side = expected[position]["active_hand"]
             if side is not None and high > low:
                 peaks = [cues[atom]["hand_peaks"].get(side) for atom in range(low, high + 1)]
@@ -719,10 +781,36 @@ def align_sequence(cues: list[dict[str, Any]], movements: list[dict[str, Any]]) 
     if not endings:
         return [], {"status": "no_motion_episode", "method": "dynamic_programming_alignment"}
     presence_best = _readings(cues, count, with_presence, omit=True)[0]
+    start_status, start_facing, late_best = "form_start", 0.0, None
+    # The form opens from the ready stance. Standing in a technique instead contradicts
+    # this start with two cues, the foot and the hand.
+    mid_form = bool(cues[presence_best[1]].get("starts_from_technique"))
+    form_score = presence_best[0] + (2 * CUE_SCORE[1] if mid_form else 0.0)
+    for option in sorted({0.0, *(row["heading_deg"] for row in expected if row["heading_deg"] is not None)}):
+        facing = option
+        # Facing forward is the ready stance and allows any first movement; otherwise the
+        # athlete still faces the way of the movement before the recording.
+        late = frozenset(index for index in range(1, count) if option == 0.0 or expected[index - 1]["heading_deg"] == option)
+        found = _readings(cues, count, with_presence, omit=True, late_starts=late)
+        if found and (late_best is None or found[0][0] > late_best[0]):
+            late_best, start_facing = found[0], option
+    if late_best is not None and late_best[0] - form_score >= PERFORMED_MARGIN:
+        start_status, presence_best = "recording_starts_later", late_best
+    elif mid_form or (late_best is not None and form_score - late_best[0] < PERFORMED_MARGIN and late_best[2] != presence_best[2]):
+        start_status, start_facing = "unclear", 0.0
+    else:
+        start_facing = 0.0
+    facing = start_facing
+    late_starts = frozenset({presence_best[2][0]}) if start_status == "recording_starts_later" else frozenset()
+    if late_starts:
+        endings = _readings(cues, count, plain, late_starts=late_starts)
     presence: list[dict[str, Any]] = []
     for index in range(presence_best[2][-1] + 1):
         performed = index in presence_best[2]
-        opposite = _readings(cues, count, with_presence, omit=True,
+        if late_starts and index < presence_best[2][0]:
+            presence.append({"movement_index": index, "status": "not_found", "margin_to_opposite": None})
+            continue
+        opposite = _readings(cues, count, with_presence, omit=True, late_starts=late_starts,
                              **({"forbidden": frozenset({index})} if performed else {"required": index}))
         difference = round(presence_best[0] - opposite[0][0], 3) if opposite else None
         presence.append({
@@ -733,7 +821,7 @@ def align_sequence(cues: list[dict[str, Any]], movements: list[dict[str, Any]]) 
         })
     omitted = frozenset(row["movement_index"] for row in presence if row["status"] == "not_found")
     if omitted:
-        endings = _readings(cues, count, plain, forbidden=omitted) or endings
+        endings = _readings(cues, count, plain, forbidden=omitted, late_starts=late_starts) or endings
     best = endings[0]
     # A rival is a different reading of the recording: other movements or other atoms
     # completing them. Absorbing a stray atom into the first movement is the same reading.
@@ -752,6 +840,8 @@ def align_sequence(cues: list[dict[str, Any]], movements: list[dict[str, Any]]) 
         "margin_to_best_alternative": margin,
         "alternative": None if rival is None else {"first_atom": rival[1], "movement_count": len(rival[2]),
                                                    "movement_indices": list(rival[2]), "score": round(rival[0], 3)},
+        "start_status": start_status,
+        "start_facing_deg": start_facing,
         "first_atom": best[1],
         "movement_count": len(best[2]),
         "movement_indices": list(best[2]),
@@ -762,25 +852,32 @@ def align_sequence(cues: list[dict[str, Any]], movements: list[dict[str, Any]]) 
         "cue_mismatches": mismatches,
         "cue_checks": best[4],
         "weights": {"heading": HEADING_SCORE, "cue": CUE_SCORE, "assign_bonus": ASSIGN_BONUS,
-                    "skip_penalty": SKIP_PENALTY, "merge_penalty": MERGE_PENALTY, "omit_penalty": OMIT_PENALTY,
+                    "skip_penalty": SKIP_PENALTY, "merge_penalty": MERGE_PENALTY, "omit_penalty": OMIT_PENALTY, "late_start_penalty": LATE_START_PENALTY,
                     "chamber_penalty": CHAMBER_PENALTY, "kick": KICK_SCORE},
     }
 
 
 def _readings(
     cues: list[dict[str, Any]], count: int, gain: Any, *, omit: bool = False,
-    required: int | None = None, forbidden: frozenset[int] = frozenset(),
+    required: int | None = None, forbidden: frozenset[int] = frozenset(), late_starts: frozenset[int] = frozenset(),
 ) -> list[Reading]:
     """Every best reading by its last movement and atom, highest score first.
 
     With ``omit`` any movement may be left out at ``OMIT_PENALTY``; ``forbidden``
-    movements are always left out and ``required`` never is.
+    movements are always left out and ``required`` never is. With ``late_starts`` the
+    recording begins at one of those movements, at ``LATE_START_PENALTY``.
     """
     n = len(cues)
     endings: list[Reading] = []
     for first in range(n):
-        states: dict[int, Reading] = {first: (0.0, first, [], [], [])}
+        unstarted: Reading = (0.0, first, [], [], [])
+        states: dict[int, Reading] = {} if late_starts else {first: unstarted}
         for position in range(count):
+            if position in late_starts:
+                # Motion before the first named movement speaks against this reading.
+                fresh = (-LATE_START_PENALTY - first * SKIP_PENALTY, *unstarted[1:])
+                if first not in states or states[first][0] < fresh[0]:
+                    states[first] = fresh
             # Leaving this movement out keeps every state where it is.
             leave_out = position in forbidden or (omit and position != required)
             following: dict[int, Reading] = {
