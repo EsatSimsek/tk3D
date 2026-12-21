@@ -378,8 +378,8 @@ tekniğin bitişinde durur; hareket fotoğrafında ikisi de vardır.
 Hareketler kayıtta sırayla aranır. Sporcu bir hareketi atlarsa o hareket "kayıtta
 bulunamadı" diye yazılır; kuralları ölçülmez, puan etkisi yoktur. Program ayırt
 edemediğinde hareketi "yapılıp yapılmadığı belirsiz" diye işaretler. İkisini de videoda
-kontrol edin. Hareketler hiç duraksamadan birbirine bağlanırsa atlanan hareket
-kaçırılabilir. Kayıt poomsae'nin ortasından başlıyorsa program ilk hareketi bulur ve
+kontrol edin. Hareketler hiç duraksamadan birbirine bağlanırsa atlanan hareket yine de
+kaçabilir; program bunu elin bittiği yükseklikten (alt blok, yumruk, yüz bloğu) ayırt etmeye çalışır. Kayıt poomsae'nin ortasından başlıyorsa program ilk hareketi bulur ve
 söyler; hazır duruşu ve yön kuralları ölçülmez. Yalnız birkaç hareket varsa "başlangıç
 belirsiz" yazabilir: adları videoda kontrol edin. En iyisi kaydı hazır duruşundan başlatmaktır.
 

@@ -454,3 +454,26 @@ def test_a_recording_that_starts_in_the_middle_is_named_from_where_it_starts() -
     assert short["selection"]["start_status"] in {"unclear", "recording_starts_later"}
     whole = detect_automatic_segments(data["points"], fps=data["fps"], movements=movements, quality=data["quality"])
     assert whole["selection"]["start_status"] == "form_start" and len(whole["segments"]) == 18
+
+
+def test_a_movement_skipped_in_a_form_without_pauses_is_not_called_performed() -> None:
+    """M05 skipped while M04 runs straight on into M06: the punch's chamber is no low block."""
+    spec, data = _dropout_form(seed=1, dropout_ratio=0.0, noise_m=0.01, flow_after=(1, 3, 5, 9, 11), left_out=("M05",))
+    result = detect_automatic_segments(data["points"], fps=data["fps"], movements=spec["movements"], quality=data["quality"])
+    assert result["movement_presence"]["M05"]["status"] != "performed"
+    assert [s["movement_id"] for s in result["segments"]] == [row["movement_id"] for row in data["truth"]]
+    spec, data = _dropout_form(seed=1, dropout_ratio=0.0, noise_m=0.01, flow_after=(1, 3, 5, 9, 11))
+    whole = detect_automatic_segments(data["points"], fps=data["fps"], movements=spec["movements"], quality=data["quality"])
+    assert not [key for key, row in whole["movement_presence"].items() if row["status"] == "not_found"]
+
+
+def test_hand_height_bands_read_a_low_block_and_a_punch() -> None:
+    from src.poomsae_scoring.movement_phases import _hand_level, expected_cues
+
+    pose = np.repeat(_base_pose()[None], 3, axis=0)
+    pose[:, 9, 2] = 0.80   # left wrist at the thigh: hips 0.95, shoulders 1.45
+    pose[:, 10, 2] = 1.30  # right wrist at the chest
+    assert (_hand_level(pose, 1, "left"), _hand_level(pose, 1, "right")) == ("low", "middle")
+    pose[:, 10, 2] = 1.17  # between the bands: not read
+    assert _hand_level(pose, 1, "right") is None
+    assert expected_cues({"techniques": [{"technique_id": "arae_makki", "side": "left"}]})["level"] == "low"

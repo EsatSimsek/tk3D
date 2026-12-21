@@ -549,6 +549,11 @@ CHAMBER_PENALTY_LONG_CHAIN = 9.5
 MINIMUM_MOTION_RUNS = 4
 # "Performed" or "not performed" is only stated when it beats the opposite by this much.
 PERFORMED_MARGIN = 2.0
+# Where each hand technique ends, as the finishing wrist's height between the hips (0) and
+# the shoulders (1): a low block at the thigh, a punch or inner block at the chest, a high
+# block above the head. Heights between the bands are not read.
+TECHNIQUE_LEVELS = {"arae_makki": "low", "momtong_jireugi": "middle", "momtong_an_makki": "middle", "eolgul_makki": "high"}
+LEVEL_BANDS = (("low", -np.inf, 0.35), ("middle", 0.45, 1.15), ("high", 1.35, np.inf))
 # A front kick raises the ankle; a step does not come near this share of the leg length.
 KICK_RAISE_LEG_SHARE = 0.45
 KICK_SCORE = (1.0, -3.0)
@@ -638,7 +643,22 @@ def atom_cues(
     if len(reach) == 2 and abs(reach["left"] - reach["right"]) > ACTIVE_HAND_MARGIN_M:
         active = max(reach, key=reach.get)
     return {"heading_deg": heading, "ready_heading_deg": ready, "lead_foot": lead, "active_hand": active,
+            "level": None if active is None else _hand_level(points, completion_frame, active),
             "completion_frame": int(completion_frame), "hand_peaks": dict(hand_peaks or {})}
+
+
+def _hand_level(points: np.ndarray, frame: int, side: str) -> str | None:
+    """Height band of one wrist (see ``LEVEL_BANDS``), or None between bands or unseen."""
+    wrist = _median_point(points, 9 if side == "left" else 10, frame)
+    hips = [_median_point(points, joint, frame) for joint in (11, 12)]
+    shoulders = [_median_point(points, joint, frame) for joint in (5, 6)]
+    if wrist is None or any(point is None for point in hips + shoulders):
+        return None
+    hip, shoulder = (hips[0][2] + hips[1][2]) / 2.0, (shoulders[0][2] + shoulders[1][2]) / 2.0
+    if shoulder - hip <= 1e-6:
+        return None
+    height = (wrist[2] - hip) / (shoulder - hip)
+    return next((name for name, low, high in LEVEL_BANDS if low <= height <= high), None)
 
 
 def expected_cues(movement: dict[str, Any]) -> dict[str, Any]:
@@ -646,7 +666,14 @@ def expected_cues(movement: dict[str, Any]) -> dict[str, Any]:
     prefix = stance.split("_", 1)[0]
     return {"heading_deg": _DIRECTION_ANGLES.get(movement.get("direction")),
             "lead_foot": prefix if prefix in {"left", "right"} else None,
-            "active_hand": _technique_side(movement, final=True)}
+            "active_hand": _technique_side(movement, final=True),
+            "level": TECHNIQUE_LEVELS.get(_final_technique(movement))}
+
+
+def _final_technique(movement: dict[str, Any]) -> str | None:
+    techniques = [item.get("technique_id") for item in movement.get("techniques") or []
+                  if item.get("technique_id") not in {"ap_chagi", "kihap"}]
+    return techniques[-1] if techniques else None
 
 
 def score_assignment(cues: dict[str, Any], expected: dict[str, Any], ready_heading: float | None) -> tuple[float, dict[str, Any]]:
@@ -719,6 +746,8 @@ def chamber_penalties(cues: list[dict[str, Any]]) -> tuple[list[float], float | 
             part = (cues[index]["completion_frame"] - cues[run[0]]["start_frame"]) / length
             if part <= CHAMBER_PART_OF_RUN and not cues[index].get("hold_observed"):
                 penalties[index] = weight * (CHAMBER_PENALTY if len(run) == 2 else CHAMBER_PENALTY_LONG_CHAIN)
+                if len(run) > 2:
+                    cues[index]["in_long_chain"] = True
     return penalties, typical
 
 
@@ -767,7 +796,17 @@ def align_sequence(cues: list[dict[str, Any]], movements: list[dict[str, Any]]) 
                 if known and (peaks[-1] is None or peaks[-1] < STRIKE_SHARE * max(known)):
                     value -= STRIKE_PENALTY
             if presence:
-                value += _kick_gain(cues, low, high, movements[position]) - chambers[high]
+                cue, wanted = cues[high], expected[position]
+                height = None if wanted["level"] is None or cue.get("level") is None else cue["level"] == wanted["level"]
+                # In a chain of three or more parts timing alone cannot tell a quick technique
+                # from a chamber; the right hand ending at the right height can.
+                confirmed = height is True and cue.get("active_hand") == wanted["active_hand"] and cue.get("in_long_chain")
+                value += _kick_gain(cues, low, high, movements[position]) - (0.0 if confirmed else chambers[high])
+                # A part that ends at the wrong height and runs straight on into the next
+                # motion is that motion's chamber. A wrong height with a pause after it is
+                # the athlete's error and keeps the movement.
+                if height is False and cue.get("continues_into_next") and not cue.get("hold_observed"):
+                    value -= CHAMBER_PENALTY
             cache[key] = value - (high - low) * MERGE_PENALTY, check
         return cache[key]
 
