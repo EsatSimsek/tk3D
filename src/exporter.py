@@ -29,42 +29,40 @@ def export_keypoints3d_csv(
         raise ValueError(f"frame_indices must have shape {(frame_count,)}, got {indices.shape}")
     if timestamps is not None and timestamps.shape != (frame_count,):
         raise ValueError(f"timestamps_sec must have shape {(frame_count,)}, got {timestamps.shape}")
-    rows = []
-    for array_idx in range(frame_count):
-        for joint_idx in range(keypoints_3d_world.shape[1]):
-            x, y, z = keypoints_3d_world[array_idx, joint_idx]
-            row = {
-                "frame_idx": int(indices[array_idx]),
-                "joint_idx": joint_idx,
-                "x_m": x,
-                "y_m": y,
-                "z_m": z,
-            }
-            if timestamps is not None:
-                row["timestamp_sec"] = float(timestamps[array_idx])
-            rows.append(row)
-    _write_csv(rows, output_path)
+    points = np.asarray(keypoints_3d_world, dtype=float)
+    joints = points.shape[1]
+    columns = {
+        "frame_idx": np.repeat(indices, joints),
+        "joint_idx": np.tile(np.arange(joints), frame_count),
+        "x_m": points[..., 0].reshape(-1),
+        "y_m": points[..., 1].reshape(-1),
+        "z_m": points[..., 2].reshape(-1),
+    }
+    if timestamps is not None:
+        columns["timestamp_sec"] = np.repeat(timestamps, joints)
+    if not frame_count:
+        _write_csv([], output_path)
+        return
+    _write_columns(columns, output_path)
 
 
 def export_keypoints2d_csv(poses_2d_by_frame: dict[int, dict[str, Any]], output_path: str | Path) -> None:
-    rows = []
-    for frame_idx, poses_by_camera in poses_2d_by_frame.items():
-        for camera_id, pose in poses_by_camera.items():
-            for joint_idx in range(pose.keypoints_xy.shape[0]):
-                x, y = pose.keypoints_xy[joint_idx]
-                rows.append(
-                    {
-                        "frame_idx": frame_idx,
-                        "camera_id": camera_id,
-                        "person_id": int(pose.person_id),
-                        "joint_idx": joint_idx,
-                        "x": x,
-                        "y": y,
-                        "score": pose.scores[joint_idx],
-                        "valid": bool(pose.valid_mask[joint_idx]),
-                    }
-                )
-    _write_csv(rows, output_path)
+    blocks = [(frame_idx, camera_id, pose) for frame_idx, poses in poses_2d_by_frame.items() for camera_id, pose in poses.items()]
+    if not blocks:
+        _write_csv([], output_path)
+        return
+    counts = [pose.keypoints_xy.shape[0] for _frame, _camera, pose in blocks]
+    xy = np.concatenate([np.asarray(pose.keypoints_xy, dtype=float) for _frame, _camera, pose in blocks])
+    _write_columns({
+        "frame_idx": np.repeat([frame for frame, _camera, _pose in blocks], counts),
+        "camera_id": np.repeat(np.asarray([camera for _frame, camera, _pose in blocks], dtype=object), counts),
+        "person_id": np.repeat([int(pose.person_id) for _frame, _camera, pose in blocks], counts),
+        "joint_idx": np.concatenate([np.arange(count) for count in counts]),
+        "x": xy[:, 0],
+        "y": xy[:, 1],
+        "score": np.concatenate([np.asarray(pose.scores, dtype=float) for _frame, _camera, pose in blocks]),
+        "valid": np.concatenate([np.asarray(pose.valid_mask, dtype=bool) for _frame, _camera, pose in blocks]),
+    }, output_path)
 
 
 def export_pose3d_provenance_csv(
@@ -88,20 +86,20 @@ def export_pose3d_provenance_csv(
         1: "observed",
         2: "temporally_recovered_short_gap",
     }
-    rows = []
-    for array_idx in range(frame_count):
-        for joint_idx in range(values.shape[1]):
-            code = int(values[array_idx, joint_idx])
-            row = {
-                "frame_idx": int(indices[array_idx]),
-                "joint_idx": joint_idx,
-                "provenance_code": code,
-                "provenance": labels.get(code, "unknown"),
-            }
-            if timestamps is not None:
-                row["timestamp_sec"] = float(timestamps[array_idx])
-            rows.append(row)
-    _write_csv(rows, output_path)
+    joints = values.shape[1]
+    codes = values.reshape(-1).astype(int)
+    columns = {
+        "frame_idx": np.repeat(indices, joints),
+        "joint_idx": np.tile(np.arange(joints), frame_count),
+        "provenance_code": codes,
+        "provenance": np.asarray([labels.get(int(code), "unknown") for code in codes], dtype=object),
+    }
+    if timestamps is not None:
+        columns["timestamp_sec"] = np.repeat(timestamps, joints)
+    if not frame_count:
+        _write_csv([], output_path)
+        return
+    _write_columns(columns, output_path)
 
 
 def export_pose2d_feedback_provenance_csv(
@@ -115,26 +113,25 @@ def export_pose2d_feedback_provenance_csv(
         1: "image_guided_heatmap_peak",
         2: "leave_one_camera_out_crossview_projection_visualization_only",
     }
-    rows = []
+    parts = []
     for camera_id, provenance in provenance_by_camera.items():
         values = np.asarray(provenance, dtype=np.uint8)
         if values.ndim != 2 or values.shape[0] != indices.size:
             raise ValueError(
                 f"{camera_id}: provenance must have shape [frames, joints] with {indices.size} frames"
             )
-        for array_idx, frame_idx in enumerate(indices):
-            for joint_idx in range(values.shape[1]):
-                code = int(values[array_idx, joint_idx])
-                rows.append(
-                    {
-                        "frame_idx": int(frame_idx),
-                        "camera_id": camera_id,
-                        "joint_idx": joint_idx,
-                        "provenance_code": code,
-                        "provenance": labels.get(code, "unknown"),
-                    }
-                )
-    _write_csv(rows, output_path)
+        parts.append((camera_id, values))
+    if not parts or not indices.size:
+        _write_csv([], output_path)
+        return
+    codes = np.concatenate([values.reshape(-1).astype(int) for _camera, values in parts])
+    _write_columns({
+        "frame_idx": np.concatenate([np.repeat(indices, values.shape[1]) for _camera, values in parts]),
+        "camera_id": np.concatenate([np.full(values.size, camera, dtype=object) for camera, values in parts]),
+        "joint_idx": np.concatenate([np.tile(np.arange(values.shape[1]), values.shape[0]) for _camera, values in parts]),
+        "provenance_code": codes,
+        "provenance": np.asarray([labels.get(int(code), "unknown") for code in codes], dtype=object),
+    }, output_path)
 
 
 def export_depth_fusion_observations_csv(
@@ -207,6 +204,17 @@ def _write_csv(rows: list[dict[str, Any]], output_path: str | Path) -> None:
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(_csv_ready(rows)).to_csv(path, index=False, na_rep="")
+
+
+def _write_columns(columns: dict[str, np.ndarray], output_path: str | Path) -> None:
+    """Same file as ``_write_csv`` of the equivalent rows, built column by column."""
+    path = Path(output_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    frame = pd.DataFrame({
+        name: np.where(np.isfinite(values), values, np.nan) if values.dtype.kind == "f" else values
+        for name, values in columns.items()
+    })
+    frame.to_csv(path, index=False, na_rep="")
 
 
 def _json_ready(value: Any) -> Any:

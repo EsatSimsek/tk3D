@@ -1,7 +1,11 @@
 from __future__ import annotations
 
-import numpy as np
+import os
+from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 from itertools import combinations
+
+import numpy as np
 
 from .data_structures import COCO_WHOLEBODY_KEYPOINTS, CameraCalibration, PersonPose2D, TriangulatedPose3D
 
@@ -87,6 +91,42 @@ def triangulate_frame(
         reprojection_error=reprojection_error,
         used_cameras=used_cameras,
     )
+
+
+# Below this many frames starting worker processes costs more than it saves.
+PARALLEL_MIN_FRAMES = 48
+
+
+def triangulate_frames(
+    frames: list[tuple[int, dict[str, PersonPose2D]]],
+    calibrations: dict[str, CameraCalibration],
+    workers: int | None = None,
+    **options: float | int,
+) -> list[TriangulatedPose3D]:
+    """``triangulate_frame`` for many frames, spread over CPU cores, in input order.
+
+    Every frame is computed by the same function as alone, so the result does not depend
+    on the number of workers.
+    """
+    count = default_worker_count() if workers is None else max(1, int(workers))
+    job = partial(_triangulate_job, calibrations=calibrations, options=options)
+    if count == 1 or len(frames) < PARALLEL_MIN_FRAMES:
+        return [job(frame) for frame in frames]
+    with ProcessPoolExecutor(max_workers=count) as pool:
+        return list(pool.map(job, frames, chunksize=max(1, len(frames) // (count * 4))))
+
+
+def default_worker_count() -> int:
+    """Leave cores for the rest of the computer; TK3D_WORKERS overrides."""
+    configured = os.environ.get("TK3D_WORKERS")
+    if configured:
+        return max(1, int(configured))
+    return max(1, min(8, (os.cpu_count() or 2) // 2))
+
+
+def _triangulate_job(frame: tuple[int, dict[str, PersonPose2D]], calibrations: dict, options: dict) -> TriangulatedPose3D:
+    frame_idx, poses = frame
+    return triangulate_frame(frame_idx=int(frame_idx), poses_by_camera=poses, calibrations=calibrations, **options)
 
 
 def undistort_point(point: np.ndarray, calibration: CameraCalibration, pixel_coordinates: bool = True) -> np.ndarray:

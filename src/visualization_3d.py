@@ -114,20 +114,42 @@ def write_3d_skeleton_video(
         _write_blank_video(target, size=size, fps=fps)
         return
 
+    edges = edges or COCO_WHOLEBODY_EDGES
     try:
-        frames = _render_matplotlib_frames(
-            keypoints_3d_world,
-            size=size,
-            edges=edges or COCO_WHOLEBODY_EDGES,
-        )
+        import matplotlib  # noqa: F401
     except ModuleNotFoundError:
-        frames = _render_fallback_frames(
-            keypoints_3d_world,
-            size=size,
-            edges=edges or COCO_WHOLEBODY_EDGES,
-        )
+        _write_frames_to_video(_render_fallback_frames(keypoints_3d_world, size=size, edges=edges), target, fps=fps, size=size)
+        return
+    _write_frames_to_video(_iter_matplotlib_frames(keypoints_3d_world, size, edges), target, fps=fps, size=size)
 
-    _write_frames_to_video(frames, target, fps=fps, size=size)
+
+# Frames are drawn in chunks on several cores and written as they arrive, in order.
+RENDER_CHUNK_FRAMES = 24
+
+
+def _iter_matplotlib_frames(keypoints_3d_world: np.ndarray, size: tuple[int, int], edges: list[tuple[int, int]]):
+    from concurrent.futures import ProcessPoolExecutor
+
+    from src.triangulation import default_worker_count
+
+    render_points = _center_body_for_render(keypoints_3d_world)
+    limits = _axis_limits(render_points)
+    starts = range(0, len(render_points), RENDER_CHUNK_FRAMES)
+    jobs = [(render_points[start:start + RENDER_CHUNK_FRAMES], start, limits, size, edges) for start in starts]
+    workers = default_worker_count()
+    if workers == 1 or len(jobs) < 3:
+        for job in jobs:
+            yield from _render_chunk(*job)
+        return
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        # A bounded window keeps memory flat: only a few chunks wait to be written.
+        pending = [pool.submit(_render_chunk, *job) for job in jobs[:workers * 2]]
+        for index in range(len(jobs)):
+            frames = pending[index].result()
+            pending[index] = None
+            if index + workers * 2 < len(jobs):
+                pending.append(pool.submit(_render_chunk, *jobs[index + workers * 2]))
+            yield from frames
 
 
 def _safe_nanmean_axis1(values: np.ndarray) -> np.ndarray:
@@ -171,18 +193,24 @@ def _render_matplotlib_frames(
     size: tuple[int, int],
     edges: list[tuple[int, int]],
 ) -> list[np.ndarray]:
+    render_points = _center_body_for_render(keypoints_3d_world)
+    return _render_chunk(render_points, 0, _axis_limits(render_points), size, edges)
+
+
+def _render_chunk(
+    render_points: np.ndarray, first_index: int, limits: dict[str, tuple[float, float]],
+    size: tuple[int, int], edges: list[tuple[int, int]],
+) -> list[np.ndarray]:
     import cv2
     import matplotlib
 
     matplotlib.use("Agg", force=True)
     import matplotlib.pyplot as plt
 
-    render_points = _center_body_for_render(keypoints_3d_world)
-    limits = _axis_limits(render_points)
     frames: list[np.ndarray] = []
     width, height = size
     dpi = 100
-    for frame_idx, keypoints in enumerate(render_points):
+    for frame_idx, keypoints in enumerate(render_points, start=first_index):
         fig = plt.figure(figsize=(width / dpi, height / dpi), dpi=dpi)
         ax = fig.add_subplot(111, projection="3d")
         ax.set_facecolor("#f7f7f7")

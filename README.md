@@ -365,6 +365,10 @@ Analiz "kalibrasyon kayda uymuyor" diyerek durursa kameralar kalibrasyondan sonr
 oynamıştır. Program kaymayı ve düzeltme komutunu ekrana yazar; ayrıntı
 [6.1](#61-kalibrasyon-kayıtla-uyuşmuyor) bölümündedir.
 
+Ham kaydın tam analizi RTX 4060 dizüstünde 757 kare için yaklaşık 13 dakika sürer. Hesap işlemci çekirdeklerinin
+yarısını (en çok 8) kullanır; bilgisayarı aynı anda kullanmak için `$env:TK3D_WORKERS = 4` gibi daha küçük bir sayı
+verin. Sonuç çekirdek sayısına bağlı değildir.
+
 Aynı pozla, videoyu yeniden işlemeden analiz için tamamlanan koşunun pozunu gösteren
 ikinci bir profil yazın (`--pose outputs\<ad>\runs\<run_id>\json\vitpose_session_3d.json`).
 

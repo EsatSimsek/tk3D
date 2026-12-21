@@ -93,3 +93,15 @@ def _optimization_report(
             "mean_bone_length_cv_percent": bone_cv,
         },
     }
+
+
+def test_depth_patch_reads_float32_frames_like_float64() -> None:
+    rng = np.random.default_rng(2)
+    depth = (rng.random((120, 160)) * 3.0 + 0.5).astype(np.float32)
+    depth[rng.random(depth.shape) < 0.05] = np.nan
+    confidence = (rng.random((120, 160)) * 100.0).astype(np.float32)
+    config = ZedDepthFusionConfig()
+    for xy, expected in ((np.array([40.2, 61.7]), 2.0), (np.array([1.0, 1.0]), 1.0), (np.array([159.4, 119.6]), 3.0)):
+        fast = robust_depth_patch_sample(depth, confidence, xy, expected, config)
+        wide = robust_depth_patch_sample(depth.astype(float), confidence.astype(float), xy, expected, config)
+        assert fast == wide

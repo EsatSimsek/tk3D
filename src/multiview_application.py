@@ -83,7 +83,7 @@ from src.run_manifest import (
     write_run_manifest,
 )
 from src.smoothing_3d import smooth_pose_sequence
-from src.triangulation import stack_triangulated, triangulate_frame
+from src.triangulation import stack_triangulated, triangulate_frames
 from src.video_io import load_session
 from src.visualization_2d import draw_pose2d
 from src.visualization_3d import write_3d_skeleton_video
@@ -528,24 +528,17 @@ def _execute_multiview_pose(
         }
         raw_poses_2d_by_frame[global_frame_idx] = raw_by_camera
         poses_2d_by_frame[global_frame_idx] = poses_by_camera
-        triangulation_started = time.perf_counter() if profiler is not None else 0.0
-        triangulated.append(
-            triangulate_frame(
-                frame_idx=global_frame_idx,
-                poses_by_camera=poses_by_camera,
-                calibrations=calibrations,
-                min_views=min_views,
-                min_keypoint_score=min_keypoint_score,
-                max_reprojection_error_px=float(model_config["triangulation"].get("max_reprojection_error_px", 25.0)),
-                max_hypotheses=int(model_config["triangulation"].get("max_hypotheses", 16)),
-            )
-        )
-        if profiler is not None:
-            profiler.record(
-                "triangulation",
-                time.perf_counter() - triangulation_started,
-                frame_index=global_frame_idx,
-            )
+    triangulation_started = time.perf_counter() if profiler is not None else 0.0
+    triangulated = triangulate_frames(
+        [(index, poses_2d_by_frame[index]) for index in sampled_global_frame_indices],
+        calibrations,
+        min_views=min_views,
+        min_keypoint_score=min_keypoint_score,
+        max_reprojection_error_px=float(model_config["triangulation"].get("max_reprojection_error_px", 25.0)),
+        max_hypotheses=int(model_config["triangulation"].get("max_hypotheses", 16)),
+    )
+    if profiler is not None:
+        profiler.record("triangulation", time.perf_counter() - triangulation_started)
 
     prefeedback_poses_2d_by_frame = poses_2d_by_frame
     initial_triangulated = triangulated
@@ -1683,18 +1676,14 @@ def _triangulate_sampled_poses(
     max_reprojection_error_px: float,
     max_hypotheses: int,
 ) -> list:
-    return [
-        triangulate_frame(
-            frame_idx=int(frame_idx),
-            poses_by_camera=poses_by_frame[int(frame_idx)],
-            calibrations=calibrations,
-            min_views=min_views,
-            min_keypoint_score=min_keypoint_score,
-            max_reprojection_error_px=max_reprojection_error_px,
-            max_hypotheses=max_hypotheses,
-        )
-        for frame_idx in global_frame_indices
-    ]
+    return triangulate_frames(
+        [(int(frame_idx), poses_by_frame[int(frame_idx)]) for frame_idx in global_frame_indices],
+        calibrations,
+        min_views=min_views,
+        min_keypoint_score=min_keypoint_score,
+        max_reprojection_error_px=max_reprojection_error_px,
+        max_hypotheses=max_hypotheses,
+    )
 
 
 def _feedback_triangulation_gate(before: list, after: list) -> dict:

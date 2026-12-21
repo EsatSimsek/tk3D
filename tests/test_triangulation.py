@@ -64,3 +64,24 @@ def test_triangulation_honors_minimum_keypoint_score() -> None:
 
     assert pose.used_cameras[0] == 0
     assert np.all(np.isnan(pose.keypoints_3d_world[0]))
+
+
+def test_frames_on_several_cores_give_the_same_result_as_one_by_one() -> None:
+    from src.triangulation import PARALLEL_MIN_FRAMES, triangulate_frames
+
+    calibrations = build_synthetic_calibrations()
+    world = build_synthetic_world_sequence(frame_count=PARALLEL_MIN_FRAMES + 4, valid_joint_count=17)
+    rng = np.random.default_rng(4)
+    projected = project_world_sequence(world, calibrations)
+    for poses in projected.values():
+        for pose in poses.values():
+            pose.keypoints_xy += rng.normal(0.0, 0.7, pose.keypoints_xy.shape)
+    frames = list(projected.items())
+    options = {"min_views": 2, "min_keypoint_score": 0.0, "max_reprojection_error_px": 25.0, "max_hypotheses": 16}
+    alone = [triangulate_frame(frame_idx=index, poses_by_camera=poses, calibrations=calibrations, **options)
+             for index, poses in frames]
+    together = triangulate_frames(frames, calibrations, workers=3, **options)
+    assert [pose.frame_idx for pose in together] == list(range(len(frames)))
+    for first, second in zip(alone, together, strict=True):
+        for name in ("keypoints_3d_world", "triangulation_score", "reprojection_error", "used_cameras"):
+            np.testing.assert_array_equal(getattr(first, name), getattr(second, name))

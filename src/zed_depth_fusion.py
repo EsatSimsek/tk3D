@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import contextvars
 import json
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -239,8 +241,10 @@ def robust_depth_patch_sample(
 ) -> DepthPatchSample | None:
     if not np.all(np.isfinite(xy)) or not np.isfinite(expected_depth_m) or expected_depth_m <= 0.0:
         return None
-    values = np.asarray(depth, dtype=float)
-    quality = np.asarray(confidence, dtype=float)
+    # Only the patch is converted: a whole-frame float copy for every joint was most of
+    # the depth stage's time.
+    values = np.asarray(depth)
+    quality = np.asarray(confidence)
     if values.shape != quality.shape or values.ndim != 2:
         raise ValueError("depth and confidence must be equally shaped 2D arrays")
     center_x, center_y = np.rint(np.asarray(xy, dtype=float)).astype(int)
@@ -249,8 +253,8 @@ def robust_depth_patch_sample(
     y0, y1 = max(center_y - radius, 0), min(center_y + radius + 1, values.shape[0])
     if x0 >= x1 or y0 >= y1:
         return None
-    patch_depth = values[y0:y1, x0:x1].reshape(-1)
-    patch_confidence = quality[y0:y1, x0:x1].reshape(-1)
+    patch_depth = values[y0:y1, x0:x1].astype(float).reshape(-1)
+    patch_confidence = quality[y0:y1, x0:x1].astype(float).reshape(-1)
     gate = max(config.surface_gate_m, config.surface_gate_ratio * expected_depth_m)
     valid = (
         np.isfinite(patch_depth)
@@ -336,13 +340,14 @@ def fuse_zed_depth_sequence(
     joint_count = min(body_joint_count, points_source.shape[1])
     raw: dict[tuple[int, int], list[dict[str, Any]]] = {}
     camera_reports: dict[str, dict[str, Any]] = {}
-    for source in sources:
+
+    def extract(source: DepthSource) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         with profile_stage(
             "zed_camera_depth_extraction",
             parent="zed_depth_fusion",
             tags={"camera_id": source.camera_id},
         ):
-            camera_rows, camera_report = extract_camera_depth(
+            return extract_camera_depth(
                 source,
                 frames,
                 points_source,
@@ -352,6 +357,13 @@ def fuse_zed_depth_sequence(
                 config,
                 joint_count,
             )
+
+    # Each camera reads its own SVO; the ZED SDK computes both depths at the same time.
+    # Results are merged in camera order, so the outcome does not depend on the threads.
+    with ThreadPoolExecutor(max_workers=max(1, len(sources))) as pool:
+        futures = [pool.submit(contextvars.copy_context().run, extract, source) for source in sources]
+        extracted = [future.result() for future in futures]
+    for source, (camera_rows, camera_report) in zip(sources, extracted, strict=True):
         camera_reports[source.camera_id] = camera_report
         for row in camera_rows:
             raw.setdefault((int(row["sample_idx"]), int(row["joint_idx"])), []).append(row)
