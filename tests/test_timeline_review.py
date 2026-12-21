@@ -4,15 +4,12 @@ from copy import deepcopy
 import pytest
 
 from src.poomsae_scoring import (
-    ScoringContractError, build_decision_evidence_events, build_source_bound_accuracy_decisions,
-    load_movement_timeline, load_poomsae_spec, load_source_bound_accuracy_profile,
-    validate_movement_timeline,
+    ScoringContractError, load_movement_timeline, load_poomsae_spec, validate_movement_timeline,
 )
 from src.poomsae_scoring.timeline_review import timeline_review_digest, timeline_review_status
 from timeline_review_support import reviewed_timeline
 from test_poomsae_scoring import (
-    DRAFT_SPEC_PATH, DRAFT_TIMELINE_PATH, SOURCE_BOUND_ACCURACY_PATH,
-    _active_spec, _complete_timeline,
+    DRAFT_SPEC_PATH, DRAFT_TIMELINE_PATH, _active_spec, _complete_timeline,
 )
 
 
@@ -99,44 +96,3 @@ def test_complete_legacy_data_reads_but_cannot_enter_accuracy():
     with pytest.raises(ScoringContractError, match="content-bound video review"):
         validate_movement_timeline(timeline, _active_spec(), require_complete=True)
     assert validate_movement_timeline(reviewed_timeline(timeline), _active_spec(), require_complete=True)
-
-
-def test_high_confidence_and_large_angle_never_override_missing_phase_review():
-    spec, timeline = _draft()
-    for segment in timeline["segments"]:
-        segment["confidence"] = 1.0
-    diagnostics = {
-        "status": "wholebody_diagnostics_only",
-        "poomsae": {"poomsae_id": spec["poomsae_id"], "version": spec["version"]},
-        "movement_timeline_id": timeline["timeline_id"],
-        "movements": [{"movement_id": "M01", "metrics": [{
-            "metric_id": "back_foot_yaw_to_stance_direction_deg", "value": 175.0, "uncertainty_95": 1.0,
-        }]}],
-    }
-    observations = [{
-        "observation_id": "test-wrong-action", "event_kind": "wrong_action",
-        "movement_id": "M01", "start_frame": 218, "end_frame": 218,
-        "evidence_status": "observed", "confidence": 1.0, "description": "synthetic observation",
-        "measurement": None, "confirmation_method": "manual_video_review",
-    }]
-    profile = load_source_bound_accuracy_profile(SOURCE_BOUND_ACCURACY_PATH)
-    # The shipped profile blocks this measurement; lift that to prove the review gate on its own.
-    for rule in profile["numeric_rules"]:
-        rule.pop("measurement_block_reason", None)
-    result = build_source_bound_accuracy_decisions(diagnostics, spec, timeline, profile, observations)
-    assert result["observed_scope_provisional_deduction_total"] is None
-    assert result["provisional_deduction_status"] == "not_evaluated_unverified_timeline"
-    assert result["applied_observed_scope_deductions"] == []
-    assert all(item["decision_status"] == "timeline_unverified" for item in result["numeric_decisions"])
-    measured = next(item for item in result["numeric_decisions"] if item["measured_value"] is not None)
-    assert measured["measured_value"] == 175.0
-    assert measured["conditional_geometry_status"] == "confirmed_source_bound_minor"
-    video_event = next(
-        item for item in build_decision_evidence_events(result, spec, timeline)["events"]
-        if item.get("metric_id") == measured["metric_id"]
-    )
-    assert video_event["conditional_geometry_status"] == "confirmed_source_bound_minor"
-    assert video_event["decision_status"] == "timeline_unverified"
-    assert video_event["deduction_points"] is None
-    assert result["categorical_decisions"][0]["deduction_points"] is None
-    assert result["categorical_decisions"][0]["reason"] == "movement_timeline_review_unverified"

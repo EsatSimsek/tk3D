@@ -19,13 +19,9 @@ def main() -> None:
     parser.add_argument("--evidence", required=True)
     parser.add_argument("--readiness", required=True)
     parser.add_argument("--wholebody-diagnostics")
-    parser.add_argument("--technical-accuracy-diagnostics")
-    parser.add_argument("--accuracy-decisions")
     parser.add_argument("--decision-evidence-events")
     parser.add_argument("--technique-rules", help="Technique rule report; the page then has no other rule layer.")
     parser.add_argument("--technique-rule-pictures", help="Folder with one picture per movement (M01.png ...).")
-    parser.add_argument("--categorical-diagnostics")
-    parser.add_argument("--technical-conformance")
     parser.add_argument("--presentation-diagnostics")
     parser.add_argument("--automatic-segmentation")
     parser.add_argument("--fixation-quality-url")
@@ -59,20 +55,10 @@ def main() -> None:
     }
     if args.wholebody_diagnostics:
         inputs["wholebody_diagnostics_report"] = _resolve(args.wholebody_diagnostics)
-    if args.technical_accuracy_diagnostics:
-        inputs["technical_accuracy_diagnostics_report"] = _resolve(
-            args.technical_accuracy_diagnostics
-        )
-    if args.accuracy_decisions:
-        inputs["accuracy_decisions"] = _resolve(args.accuracy_decisions)
     if args.decision_evidence_events:
         inputs["decision_evidence_events"] = _resolve(args.decision_evidence_events)
     if args.technique_rules:
         inputs["technique_rules"] = _resolve(args.technique_rules)
-    if args.categorical_diagnostics:
-        inputs["categorical_diagnostics"] = _resolve(args.categorical_diagnostics)
-    if args.technical_conformance:
-        inputs["technical_conformance"] = _resolve(args.technical_conformance)
     if args.presentation_diagnostics:
         inputs["presentation_diagnostics"] = _resolve(args.presentation_diagnostics)
     if args.image_hold:
@@ -102,27 +88,9 @@ def main() -> None:
         if "wholebody_diagnostics_report" in inputs
         else None
     )
-    technical_accuracy_diagnostics = (
-        _read_json(inputs["technical_accuracy_diagnostics_report"])
-        if "technical_accuracy_diagnostics_report" in inputs
-        else None
-    )
-    accuracy_decisions = (
-        _read_json(inputs["accuracy_decisions"]) if "accuracy_decisions" in inputs else None
-    )
     decision_evidence_events = (
         _read_json(inputs["decision_evidence_events"])
         if "decision_evidence_events" in inputs
-        else None
-    )
-    categorical_diagnostics = (
-        _read_json(inputs["categorical_diagnostics"])
-        if "categorical_diagnostics" in inputs
-        else None
-    )
-    technical_conformance = (
-        _read_json(inputs["technical_conformance"])
-        if "technical_conformance" in inputs
         else None
     )
     presentation_diagnostics = (
@@ -159,14 +127,10 @@ def main() -> None:
         readiness,
         videos,
         wholebody_diagnostics,
-        accuracy_decisions,
         decision_evidence_events,
-        categorical_diagnostics,
         presentation_diagnostics,
-        technical_conformance,
         args.run_history_url,
         automatic_segmentation,
-        technical_accuracy_diagnostics_report=technical_accuracy_diagnostics,
         analysis_run_id=args.analysis_run_id or str(output),
         review_input_hashes={label: record["sha256"] for label, record in input_records.items()},
         fixation_quality_urls={"Bitiş anlarını işaretle": args.end_moment_url, "Kanıt kaybı ve değerlendirme": args.fixation_quality_url,
@@ -192,13 +156,6 @@ def main() -> None:
             if wholebody_diagnostics is None
             else wholebody_diagnostics.get("summary", {}).get("review_candidate_count")
         ),
-        "technical_accuracy_temporary_candidate_count": (
-            None
-            if technical_accuracy_diagnostics is None
-            else technical_accuracy_diagnostics.get("summary", {}).get(
-                "temporary_candidate_count"
-            )
-        ),
         "technique_rule_candidate_group_count": (
             None if technique_rules is None else technique_rules["summary"]["candidate_group_count"]
         ),
@@ -209,16 +166,6 @@ def main() -> None:
             None
             if decision_evidence_events is None or technique_rules is not None
             else decision_evidence_events.get("summary", {}).get("event_count")
-        ),
-        "categorical_mismatch_candidate_count": (
-            None
-            if categorical_diagnostics is None
-            else categorical_diagnostics.get("summary", {}).get("mismatch_candidate_count")
-        ),
-        "technical_conformance_review_required_count": (
-            None
-            if technical_conformance is None
-            else technical_conformance.get("summary", {}).get("review_required_count")
         ),
         "presentation_total_score": (
             None if presentation_diagnostics is None else presentation_diagnostics.get("total_score")

@@ -590,10 +590,11 @@ yanlış yerde olmasını karşılamalıdır. Bunlar kural testidir, gerçek kay
 kanıtı değildir.
 
 Normal analizin **tek kural katmanı** budur; `technique_rule_catalogue` profilde
-zorunludur. v2 profili yalnız ölçüm sağlar (sınırsız ve adaysız); v3 profilinden
-yalnız yön referansının kalite ayarları okunur. Eski teknik teşhis, hareket/duruş
-kimliği, teknik uygunluk ve kaynak-bağlı kesinti adımları analizde çalışmaz;
-betikleri yalnız elle kullanım için durur. Çıktılar koşu klasöründedir:
+zorunludur. v2 profili yalnız ölçüm sağlar (sınırsız ve adaysız). Yön referansının kalite
+ayarları `config\scoring\engineering\athlete_direction_reference_v1.yaml` dosyasındadır.
+Eski teknik teşhis (v3), hareket/duruş kimliği, teknik uygunluk ve kaynak-bağlı kesinti
+katmanları 21 Aralık 2026'da kaldırıldı. Eski profillerdeki `accuracy_diagnostic_profile`
+satırı yeni ayar dosyasıyla değiştirilerek okunur. Çıktılar koşu klasöründedir:
 
 | Çıktı | İçerik |
 |---|---|

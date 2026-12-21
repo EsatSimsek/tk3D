@@ -12,7 +12,7 @@ movement_timeline: config/scoring/timelines/poomsae1_zed2i_refined_calibration_2
 # Measurements only (Presentation values and the evidence-coverage gate), no candidates.
 diagnostic_profile: config/scoring/engineering/taegeuk_1_wholebody_diagnostics_v2.yaml
 # Quality settings of the direction reference only, no rules.
-accuracy_diagnostic_profile: config/scoring/engineering/taegeuk_1_wholebody_diagnostics_v3.yaml
+direction_reference_config: config/scoring/engineering/athlete_direction_reference_v1.yaml
 # The only rule layer.
 technique_rule_catalogue: config/scoring/technique_rules/taegeuk_1_technique_rules_v1.yaml
 # Athlete's foot length in metres: one ruler value (0.265) or a [low, high] range. A range

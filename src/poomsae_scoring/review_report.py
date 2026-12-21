@@ -14,7 +14,6 @@ from src.poomsae_scoring.fixation_review import FIXATION_REVIEW_JS, fixation_rev
 from src.poomsae_scoring.decision_evidence import (
     format_expected_text,
     format_measured_text,
-    unit_label,
 )
 from src.poomsae_scoring.contracts import (
     ScoringContractError,
@@ -66,14 +65,10 @@ def build_review_html(
     readiness_report: dict[str, Any],
     video_sources: dict[str, str],
     wholebody_diagnostics_report: dict[str, Any] | None = None,
-    accuracy_decisions_report: dict[str, Any] | None = None,
     decision_evidence_report: dict[str, Any] | None = None,
-    categorical_diagnostics_report: dict[str, Any] | None = None,
     presentation_diagnostics_report: dict[str, Any] | None = None,
-    technical_conformance_report: dict[str, Any] | None = None,
     run_history_url: str | None = None,
     automatic_segmentation_report: dict[str, Any] | None = None,
-    technical_accuracy_diagnostics_report: dict[str, Any] | None = None,
     analysis_run_id: str | None = None,
     review_input_hashes: dict[str, str] | None = None,
     fixation_quality_urls: dict[str, str | None] | None = None,
@@ -97,21 +92,10 @@ def build_review_html(
         raise ScoringContractError("readiness report must reference the same MovementTimeline")
     if wholebody_diagnostics_report is not None and wholebody_diagnostics_report.get("movement_timeline_id") != timeline["timeline_id"]:
         raise ScoringContractError("WholeBody diagnostics must reference the same MovementTimeline")
-    if accuracy_decisions_report is not None and accuracy_decisions_report.get("timeline_id") != timeline["timeline_id"]:
-        raise ScoringContractError("Accuracy decisions must reference the same MovementTimeline")
     if decision_evidence_report is not None and decision_evidence_report.get("timeline_id") != timeline["timeline_id"]:
         raise ScoringContractError("decision evidence must reference the same MovementTimeline")
-    if categorical_diagnostics_report is not None and categorical_diagnostics_report.get("movement_timeline_id") != timeline["timeline_id"]:
-        raise ScoringContractError("categorical diagnostics must reference the same MovementTimeline")
     if presentation_diagnostics_report is not None and presentation_diagnostics_report.get("timeline_id") != timeline["timeline_id"]:
         raise ScoringContractError("Presentation diagnostics must reference the same MovementTimeline")
-    if technical_conformance_report is not None and technical_conformance_report.get("movement_timeline_id") != timeline["timeline_id"]:
-        raise ScoringContractError("technical conformance must reference the same MovementTimeline")
-    if technical_accuracy_diagnostics_report is not None:
-        if technical_accuracy_diagnostics_report.get("status") != "technical_accuracy_diagnostics_only":
-            raise ScoringContractError("technical accuracy diagnostics status is invalid")
-        if technical_accuracy_diagnostics_report.get("movement_timeline_id") != timeline["timeline_id"]:
-            raise ScoringContractError("technical accuracy diagnostics must reference the same MovementTimeline")
     if automatic_segmentation_report is not None:
         if automatic_segmentation_report.get("status") != "automatic_segmentation_diagnostic_only":
             raise ScoringContractError("automatic segmentation report status is invalid")
@@ -130,10 +114,7 @@ def build_review_html(
             raise ScoringContractError("technique rules must reference the same MovementTimeline")
         if decision_evidence_report is None:
             raise ScoringContractError("technique rules need their review events")
-        if any(report is not None for report in (
-            wholebody_diagnostics_report, accuracy_decisions_report, categorical_diagnostics_report,
-            technical_conformance_report, technical_accuracy_diagnostics_report,
-        )):
+        if wholebody_diagnostics_report is not None:
             raise ScoringContractError("the technique-rule catalogue cannot be shown with the older rule reports")
 
     movement_by_id = {movement["movement_id"]: movement for movement in spec["movements"]}
@@ -186,10 +167,11 @@ def build_review_html(
         "fixation_review_binding": automatic_segmentation_report.get("review_binding") if automatic_segmentation_report and "fixation_candidates" in automatic_segmentation_report else None,
         "review_binding": build_review_binding(timeline, {
             "spec": spec, "evidence": evidence_report, "readiness": readiness_report,
-            "decisions": accuracy_decisions_report, "events": decision_evidence_report,
-            "technical_accuracy": technical_accuracy_diagnostics_report,
-            "wholebody": wholebody_diagnostics_report, "categorical": categorical_diagnostics_report,
-            "presentation": presentation_diagnostics_report, "conformance": technical_conformance_report,
+            # The retired rule layers (AD-077) stay in the binding as empty slots, so the
+            # review id of a page does not change with their removal.
+            "decisions": None, "events": decision_evidence_report, "technical_accuracy": None,
+            "wholebody": wholebody_diagnostics_report, "categorical": None,
+            "presentation": presentation_diagnostics_report, "conformance": None,
             "segmentation": automatic_segmentation_report,
             "technique_rules": technique_rules_report,
             "video_sources": video_sources, "input_file_hashes": review_input_hashes,
@@ -208,21 +190,7 @@ def build_review_html(
     safe_data = json.dumps(page_data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     source_end_reason = timeline["coverage"]["source_end_reason"] or "Tam performans kaydı"
     wholebody_stat, wholebody_section = _wholebody_diagnostics_html(wholebody_diagnostics_report)
-    decision_stat, decision_section = _decision_evidence_html(
-        accuracy_decisions_report,
-        decision_evidence_report,
-    )
-    categorical_stat, categorical_section = _categorical_diagnostics_html(
-        categorical_diagnostics_report,
-        timeline["fps"],
-    )
-    technical_stat, technical_section = _technical_conformance_html(
-        technical_conformance_report,
-        timeline["fps"],
-    )
-    accuracy_diagnostic_stat, accuracy_diagnostic_section = _technical_accuracy_html(
-        technical_accuracy_diagnostics_report
-    )
+    decision_stat, decision_section = _decision_evidence_html(decision_evidence_report)
     presentation_stat, presentation_section = _presentation_diagnostics_html(
         presentation_diagnostics_report
     )
@@ -235,20 +203,8 @@ def build_review_html(
             technique_rules_report, decision_evidence_report or {}, technique_rule_picture_urls or {},
         )
         # Only the layers that ran are listed; "missing" would read as a failure.
-        wholebody_stat = categorical_stat = technical_stat = ""
-    partial_total = (
-        None
-        if accuracy_decisions_report is None
-        else accuracy_decisions_report.get("observed_scope_provisional_deduction_total")
-    )
-    decision_notice = (
-        "Kaynak-bağlı Accuracy kararı sağlanmadı."
-        if accuracy_decisions_report is None
-        else (
-            f"Gözlenen kapsam için {_number(partial_total, '')} provisional kesinti üretildi; "
-            "kayıt kısmi olduğu için tam Accuracy skoru hesaplanmadı."
-        )
-    )
+        wholebody_stat = ""
+    decision_notice = "Teknik kural raporu verilmedi; bu sayfa kural kararı göstermez."
     if timeline_review_status(timeline)["status"] != "verified":
         decision_notice = (
             "Hareket ve faz zamanlarının bağlı insan incelemesi yok. Ölçümler taslak aralıklara bağlıdır; "
@@ -295,13 +251,10 @@ def build_review_html(
     <div class="movement-grid">{movement_cards}</div></section>
   <div id="findings"><div class="eyebrow">03 / Karar incelemesi</div>{decision_section}</div>
   <div id="details"><h2>Teknik ayrıntılar</h2>
-    <details class="report-detail"><summary>Ölçüm kapsamı ve teşhis özeti<small>Raporlanan tüm göstergeler</small></summary><div class="stats">{wholebody_stat}{categorical_stat}{technical_stat}{accuracy_diagnostic_stat}{presentation_stat}{automatic_stat}</div></details>
+    <details class="report-detail"><summary>Ölçüm kapsamı ve teşhis özeti<small>Raporlanan tüm göstergeler</small></summary><div class="stats">{wholebody_stat}{presentation_stat}{automatic_stat}</div></details>
     {_detail_section("Hareket ve faz sınırları", automatic_section)}
     {_detail_section("Bitişten sonra durma", image_hold_section(image_hold_report))}
     {_detail_section("WholeBody ölçümleri", wholebody_section)}
-    {_detail_section("Hareket ve duruş kimliği", categorical_section)}
-    {_detail_section("Hareket bazlı teknik uygunluk", technical_section)}
-    {_detail_section("Teknik kural envanteri", accuracy_diagnostic_section)}
     {_detail_section("Presentation göstergeleri", presentation_section)}
   </div>
   <div class="two-col">
@@ -751,296 +704,6 @@ def _wholebody_metric_cell(metric: dict[str, Any]) -> str:
     </div>'''
 
 
-def _categorical_diagnostics_html(
-    report: dict[str, Any] | None,
-    fps: float,
-) -> tuple[str, str]:
-    if report is None:
-        return '<div class="stat"><span>Hareket/duruş teşhisi</span><b>Yok</b></div>', ""
-    if report.get("status") != "categorical_diagnostics_only":
-        raise ScoringContractError("categorical diagnostics report status is invalid")
-    summary = report.get("summary", {})
-    checks = report.get("checks", [])
-    if not isinstance(checks, list):
-        raise ScoringContractError("categorical diagnostics checks must be a list")
-    rows = "".join(_categorical_check_row(item, fps) for item in checks)
-    mismatch_count = int(summary.get("mismatch_candidate_count", 0))
-    stat = (
-        '<div class="stat"><span>Yanlış hareket/duruş</span>'
-        f'<b>{mismatch_count} aday · puan yok</b></div>'
-    )
-    section = f'''<section class="section"><h2>Yanlış hareket ve yanlış duruş teşhisi</h2>
-      <div class="notice"><div>🧭</div><div><strong>Bu satırlar otomatik WT kesintisi değildir.</strong>
-      <p>{_escape(report.get("interpretation", ""))}</p></div></div>
-      <p style="margin-bottom:12px">{int(summary.get("check_count", 0))} kontrol · {mismatch_count} uyuşmazlık adayı ·
-      {int(summary.get("consistent_count", 0))} beklenen profile uyumlu · {int(summary.get("ambiguous_count", 0))} belirsiz ·
-      {int(summary.get("not_measurable_count", 0))} ölçülemedi · {int(summary.get("unsupported_count", 0))} desteklenmiyor.</p>
-      <ul>{rows}</ul></section>'''
-    return stat, section
-
-
-def _categorical_check_row(check: dict[str, Any], fps: float) -> str:
-    status = check.get("status", "unknown")
-    status_labels = {
-        "consistent": ("Beklenenle uyumlu", "diag-consistent"),
-        "mismatch_candidate": ("Uyuşmazlık adayı", "diag-mismatch"),
-        "ambiguous": ("Belirsiz", "diag-ambiguous"),
-        "not_measurable": ("Ölçülemedi", ""),
-        "unsupported": ("Desteklenmiyor", ""),
-    }
-    label, css_class = status_labels.get(status, (status, ""))
-    evidence = check.get("evidence") or []
-    details = "; ".join(
-        f"{item.get('metric_id')}={_number(item.get('value'), '')} "
-        f"(beklenen {_range_text(item.get('expected_range'))}, alternatif {_range_text(item.get('alternate_range'))})"
-        for item in evidence
-    ) or check.get("reason", "kanıt yok")
-    seek = float(check.get("anchor_frame", 0)) / fps
-    return f'''<li class="diag-row"><code>{_escape(check.get("movement_id"))} · {_escape(check.get("event_kind"))}</code>
-      <span class="{css_class}">{_escape(label)}</span>
-      <span>beklenen: {_escape(check.get("expected_label"))} · alternatif: {_escape(check.get("alternate_label"))}<br>{_escape(details)}</span>
-      <button type="button" data-seek="{seek:.6f}">Kanıta git</button></li>'''
-
-
-def _technical_conformance_html(
-    report: dict[str, Any] | None,
-    fps: float,
-) -> tuple[str, str]:
-    if report is None:
-        return '<div class="stat"><span>Teknik uygunluk</span><b>Yok</b></div>', ""
-    if report.get("status") != "technical_conformance_diagnostic_only":
-        raise ScoringContractError("technical conformance report status is invalid")
-    movements = report.get("movements")
-    if not isinstance(movements, list):
-        raise ScoringContractError("technical conformance movements must be a list")
-    summary = report.get("summary", {})
-    review_count = int(summary.get("review_required_count", 0))
-    movement_count = int(summary.get("movement_count", 0))
-    cards = "".join(_technical_movement_card(item, fps) for item in movements)
-    stat = (
-        '<div class="stat"><span>Teknik uygunluk</span>'
-        f'<b>{review_count}/{movement_count} inceleme · puan yok</b></div>'
-    )
-    section = f'''<section class="section"><h2>M01–M06 hareket bazlı teknik uygunluk</h2>
-      <div class="notice"><div>🧩</div><div><strong>Kimlik, teknik geometri ve kanıt kalitesi birlikte gösterilir.</strong>
-      <p>{_escape(report.get("interpretation", ""))}</p></div></div>
-      <p style="margin-bottom:12px">{movement_count} hareket · {int(summary.get("mismatch_candidate_count", 0))} hareket/duruş uyuşmazlığı ·
-      {int(summary.get("review_candidate_count", 0))} teknik inceleme adayı · {int(summary.get("ambiguous_count", 0))} belirsiz ·
-      {int(summary.get("consistent_within_measured_scope_count", 0))} ölçülen kapsamda uyumlu ·
-      {int(summary.get("measurable_criterion_count", 0))}/{int(summary.get("expected_criterion_count", 0))} ölçüt ölçülebilir.</p>
-      {cards}</section>'''
-    return stat, section
-
-
-def _technical_movement_card(movement: dict[str, Any], fps: float) -> str:
-    status = movement.get("conformance_status", "unknown")
-    status_labels = {
-        "mismatch_candidate": ("Hareket/duruş uyuşmazlığı adayı", "wb-badge-warn"),
-        "review_candidate": ("Teknik inceleme adayı", "wb-badge-warn"),
-        "ambiguous": ("Belirsiz", "wb-badge-warn"),
-        "consistent_within_measured_scope": ("Ölçülen kapsamda uyumlu", "wb-badge-ok"),
-        "not_measurable": ("Ölçülemedi", "wb-badge-warn"),
-    }
-    status_label, badge_class = status_labels.get(status, (status, "wb-badge-warn"))
-    coverage = movement.get("criterion_coverage") or {}
-    confidence = float(movement.get("fused_evidence_confidence", 0.0))
-    aspects = "".join(
-        f'<span class="wb-badge {_technical_badge_class(item.get("status"))}">'
-        f'{_escape(_technical_aspect_label(item.get("aspect_id")))}: '
-        f'{_escape(_technical_status_label(item.get("status")))}</span>'
-        for item in movement.get("aspects", [])
-    )
-    identities = "".join(
-        f'''<li><code>{_escape(item.get("event_kind"))}</code><span>{_escape(_technical_status_label(item.get("status")))} ·
-        beklenen {_escape(item.get("expected_label"))} · alternatif {_escape(item.get("alternate_label"))} ·
-        birleşik güven %{float(item.get("fused_confidence", 0.0)) * 100:.0f}</span></li>'''
-        for item in movement.get("identity_checks", [])
-    ) or "<li><span>Hareket/duruş kimlik kontrolü yok.</span></li>"
-    criteria = "".join(_technical_criterion_row(item) for item in movement.get("criteria", []))
-    anchor_frame = int(movement.get("anchor_frame", 0))
-    temporary = movement.get("temporary_technical_accuracy", {})
-    temporary_text = "" if not temporary else (
-        f'<p>Yeni geçici kurallar: {int(temporary.get("evaluated_count", 0))} değerlendirildi · '
-        f'{int(temporary.get("candidate_count", 0))} puansız aday · '
-        '<a href="#technical-accuracy-diagnostics" onclick="event.stopPropagation()">Kural ayrıntılarına git</a>. '
-        'Yukarıdaki güven eski ölçüt katmanına aittir; geçici kurallara hakem güveni atanmamıştır.</p>'
-    )
-    return f'''<article class="wb-movement-block" onclick="this.classList.toggle('open')">
-      <div class="wb-movement-hdr">
-        <div><span class="wb-mid">{_escape(movement.get("movement_id"))}</span><span class="wb-mname">{_escape(movement.get("display_name"))}</span></div>
-        <div style="display:flex;gap:6px;align-items:center"><span class="wb-badge {badge_class}">{_escape(status_label)}</span>
-        <button type="button" class="anchor" data-seek="{anchor_frame / fps:.6f}" onclick="event.stopPropagation()">Kanıta git</button></div>
-      </div>
-      <p>Birleşik kanıt güveni %{confidence * 100:.0f} · ölçülebilir {int(coverage.get("measurable_count", 0))}/{int(coverage.get("expected_count", 0))} ·
-      eşikle değerlendirilebilir {int(coverage.get("threshold_evaluable_count", 0))} · {_escape(_technical_reason_label(movement.get("reason")))}</p>
-      {temporary_text}<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">{aspects}</div>
-      <div class="wb-collapse" style="margin-top:12px"><h3>Hareket ve duruş kimliği</h3><ul>{identities}</ul>
-      <h3>Beklenen teknik ölçütler</h3><div class="wb-metrics-grid">{criteria}</div></div>
-    </article>'''
-
-
-def _technical_criterion_row(criterion: dict[str, Any]) -> str:
-    status = criterion.get("status")
-    confidence = criterion.get("evidence_confidence")
-    confidence_text = "—" if confidence is None else f"%{float(confidence) * 100:.0f}"
-    metrics = criterion.get("metrics") or []
-    metric_text = "; ".join(
-        f"{_escape(item.get('metric_id'))}={_number(item.get('value'), '')} {_escape(item.get('unit') or '')}"
-        for item in metrics
-    ) or "kanıt yok"
-    return f'''<div class="wb-m {_technical_cell_class(status)}">
-      <span class="wb-dot">{_technical_status_icon(status)}</span>
-      <span class="wb-m-name">{_escape(_CRITERION_LABELS.get(criterion.get("criterion_id"), criterion.get("criterion_id")))}</span>
-      <span class="wb-m-val">{_escape(_technical_status_label(status))}</span>
-      <span class="wb-m-range">kanıt güveni {confidence_text} · {metric_text}</span>
-    </div>'''
-
-
-def _technical_status_label(status: Any) -> str:
-    return {
-        "consistent": "beklenenle uyumlu",
-        "mismatch_candidate": "uyuşmazlık adayı",
-        "review_candidate": "inceleme adayı",
-        "ambiguous": "belirsiz",
-        "boundary_uncertain": "sınır belirsiz",
-        "within_screening_range": "eşik içinde",
-        "consistent_within_measured_scope": "ölçülen kapsamda uyumlu",
-        "measured_diagnostic_only": "ölçüldü, eşik yok",
-        "not_measurable": "ölçülemedi",
-        "unsupported": "desteklenmiyor",
-    }.get(str(status), str(status))
-
-
-def _technical_aspect_label(aspect_id: Any) -> str:
-    return {
-        "posture_and_stance": "Duruş ve postür",
-        "technique_execution": "Teknik uygulama",
-        "timing_and_control": "Zamanlama ve kontrol",
-    }.get(str(aspect_id), str(aspect_id))
-
-
-def _technical_reason_label(reason: Any) -> str:
-    return {
-        "inferred_technique_or_stance_identity_mismatch": "Hareket veya duruş kimliği uyuşmazlığı inceleme gerektiriyor.",
-        "one_or_more_measured_criteria_outside_screening_range": "En az bir teknik ölçüt tarama aralığının dışında.",
-        "identity_or_numeric_boundary_is_ambiguous": "Kimlik kanıtı veya sayısal sınır belirsiz.",
-        "no_thresholded_criterion_was_evaluable": "Eşikle değerlendirilebilir teknik ölçüt yok.",
-        "no_conflict_found_in_evaluable_screening_criteria": "Ölçülebilen tarama ölçütlerinde çelişki bulunmadı.",
-        "movement_timeline_label_is_not_confirmed": "Hareket zaman çizelgesi etiketi doğrulanmış değil.",
-        "timeline_human_review_unverified": "Hareket ve faz zamanları için bağlı insan incelemesi yok.",
-    }.get(str(reason), str(reason))
-
-
-def _technical_badge_class(status: Any) -> str:
-    return "wb-badge-ok" if status in {"within_screening_range", "consistent"} else "wb-badge-warn"
-
-
-def _technical_cell_class(status: Any) -> str:
-    if status == "within_screening_range":
-        return "wb-ok"
-    if status == "review_candidate":
-        return "wb-cand"
-    if status in {"boundary_uncertain", "not_measurable"}:
-        return "wb-nm"
-    return "wb-diag"
-
-
-def _technical_status_icon(status: Any) -> str:
-    if status == "within_screening_range":
-        return "&#10003;"
-    if status == "review_candidate":
-        return "&#9888;"
-    if status == "boundary_uncertain":
-        return "?"
-    if status == "not_measurable":
-        return "&mdash;"
-    return "&#8505;"
-
-
-def _technical_accuracy_html(report: dict[str, Any] | None) -> tuple[str, str]:
-    if report is None:
-        return "", ""
-    summary = report.get("summary", {})
-    candidates = int(summary.get("temporary_candidate_count", 0))
-    rule_count = int(summary.get("rule_count", 0))
-    stat = (
-        '<div class="stat"><span>Teknik doğruluk envanteri</span>'
-        f'<b>{rule_count}</b><small>{candidates} puansız aday</small></div>'
-    )
-    movement_rows: list[str] = []
-    for movement in report.get("movements", []):
-        item = movement.get("summary", {})
-        movement_rows.append(
-            "<tr>"
-            f'<td>{_escape(movement.get("movement_id"))}</td>'
-            f'<td>{_escape(movement.get("movement_label"))}</td>'
-            f'<td>{int(item.get("applicable_rule_count", 0))}</td>'
-            f'<td>{int(item.get("measured_rule_count", 0))}</td>'
-            f'<td>{int(item.get("in_range_rule_count", 0))}</td>'
-            f'<td>{int(item.get("temporary_candidate_count", 0))}</td>'
-            f'<td>{int(item.get("blocked_count", 0))}</td>'
-            f'<td>{int(item.get("unmeasurable_count", 0))}</td>'
-            "</tr>"
-        )
-    table = "".join(movement_rows)
-    details = "".join(_technical_rule_details(movement) for movement in report.get("movements", []))
-    section = f'''<section class="section" id="technical-accuracy-diagnostics">
-      <h2>Kapsamlı teknik doğruluk teşhisleri · puan yok</h2>
-      <p>Geçici mühendislik eşikleri yalnız inceleme adayı üretir. Baş yönelimi gerçek göz bakışı değildir; M07–M18 mevcut videoda ölçülmüş sayılmaz.</p>
-      <div class="metric-table-wrap"><table class="metric-table"><thead><tr>
-        <th>Hareket</th><th>Kontrat</th><th>Uygulanır</th><th>Ölçüldü</th><th>Aralıkta</th><th>Puansız aday</th><th>Bloke</th><th>Ölçülemez</th>
-      </tr></thead><tbody>{table}</tbody></table></div>
-      <h3>Her kuralın ölçümü ve kararı</h3>
-      <p>Aralıkta = yalnız geçici mühendislik eşiği içinde. Destek ölçümleri bağımsız hata üretmez; nedenleri son sütundadır. Tekrar eden ölçümlerin ana kontrolü belirtilir.</p>
-      <div class="toolbar"><input id="technical-rule-filter" aria-label="Teknik kural ara" placeholder="Kural, hareket veya gerekçe ara">
-      <select id="technical-rule-state" aria-label="Teknik kural durumu"><option value="">Tüm durumlar</option><option value="out_of_range">Puansız aday</option><option value="within_screening_range">Aralıkta</option><option value="boundary_uncertain">Sınır belirsiz</option><option value="measurement_only">Yalnız ölçüm</option><option value="unmeasurable">Ölçülemedi</option><option value="blocked_missing_reference">Referans eksik</option><option value="not_observable_with_current_pipeline">Gözlenemez</option><option value="not_applicable">Uygulanmaz</option></select>
-      <span id="technical-rule-filter-status" aria-live="polite">Hareketi açarak tüm kuralları inceleyin</span></div>
-      {details}
-    </section>'''
-    return stat, section
-
-
-def _technical_rule_details(movement: dict[str, Any]) -> str:
-    labels = {"out_of_range": "Puansız hata adayı", "within_screening_range": "Geçici aralıkta",
-              "boundary_uncertain": "Sınır belirsiz", "measurement_only": "Yalnız ölçüm",
-              "unmeasurable": "Ölçülemedi", "blocked_missing_reference": "Referans eksik",
-              "not_observable_with_current_pipeline": "Gözlenemez", "not_applicable": "Uygulanmaz"}
-    reasons = {"movement_not_present_in_timeline": "Bu hareket mevcut kayıtta yok.",
-               "insufficient_valid_samples": "Yeterli geçerli örnek yok.",
-               "required_landmark_group_quality_below_minimum": "Gerekli eklem kanıtı kalite sınırının altında.",
-               "required_landmark_quality_below_minimum": "Okunan karelerde gerekli eklemlerden en az biri kalite sınırının altında.",
-               "insufficient_valid_landmark_evidence": "Ölçüm için yeterli/geçerli eklem geometrisi yok.",
-               "missing_athlete_local_direction_binding": "Oturuma bağlı sporcu yön referansı yok.",
-               "no_contextual_screening_target": "Bu teknik için sayısal hedef henüz tanımlı değil.",
-               "measurement_not_observable": "Mevcut pose hattından ölçülemez."}
-    def value_text(value):
-        if value is None:
-            return "—"
-        if isinstance(value, bool):
-            return "true" if value else "false"
-        if isinstance(value, (int, float)):
-            return f"{value:.4g}"
-        return str(value)
-
-    rows = []
-    for rule in movement.get("rules", []):
-        evaluation = rule.get("evaluation")
-        state = evaluation if evaluation in labels else rule.get("state")
-        threshold = rule.get("threshold")
-        expectation = value_text(rule.get("expected_boolean"))
-        if threshold:
-            expectation = f'{threshold["operator"]} {threshold["value"]} ± {threshold["uncertainty_band"]}'
-        reason = rule.get("skip_or_block_reason") or rule.get("screening_exclusion_reason") or ""
-        reason = reasons.get(reason, reason)
-        context = rule.get("threshold_context") or ""
-        cells = (rule.get("metric_id"), rule.get("rule_family"), value_text(rule.get("value")),
-                 rule.get("unit"), expectation, context, labels.get(state, state), reason)
-        rows.append(f'<tr data-technical-rule="{_escape(rule.get("rule_id"))}" data-technical-state="{_escape(state)}">' +
-                    "".join(f'<td>{_escape(cell)}</td>' for cell in cells) + '</tr>')
-    movement_id = _escape(movement.get("movement_id"))
-    return f'''<details data-technical-movement="{movement_id}"><summary>{movement_id} · {_escape(movement.get("movement_label"))} · {len(rows)} kural</summary>
-      <div class="metric-table-wrap"><table class="metric-table"><thead><tr><th>Kural</th><th>Aile</th><th>Ölçüm</th><th>Birim</th><th>Geçici beklenti</th><th>Teknik/duruş bağlamı</th><th>Karar</th><th>Neden / ana kontrol</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div></details>'''
-
 
 def _presentation_diagnostics_html(report: dict[str, Any] | None) -> tuple[str, str]:
     if report is None:
@@ -1351,91 +1014,6 @@ def _detail_section(title: str, section: str) -> str:
     )
 
 
-def _decision_evidence_html(
-    decisions: dict[str, Any] | None,
-    evidence: dict[str, Any] | None,
-) -> tuple[str, str]:
-    if decisions is None or evidence is None:
-        return '<div class="stat"><span>Accuracy</span><b>Hesaplanmadı</b></div>', ""
-    events = evidence.get("events", [])
-    if not isinstance(events, list):
-        raise ScoringContractError("decision evidence events must be a list")
-    summary = evidence.get("summary", {})
-    partial_total = decisions.get("observed_scope_provisional_deduction_total")
-    groups: dict[str, list[dict[str, Any]]] = {}
-    for event in events:
-        groups.setdefault(event.get("movement_id") or "Performans", []).append(event)
-    rows = "".join(
-        f'<details class="report-detail"><summary>{_escape(movement_id)}'
-        f' · {len(group)} bulgu<small>Kararları incele</small></summary><ul class="decision-list">'
-        + "".join(_decision_event_row(event) for event in group) + "</ul></details>"
-        for movement_id, group in groups.items()
-    )
-    if not rows:
-        rows = "<p>Görselleştirilebilir kaynak-bağlı karar bulunmadı.</p>"
-    stat = (
-        '<div class="stat"><span>Kaynak-bağlı kesinti adayı</span>'
-        f'<b>{int(summary.get("confirmed_deduction_candidate_count", 0))} · -{_number(partial_total, "")}</b></div>'
-    )
-    if partial_total is None:
-        stat = '<div class="stat"><span>Kesinti değerlendirmesi</span><b>Değerlendirilmedi</b></div>'
-    section = f'''<section class="section"><h2>Kaynak-bağlı hata kanıtları</h2>
-      <div class="notice"><div>🎯</div><div><strong>Ölçüm 3B, kamera çizimi yalnız görsel izdir.</strong>
-      <p>{_escape(evidence.get("camera_overlay_warning", ""))} Kırmızı kesinti adayı, sarı sınır-belirsiz,
-      gri ölçülemedi, yeşil kaynak aralığı içinde anlamına gelir.</p></div></div>
-      <p style="margin-bottom:12px">{len(events)} bulgu · {int(summary.get("confirmed_deduction_candidate_count", 0))} kesinti adayı ·
-      {int(summary.get("timeline_unverified_count", 0))} faz onayı bekleyen bulgu ·
-      {int(summary.get("boundary_uncertain_count", 0))} sınır-belirsiz · {int(summary.get("not_measurable_count", 0))} ölçülemedi.
-      Kararı videoda inceleyip kendi kontrolünü kaydedebilirsin.</p>
-      {_REVIEW_TOOLBAR}
-      <div>{rows}</div></section>'''
-    return stat, section
-
-
-def _decision_event_row(event: dict[str, Any]) -> str:
-    measurement = event.get("measurement") or {}
-    window = event.get("evidence_window") or {}
-    explanation = event.get("user_explanation") or {}
-    # One formatting path: the event already carries its measured/expected texts.
-    value = explanation.get("measured")
-    if not value:
-        value = "—" if not measurement else format_measured_text(
-            measurement.get("value"), measurement.get("unit"), operator=measurement.get("rule_operator")
-        )
-    interval = measurement.get("interval_95")
-    interval_text = "—" if not interval else f"{_number(interval[0], '')}–{_number(interval[1], '')} {unit_label(measurement.get('unit'))}"
-    limit_text = explanation.get("expected") or "—"
-    for prefix in ("Olması gereken: ", "Olmasi gereken: "):
-        limit_text = limit_text.removeprefix(prefix)
-    deduction = event.get("deduction_points")
-    deduction_text = "kesinti yok" if deduction is None else f"-{_number(deduction, '')}"
-    event_id = _escape(event.get("event_id"))
-    seek = float(window.get("anchor_time_sec", 0.0))
-    source = event.get("source") or {}
-    source_id = source.get("source_id") or source.get("source_ref") or "kaynak belirtilmedi"
-    title = explanation.get("title") or event.get("description") or event.get("metric_id")
-    description = event.get("description")
-    description_html = "" if not description or description == title else f"{_escape(description)}<br>"
-    notes = [explanation.get("phase_approval_note")]
-    visual = event.get("visual_geometry") or {}
-    if visual.get("visual_status"):
-        notes.append(f"Kamera çizimi: {visual['visual_status']}.")
-    notes.extend(f"Uyarı: {item}" for item in event.get("presentation_warnings") or [])
-    notes_html = "".join(f'<small class="decision-note" style="display:block;margin-top:4px;color:var(--amber)">{_escape(note)}</small>' for note in notes if note)
-    correction = explanation.get("correction")
-    correction_html = "" if not correction else f'<small class="decision-correction" style="display:block;margin-top:4px">{_escape(correction)}</small>'
-    return f'''<li class="decision-row {_escape(event.get("display_color", "gray"))}">
-      <code>{_escape(event.get("movement_id") or "PERF")} · {_escape(event.get("display_label"))}</code>
-      <span><b class="decision-title">{_escape(title)}</b>3B {_escape(value)} · beklenen: {_escape(limit_text)} ·
-      %95 {_escape(interval_text)} · <b>{_escape(deduction_text)}</b><br>
-      {description_html}{correction_html}{notes_html}<small class="decision-meta">{_escape(event.get("metric_id") or event.get("event_kind"))} · kaynak: {_escape(source_id)}</small></span>
-      <div><button type="button" data-seek="{seek:.6f}">Videoda aç</button>
-      <div class="review-actions" style="margin-top:6px">
-        <button type="button" data-review-event="{event_id}" data-review-value="confirmed">Doğru</button>
-        <button type="button" data-review-event="{event_id}" data-review-value="rejected">Yanlış</button>
-        <button type="button" data-review-event="{event_id}" data-review-value="uncertain">Belirsiz</button>
-      </div></div></li>'''
-
 
 def _escape(value: Any) -> str:
     return html.escape(str(value), quote=True)
@@ -1456,3 +1034,8 @@ def _percent(value: Any) -> str:
 
 def _number(value: Any, suffix: str) -> str:
     return "—" if value is None else f"{float(value):.2f}{suffix}"
+
+
+def _decision_evidence_html(evidence: dict[str, Any] | None) -> tuple[str, str]:
+    """Without the technique-rule report a page shows no rule decisions."""
+    return '<div class="stat"><span>Kural kararı</span><b>Teknik kural raporu yok</b></div>', ""

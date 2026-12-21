@@ -19,14 +19,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.artifact_io import load_json_object, sha256_file  # noqa: E402
-from src.poomsae_scoring.application import _load_profile  # noqa: E402
+from src.poomsae_scoring.application import DIRECTION_REFERENCE_CONFIG, _load_profile  # noqa: E402
 from src.poomsae_scoring.contracts import load_yaml_mapping  # noqa: E402
 from src.poomsae_scoring.technique_rules import parse_foot_length  # noqa: E402
 from src.video_io import load_session  # noqa: E402
 
 PROFILES = ROOT / "config" / "scoring" / "profiles"
 SHARED = (
-    "model_config", "rule_pack", "poomsae_spec", "diagnostic_profile", "accuracy_diagnostic_profile",
+    "model_config", "rule_pack", "poomsae_spec", "diagnostic_profile", "direction_reference_config",
     "technique_rule_catalogue", "processing",
 )
 
@@ -59,7 +59,9 @@ def main() -> None:
         "profile_id": args.profile_id,
         "session": _portable(session_path),
         "output_root": template["output_root"],
-        **{key: template[key] for key in SHARED},
+        # A template written before AD-077 names the retired v3 profile instead.
+        **{key: template.get(key, DIRECTION_REFERENCE_CONFIG) if key == "direction_reference_config" else template[key]
+           for key in SHARED},
         "bindings": {"session_sha256": sha256_file(session_path)},
         "videos": [
             {"camera_id": camera.camera_id, "label": camera.camera_id.replace("_", " ").upper(),

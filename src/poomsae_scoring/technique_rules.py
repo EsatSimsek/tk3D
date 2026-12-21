@@ -37,8 +37,8 @@ from src.poomsae_scoring.contracts import (
     validate_movement_timeline,
     validate_poomsae_spec,
 )
-from src.poomsae_scoring.technical_accuracy import validate_athlete_local_direction_reference
-from src.poomsae_scoring.technical_accuracy_metrics import (
+from src.poomsae_scoring.direction_reference import validate_athlete_local_direction_reference
+from src.poomsae_scoring.pose_geometry import (
     FACING_SECTOR_HALF_WIDTH_DEG,
     _centres,
     _resolve_landmark_token,

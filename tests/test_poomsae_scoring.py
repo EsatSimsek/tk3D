@@ -7,33 +7,26 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from timeline_review_support import reviewed_timeline, synthetic_prefix_timeline
+from timeline_review_support import reviewed_timeline
 
 from src.data_structures import coco_hand_joint
 from src.poomsae_scoring import (
     ScoringContractError,
     assess_accuracy_readiness,
     build_movement_evidence,
-    build_categorical_diagnostics,
     build_review_html,
     build_presentation_diagnostics,
-    build_source_bound_accuracy_decisions,
-    build_technical_conformance,
     build_wholebody_diagnostics,
-    derive_categorical_observations,
     evaluate_accuracy,
     inspect_source_intake,
     load_movement_timeline,
     load_poomsae_spec,
     load_rule_pack,
-    load_source_bound_accuracy_profile,
     load_wholebody_diagnostic_profile,
     validate_movement_timeline,
     validate_poomsae_spec,
     validate_rule_pack,
     validate_source_intake,
-    validate_source_bound_accuracy_profile,
-    validate_source_bound_accuracy_result,
     validate_wholebody_diagnostic_profile,
 )
 
@@ -417,39 +410,6 @@ def test_review_html_exposes_partial_coverage_without_inventing_a_score() -> Non
             }
         ],
     }
-    categorical = {
-        "status": "categorical_diagnostics_only",
-        "movement_timeline_id": timeline["timeline_id"],
-        "summary": {
-            "check_count": 2,
-            "mismatch_candidate_count": 1,
-            "consistent_count": 1,
-            "ambiguous_count": 0,
-            "not_measurable_count": 0,
-            "unsupported_count": 0,
-        },
-        "checks": [
-            {
-                "movement_id": "M01",
-                "event_kind": "wrong_stance",
-                "status": "mismatch_candidate",
-                "expected_label": "ap_seogi",
-                "alternate_label": "ap_gubi",
-                "anchor_frame": timeline["segments"][0]["anchors"]["fixation"],
-                "evidence": [],
-            },
-            {
-                "movement_id": "M01",
-                "event_kind": "wrong_action",
-                "status": "consistent",
-                "expected_label": "arae_makki",
-                "alternate_label": "momtong_jireugi",
-                "anchor_frame": timeline["segments"][0]["anchors"]["fixation"],
-                "evidence": [],
-            },
-        ],
-        "interpretation": "Inferred candidates only.",
-    }
     presentation = {
         "status": "presentation_diagnostic_only",
         "timeline_id": timeline["timeline_id"],
@@ -469,57 +429,6 @@ def test_review_html_exposes_partial_coverage_without_inventing_a_score() -> Non
             }
         },
         "interpretation": "No judge-calibrated score.",
-    }
-    technical_conformance = {
-        "status": "technical_conformance_diagnostic_only",
-        "movement_timeline_id": timeline["timeline_id"],
-        "summary": {
-            "movement_count": 1,
-            "review_required_count": 1,
-            "mismatch_candidate_count": 0,
-            "review_candidate_count": 1,
-            "ambiguous_count": 0,
-            "consistent_within_measured_scope_count": 0,
-            "measurable_criterion_count": 1,
-            "expected_criterion_count": 2,
-        },
-        "movements": [
-            {
-                "movement_id": "M01",
-                "display_name": "Sol ap-seogi ve sol arae-makki",
-                "conformance_status": "review_candidate",
-                "fused_evidence_confidence": 0.82,
-                "anchor_frame": timeline["segments"][0]["anchors"]["fixation"],
-                "reason": "one_or_more_measured_criteria_outside_screening_range",
-                "criterion_coverage": {
-                    "measurable_count": 1,
-                    "expected_count": 2,
-                    "threshold_evaluable_count": 1,
-                },
-                "aspects": [
-                    {
-                        "aspect_id": "timing_and_control",
-                        "status": "review_candidate",
-                    }
-                ],
-                "identity_checks": [],
-                "criteria": [
-                    {
-                        "criterion_id": "technique.fixation.stability",
-                        "status": "review_candidate",
-                        "evidence_confidence": 0.82,
-                        "metrics": [
-                            {
-                                "metric_id": "fixation_wrist_jitter_ratio",
-                                "value": 0.07,
-                                "unit": "body_scale",
-                            }
-                        ],
-                    }
-                ],
-            }
-        ],
-        "interpretation": "Measured scope only; no score or automatic deduction.",
     }
     automatic_segmentation = {
         "status": "automatic_segmentation_diagnostic_only",
@@ -576,14 +485,12 @@ def test_review_html_exposes_partial_coverage_without_inventing_a_score() -> Non
             "Gelecek kamera": "../videos/c.mp4",
         },
         wholebody_diagnostics_report=wholebody,
-        categorical_diagnostics_report=categorical,
         presentation_diagnostics_report=presentation,
-        technical_conformance_report=technical_conformance,
         automatic_segmentation_report=automatic_segmentation,
     )
 
     assert "Kısmi kayıt · 6/18" in rendered
-    assert "Accuracy</span><b>Hesaplanmadı" in rendered
+    assert "Teknik kural raporu yok" in rendered
     assert "M06" in rendered and "M18" in rendered
     assert "../videos/a.mp4" in rendered and "../videos/b.mp4" in rendered
     assert "../videos/c.mp4" in rendered and "3 kamera" in rendered
@@ -597,11 +504,7 @@ def test_review_html_exposes_partial_coverage_without_inventing_a_score() -> Non
     assert "WholeBody-133 hata inceleme adayları" in rendered
     assert "fixation_wrist_jitter_ratio" in rendered
     assert "Skor yok" in rendered
-    assert "Yanlış hareket ve yanlış duruş teşhisi" in rendered
-    assert "Uyuşmazlık adayı" in rendered
     assert "Presentation kinematik göstergeleri" in rendered
-    assert "M01–M06 hareket bazlı teknik uygunluk" in rendered
-    assert "Birleşik kanıt güveni %82" in rendered
     assert "metric-filter" in rendered
     assert "metric-filter-status" in rendered
     assert "clear-review" in rendered
@@ -999,355 +902,16 @@ def test_wholebody_eolgul_makki_emits_measurable_forehead_distance() -> None:
     assert forehead["screening_status"] == "measured_diagnostic_only"
 
 
-def _source_bound_profile_without_blocks() -> dict:
-    """The shipped profile with its measurement blocks lifted, to test the decision maths."""
-    profile = load_source_bound_accuracy_profile(SOURCE_BOUND_ACCURACY_PATH)
-    for rule in profile["numeric_rules"]:
-        rule.pop("measurement_block_reason", None)
-    return profile
 
 
-def test_source_bound_rules_never_decide_from_a_mismatched_measurement() -> None:
-    spec = load_poomsae_spec(DRAFT_SPEC_PATH)
-    timeline = load_movement_timeline(DRAFT_TIMELINE_PATH, spec)
-    profile = load_source_bound_accuracy_profile(SOURCE_BOUND_ACCURACY_PATH)
-    blocked = {rule["rule_id"] for rule in profile["numeric_rules"] if "measurement_block_reason" in rule}
-    # The foot-to-foot axis is not the movement direction, and a skin-to-skin gap
-    # cannot be read from joint centres.
-    assert blocked == {
-        "HIST-2014-AP-SEOGI-BACK-FOOT-30",
-        "HIST-2014-APKUBI-BACK-FOOT-30",
-        "HIST-2014-ARAE-FIST-THIGH-ONE-TO-TWO",
-        "HIST-2014-EOLGUL-FIST-FOREHEAD-ONE",
-    }
-    diagnostics = {
-        "status": "wholebody_diagnostics_only",
-        "poomsae": {"poomsae_id": spec["poomsae_id"], "version": spec["version"]},
-        "movement_timeline_id": timeline["timeline_id"],
-        "movements": [{
-            "movement_id": "M01",
-            "metrics": [
-                {"metric_id": "back_foot_yaw_to_stance_direction_deg", "value": 66.0, "uncertainty_95": 1.0},
-                {"metric_id": "arae_fist_to_thigh_fist_ratio", "value": 5.8, "uncertainty_95": 0.1},
-            ],
-        }],
-    }
-    report = build_source_bound_accuracy_decisions(diagnostics, spec, reviewed_timeline(timeline), profile)
-    assert {item["decision_status"] for item in report["numeric_decisions"]} == {"not_measurable"}
-    assert {item["reason"] for item in report["numeric_decisions"]} == {"measurement_definition_mismatch"}
-    assert report["observed_scope_provisional_deduction_total"] == 0.0
-
-    broken = deepcopy(profile)
-    broken["numeric_rules"][0]["measurement_block_reason"] = ""
-    with pytest.raises(ScoringContractError, match="measurement_block_reason"):
-        build_source_bound_accuracy_decisions(diagnostics, spec, reviewed_timeline(timeline), broken)
 
 
-def test_source_bound_accuracy_uses_uncertainty_and_keeps_partial_score_null() -> None:
-    spec = load_poomsae_spec(DRAFT_SPEC_PATH)
-    timeline = load_movement_timeline(DRAFT_TIMELINE_PATH, spec)
-    profile = _source_bound_profile_without_blocks()
-    diagnostics = {
-        "status": "wholebody_diagnostics_only",
-        "poomsae": {"poomsae_id": spec["poomsae_id"], "version": spec["version"]},
-        "movement_timeline_id": timeline["timeline_id"],
-        "movements": [
-            {
-                "movement_id": segment["movement_id"],
-                "metrics": (
-                    [
-                        {
-                            "metric_id": "back_foot_yaw_to_stance_direction_deg",
-                            "value": 32.0,
-                            "uncertainty_95": 1.0,
-                        },
-                        {
-                            "metric_id": "arae_fist_to_thigh_fist_ratio",
-                            "value": 2.5,
-                            "uncertainty_95": 0.1,
-                        },
-                    ]
-                    if segment["movement_id"] == "M01"
-                    else []
-                ),
-            }
-            for segment in timeline["segments"]
-        ],
-    }
-
-    timeline = reviewed_timeline(timeline)
-    report = build_source_bound_accuracy_decisions(
-        diagnostics,
-        spec,
-        timeline,
-        profile,
-    )
-
-    m01 = [item for item in report["numeric_decisions"] if item["movement_id"] == "M01"]
-    foot = next(item for item in m01 if item["metric_id"].startswith("back_foot"))
-    arae = next(item for item in m01 if item["metric_id"].startswith("arae_fist"))
-    assert foot["decision_status"] == "boundary_uncertain"
-    assert foot["effective_uncertainty_95"] == 5.0
-    assert foot["deduction_points"] is None
-    assert arae["decision_status"] == "confirmed_source_bound_minor"
-    assert arae["deduction_points"] == 0.1
-    assert report["observed_scope_provisional_deduction_total"] == 0.1
-    assert report["accuracy_score"] is None
-    assert report["scoring_status"] == "observed_scope_only_no_accuracy_score"
-    assert report["result_kind"] == "provisional_observed_scope_deduction_analysis"
-    assert report["accuracy_evaluation_status"] == "not_eligible_incomplete_evidence"
-    assert report["official_score_status"] == "not_available"
-    assert report["provisional_deduction_status"] == "observed_scope_only_not_official"
 
 
-def test_categorical_diagnostics_find_kinematic_mismatches_without_deduction() -> None:
-    spec = load_poomsae_spec(DRAFT_SPEC_PATH)
-    timeline = load_movement_timeline(DRAFT_TIMELINE_PATH, spec)
-    diagnostic_profile = load_wholebody_diagnostic_profile(WHOLEBODY_PROFILE_PATH)
-    accuracy_profile = load_source_bound_accuracy_profile(SOURCE_BOUND_ACCURACY_PATH)
-    evidence = {
-        "scope": "fixation_window",
-        "anchor_frame": timeline["segments"][0]["anchors"]["fixation"],
-        "anchor_time_sec": timeline["segments"][0]["anchors"]["fixation"] / timeline["fps"],
-    }
-
-    def metric(metric_id: str, value: float, unit: str) -> dict:
-        return {
-            "metric_id": metric_id,
-            "value": value,
-            "unit": unit,
-            "uncertainty_95": 0.01,
-            "measurement_evidence": evidence,
-        }
-
-    diagnostics = {
-        "status": "wholebody_diagnostics_only",
-        "poomsae": {"poomsae_id": spec["poomsae_id"], "version": spec["version"]},
-        "movement_timeline_id": timeline["timeline_id"],
-        "profile": {
-            "profile_id": diagnostic_profile["profile_id"],
-            "version": diagnostic_profile["version"],
-        },
-        "movements": [
-            {
-                "movement_id": "M01",
-                "metrics": [
-                    metric("stance_span_ratio", 0.80, "body_scale"),
-                    metric("front_knee_deg", 140.0, "deg"),
-                    metric("executing_wrist_height_torso_ratio", 0.70, "torso_ratio"),
-                    metric("executing_elbow_deg", 175.0, "deg"),
-                ],
-            }
-        ],
-    }
-
-    report = build_categorical_diagnostics(
-        diagnostics,
-        spec,
-        timeline,
-        diagnostic_profile,
-    )
-
-    assert report["summary"]["mismatch_candidate_count"] == 2
-    assert {item["event_kind"] for item in report["observations"]} == {
-        "wrong_action",
-        "wrong_stance",
-    }
-    assert all(item["evidence_status"] == "inferred" for item in report["observations"])
-
-    decisions = build_source_bound_accuracy_decisions(
-        diagnostics,
-        spec,
-        timeline,
-        accuracy_profile,
-        report["observations"],
-    )
-    assert decisions["summary"]["applied_categorical_count"] == 0
-    assert all(
-        item["reason"] == "not_directly_observed"
-        for item in decisions["categorical_decisions"]
-    )
 
 
-def test_technical_conformance_fuses_identity_uncertainty_and_evidence_quality() -> None:
-    spec = load_poomsae_spec(DRAFT_SPEC_PATH)
-    timeline = load_movement_timeline(DRAFT_TIMELINE_PATH, spec)
-    poomsae_binding = {"poomsae_id": spec["poomsae_id"], "version": spec["version"]}
-
-    def movement_report(movement_id: str, value: float, uncertainty: float) -> dict:
-        segment = next(item for item in timeline["segments"] if item["movement_id"] == movement_id)
-        anchor = segment["anchors"]["fixation"]
-        return {
-            "movement_id": movement_id,
-            "metrics": [
-                {
-                    "metric_id": "torso_lean_p95_deg",
-                    "criterion_id": "balance.torso_vertical",
-                    "value": value,
-                    "unit": "deg",
-                    "uncertainty_95": uncertainty,
-                    "screening_status": "review_candidate" if value > 10.0 else "within_screening_range",
-                    "screening_rule": {"operator": "max", "value": 10.0},
-                    "measurement_evidence": {
-                        "start_frame": anchor - 4,
-                        "end_frame": anchor + 5,
-                        "required_group_coverage": {"body17": 0.92},
-                        "required_joint_sample_counts": {
-                            "left_shoulder": 9,
-                            "right_shoulder": 10,
-                        },
-                    },
-                }
-            ],
-        }
-
-    wholebody = {
-        "status": "wholebody_diagnostics_only",
-        "poomsae": poomsae_binding,
-        "movement_timeline_id": timeline["timeline_id"],
-        "profile": {"profile_id": "test-profile", "version": "1.0.0"},
-        "movements": [
-            movement_report(segment["movement_id"], 14.0 if index == 1 else 5.0, 5.0 if index == 1 else 1.0)
-            for index, segment in enumerate(timeline["segments"])
-        ],
-    }
-    categorical = {
-        "status": "categorical_diagnostics_only",
-        "poomsae": poomsae_binding,
-        "movement_timeline_id": timeline["timeline_id"],
-        "profile": {"profile_id": "test-profile", "version": "1.0.0"},
-        "checks": [
-            {
-                "check_id": f"CAT-{event_kind.upper()}-{segment['movement_id']}",
-                "movement_id": segment["movement_id"],
-                "event_kind": event_kind,
-                "status": (
-                    "mismatch_candidate"
-                    if segment["movement_id"] == "M01" and event_kind == "wrong_action"
-                    else "consistent"
-                ),
-                "expected_label": "expected",
-                "alternate_label": "alternate",
-                "reason": "test_reason",
-                "confidence": 0.8 if segment["movement_id"] == "M01" else 0.85,
-                "evidence": [],
-            }
-            for segment in timeline["segments"]
-            for event_kind in ("wrong_action", "wrong_stance")
-        ],
-    }
-
-    timeline = reviewed_timeline(timeline)
-    report = build_technical_conformance(wholebody, categorical, spec, timeline)
-
-    assert report["status"] == "technical_conformance_diagnostic_only"
-    assert report["safety_contract"]["score_claim_allowed"] is False
-    assert report["safety_contract"]["automatic_deduction_allowed"] is False
-    by_id = {item["movement_id"]: item for item in report["movements"]}
-    assert by_id["M01"]["conformance_status"] == "mismatch_candidate"
-    assert by_id["M01"]["fused_evidence_confidence"] == 0.8
-    assert by_id["M02"]["conformance_status"] == "ambiguous"
-    metric = by_id["M02"]["criteria"][0]["metrics"][0]
-    assert metric["comparison_interval"] == [9.0, 19.0]
-    assert metric["status"] == "boundary_uncertain"
-    assert by_id["M03"]["conformance_status"] == "consistent_within_measured_scope"
-    assert by_id["M03"]["criterion_coverage"]["measurable_count"] == 1
-
-    technical_accuracy = {
-        "status": "technical_accuracy_diagnostics_only",
-        "movement_timeline_id": timeline["timeline_id"],
-        "poomsae": poomsae_binding,
-        "numeric_score_enabled": False,
-        "deduction_enabled": False,
-        "movements": [
-            {
-                "movement_id": segment["movement_id"],
-                "rules": [
-                    {
-                        "rule_id": f"TA-{segment['movement_id']}",
-                        "state": "active_diagnostic",
-                        "evaluation": (
-                            "out_of_range"
-                            if segment["movement_id"] == "M03"
-                            else "within_screening_range"
-                        ),
-                        "evaluated": True,
-                        "score_effect": None,
-                        "deduction_points": None,
-                    }
-                ],
-            }
-            for segment in timeline["segments"]
-        ],
-    }
-    augmented = build_technical_conformance(
-        wholebody,
-        categorical,
-        spec,
-        timeline,
-        technical_accuracy,
-    )
-    augmented_by_id = {item["movement_id"]: item for item in augmented["movements"]}
-    assert augmented_by_id["M01"]["conformance_status"] == "mismatch_candidate"
-    assert augmented_by_id["M03"]["conformance_status"] == "review_candidate"
-    assert augmented_by_id["M03"]["reason"] == "temporary_technical_accuracy_review_candidates"
-    assert augmented_by_id["M03"]["temporary_technical_accuracy"] == {
-        "evaluated_count": 1,
-        "candidate_count": 1,
-        "candidate_rule_ids": ["TA-M03"],
-        "measurement_only_count": 0,
-        "score_effect": None,
-    }
-    assert augmented["summary"]["temporary_technical_accuracy_candidate_count"] == 1
-    assert augmented["safety_contract"]["score_claim_allowed"] is False
-    assert augmented["safety_contract"]["automatic_deduction_allowed"] is False
-
-    unsafe = deepcopy(technical_accuracy)
-    unsafe["movements"][0]["rules"][0]["score_effect"] = -0.1
-    with pytest.raises(ScoringContractError, match="not score-neutral"):
-        build_technical_conformance(wholebody, categorical, spec, timeline, unsafe)
-
-    mismatched = deepcopy(technical_accuracy)
-    mismatched["movement_timeline_id"] = "foreign-timeline"
-    with pytest.raises(ScoringContractError, match="binding mismatch"):
-        build_technical_conformance(wholebody, categorical, spec, timeline, mismatched)
-
-    wrong_poomsae = deepcopy(technical_accuracy)
-    wrong_poomsae["poomsae"]["version"] = "foreign-version"
-    with pytest.raises(ScoringContractError, match="Poomsae binding mismatch"):
-        build_technical_conformance(wholebody, categorical, spec, timeline, wrong_poomsae)
-
-    unevaluated_candidate = deepcopy(technical_accuracy)
-    unevaluated_candidate["movements"][2]["rules"][0]["evaluated"] = False
-    with pytest.raises(ScoringContractError, match="candidate must be evaluated"):
-        build_technical_conformance(
-            wholebody,
-            categorical,
-            spec,
-            timeline,
-            unevaluated_candidate,
-        )
 
 
-def test_technical_conformance_rejects_mismatched_categorical_binding() -> None:
-    spec = load_poomsae_spec(DRAFT_SPEC_PATH)
-    timeline = load_movement_timeline(DRAFT_TIMELINE_PATH, spec)
-    poomsae_binding = {"poomsae_id": spec["poomsae_id"], "version": spec["version"]}
-    wholebody = {
-        "status": "wholebody_diagnostics_only",
-        "poomsae": poomsae_binding,
-        "movement_timeline_id": timeline["timeline_id"],
-        "movements": [],
-    }
-    categorical = {
-        "status": "categorical_diagnostics_only",
-        "poomsae": poomsae_binding,
-        "movement_timeline_id": "other-timeline",
-        "checks": [],
-    }
-
-    with pytest.raises(ScoringContractError, match="categorical diagnostics timeline binding"):
-        build_technical_conformance(wholebody, categorical, spec, timeline)
 
 
 def test_presentation_diagnostics_aggregates_components_without_producing_a_score() -> None:
@@ -1426,297 +990,18 @@ def test_presentation_diagnostics_reject_non_wholebody_input() -> None:
         build_presentation_diagnostics({"status": "something_else"}, spec, timeline)
 
 
-def test_downstream_diagnostics_reject_mismatched_provenance() -> None:
-    spec = load_poomsae_spec(DRAFT_SPEC_PATH)
-    timeline = load_movement_timeline(DRAFT_TIMELINE_PATH, spec)
-    profile = load_source_bound_accuracy_profile(SOURCE_BOUND_ACCURACY_PATH)
-    diagnostics = {
-        "status": "wholebody_diagnostics_only",
-        "poomsae": {"poomsae_id": spec["poomsae_id"], "version": spec["version"]},
-        "movement_timeline_id": "different-timeline",
-        "movements": [],
-    }
-
-    with pytest.raises(ScoringContractError, match="timeline binding"):
-        build_presentation_diagnostics(diagnostics, spec, timeline)
-    with pytest.raises(ScoringContractError, match="timeline binding"):
-        build_source_bound_accuracy_decisions(diagnostics, spec, timeline, profile)
 
 
-def test_derive_categorical_observations_flags_only_gaps_at_or_above_three_seconds() -> None:
-    spec = load_poomsae_spec(DRAFT_SPEC_PATH)
-    fps = 60.0
-    segments = []
-    frame = 0
-    # M01: 30-frame segment then a 4.17s gap (250 frames @ 60fps) → should fire.
-    # M02: 30-frame segment then a 1s gap (60 frames) → should not fire.
-    # M03: 30-frame segment then 60 frames of trailing time → should not fire.
-    gap_frames = [250, 60, 60]
-    for index, movement in enumerate(spec["movements"][:3]):
-        start = frame
-        end = start + 30
-        segments.append(
-            {
-                "sequence_index": index + 1,
-                "movement_id": movement["movement_id"],
-                "start_frame": start,
-                "end_frame": end,
-                "anchors": {
-                    phase: start + offset + 1 for offset, phase in enumerate(movement["phases"])
-                },
-                "confidence": 1.0,
-                "label_status": "confirmed",
-            }
-        )
-        frame = end + gap_frames[index]
-    timeline = validate_movement_timeline(
-        {
-            "schema_version": 2,
-            "timeline_id": "pause-auto-test",
-            "poomsae_id": spec["poomsae_id"],
-            "poomsae_version": spec["version"],
-            "status": "draft",
-            "label_source": "manual",
-            "frame_index_space": "sample_index",
-            "frame_count": frame,
-            "fps": fps,
-            "source_binding": {
-                "session_id": "pause-test",
-                "run_id": "pause-test-run",
-                "pose_file": "outputs/pause-test/pose.json",
-                "pose_file_sha256": None,
-            },
-            "coverage": {
-                "recording_scope": "partial_sequence",
-                "observed_movement_ids": [seg["movement_id"] for seg in segments],
-                "missing_movement_ids": [
-                    movement["movement_id"] for movement in spec["movements"][3:]
-                ],
-                "source_end_reason": "synthetic",
-            },
-            "segments": segments,
-        },
-        spec,
-    )
-
-    timeline = reviewed_timeline(timeline)
-    observations = derive_categorical_observations(spec, timeline)
-
-    assert len(observations) == 1
-    observation = observations[0]
-    assert observation["event_kind"] == "pause_at_least_3_sec"
-    assert observation["movement_id"] == "M01"
-    assert observation["confirmation_method"] == "duration_measurement"
-    assert observation["evidence_status"] == "observed"
-    assert 4.15 <= observation["measurement"]["duration_sec"] <= 4.20
-    assert observation["start_frame"] == segments[0]["end_frame"]
-
-    profile = load_source_bound_accuracy_profile(SOURCE_BOUND_ACCURACY_PATH)
-    diagnostics = {
-        "status": "wholebody_diagnostics_only",
-        "poomsae": {"poomsae_id": spec["poomsae_id"], "version": spec["version"]},
-        "movement_timeline_id": timeline["timeline_id"],
-        "movements": [{"movement_id": seg["movement_id"], "metrics": []} for seg in segments],
-    }
-    report = build_source_bound_accuracy_decisions(
-        diagnostics, spec, timeline, profile, observations=observations
-    )
-    assert report["summary"]["applied_categorical_count"] == 1
-    applied_pause = next(
-        item
-        for item in report["categorical_decisions"]
-        if item["event_kind"] == "pause_at_least_3_sec"
-    )
-    assert applied_pause["application_status"] == "applied"
-    assert applied_pause["deduction_points"] == 0.3
-    assert report["observed_scope_provisional_deduction_total"] == 0.3
 
 
-def test_source_bound_accuracy_eolgul_forehead_rule_fires_and_gates_boundary() -> None:
-    spec = load_poomsae_spec(DRAFT_SPEC_PATH)
-    timeline = synthetic_prefix_timeline(spec, 13)
-    profile = _source_bound_profile_without_blocks()
-
-    def diagnostics_with_eolgul(value: float, uncertainty: float) -> dict:
-        return {
-            "status": "wholebody_diagnostics_only",
-            "poomsae": {"poomsae_id": spec["poomsae_id"], "version": spec["version"]},
-            "movement_timeline_id": timeline["timeline_id"],
-            "movements": [
-                {
-                    "movement_id": "M13",
-                    "metrics": [
-                        {
-                            "metric_id": "eolgul_fist_to_forehead_fist_ratio",
-                            "value": value,
-                            "uncertainty_95": uncertainty,
-                        }
-                    ],
-                }
-            ],
-        }
-
-    timeline = reviewed_timeline(timeline)
-    out_of_range = build_source_bound_accuracy_decisions(
-        diagnostics_with_eolgul(3.0, 0.1), spec, timeline, profile
-    )
-    eolgul = next(
-        item
-        for item in out_of_range["numeric_decisions"]
-        if item["rule_id"] == "HIST-2014-EOLGUL-FIST-FOREHEAD-ONE"
-    )
-    assert eolgul["movement_id"] == "M13"
-    assert eolgul["decision_status"] == "confirmed_source_bound_minor"
-    assert eolgul["deduction_points"] == 0.1
-
-    within_range = build_source_bound_accuracy_decisions(
-        diagnostics_with_eolgul(1.0, 0.05), spec, timeline, profile
-    )
-    eolgul_ok = next(
-        item
-        for item in within_range["numeric_decisions"]
-        if item["rule_id"] == "HIST-2014-EOLGUL-FIST-FOREHEAD-ONE"
-    )
-    assert eolgul_ok["decision_status"] == "within_source_range"
-    assert eolgul_ok["deduction_points"] is None
-    # Numeric geometry can never escalate to a major deduction.
-    assert eolgul["deduction_kind"] == "minor"
 
 
-def test_source_bound_accuracy_recognizes_complete_performance_scope_name() -> None:
-    spec = load_poomsae_spec(DRAFT_SPEC_PATH)
-    spec["status"] = "active"
-    spec["sequence_status"] = "active"
-    spec["blocked_reasons"] = []
-    spec = validate_poomsae_spec(spec)
-    movement_ids = [movement["movement_id"] for movement in spec["movements"]]
-    segments = []
-    for movement in spec["movements"]:
-        start = 10 * (movement["sequence_index"] - 1)
-        anchors = {
-            phase: start + min(offset + 1, 8)
-            for offset, phase in enumerate(movement["phases"])
-        }
-        segments.append(
-            {
-                "sequence_index": movement["sequence_index"],
-                "movement_id": movement["movement_id"],
-                "start_frame": start,
-                "end_frame": start + 9,
-                "anchors": anchors,
-                "confidence": 1.0,
-                "label_status": "confirmed",
-            }
-        )
-    timeline = validate_movement_timeline(
-        {
-            "schema_version": 2,
-            "timeline_id": "complete-taegeuk1-test",
-            "poomsae_id": spec["poomsae_id"],
-            "poomsae_version": spec["version"],
-            "status": "complete",
-            "label_source": "manual",
-            "frame_index_space": "sample_index",
-            "frame_count": 180,
-            "fps": 60.0,
-            "source_binding": {
-                "session_id": "test-session",
-                "run_id": "test-run",
-                "pose_file": "outputs/test-session/runs/test-run/json/pose.json",
-                "pose_file_sha256": "a" * 64,
-            },
-            "coverage": {
-                "recording_scope": "complete_performance",
-                "observed_movement_ids": movement_ids,
-                "missing_movement_ids": [],
-                "source_end_reason": None,
-            },
-            "segments": segments,
-        },
-        spec,
-    )
-    profile = load_source_bound_accuracy_profile(SOURCE_BOUND_ACCURACY_PATH)
-    diagnostics = {
-        "status": "wholebody_diagnostics_only",
-        "poomsae": {"poomsae_id": spec["poomsae_id"], "version": spec["version"]},
-        "movement_timeline_id": timeline["timeline_id"],
-        "movements": [
-            {"movement_id": movement_id, "metrics": []} for movement_id in movement_ids
-        ],
-    }
-
-    timeline = reviewed_timeline(timeline)
-    report = build_source_bound_accuracy_decisions(diagnostics, spec, timeline, profile)
-
-    assert report["scoring_status"] == "eligible_for_separate_full_accuracy_evaluation"
-    assert report["accuracy_evaluation_status"] == "eligible_not_evaluated"
-    assert report["accuracy_score"] is None
 
 
-def test_source_bound_result_rejects_official_score_contradiction() -> None:
-    payload = {
-        "schema_version": 1,
-        "status": "source_bound_accuracy_decisions",
-        "result_kind": "provisional_observed_scope_deduction_analysis",
-        "accuracy_evaluation_status": "eligible_not_evaluated",
-        "accuracy_score": None,
-        "official_score_status": "not_available",
-        "official_score": 9.7,
-        "provisional_deduction_status": "observed_scope_only_not_official",
-        "observed_scope_provisional_deduction_total": 0.0,
-    }
-
-    with pytest.raises(ScoringContractError, match="official score"):
-        validate_source_bound_accuracy_result(payload)
 
 
-def test_source_bound_accuracy_major_requires_explicit_categorical_observation() -> None:
-    spec = load_poomsae_spec(DRAFT_SPEC_PATH)
-    timeline = load_movement_timeline(DRAFT_TIMELINE_PATH, spec)
-    profile = load_source_bound_accuracy_profile(SOURCE_BOUND_ACCURACY_PATH)
-    diagnostics = {
-        "status": "wholebody_diagnostics_only",
-        "poomsae": {"poomsae_id": spec["poomsae_id"], "version": spec["version"]},
-        "movement_timeline_id": timeline["timeline_id"],
-        "movements": [{"movement_id": segment["movement_id"], "metrics": []} for segment in timeline["segments"]],
-    }
-    first = timeline["segments"][0]
-    observations = [
-        {
-            "observation_id": "obs-wrong-action-m01",
-            "event_kind": "wrong_action",
-            "movement_id": "M01",
-            "start_frame": first["start_frame"],
-            "end_frame": first["end_frame"],
-            "evidence_status": "observed",
-            "confidence": 0.95,
-            "description": "Sequence identity differs from the required action.",
-            "measurement": None,
-            "confirmation_method": "deterministic_sequence_violation",
-        }
-    ]
-
-    timeline = reviewed_timeline(timeline)
-    report = build_source_bound_accuracy_decisions(
-        diagnostics,
-        spec,
-        timeline,
-        profile,
-        observations,
-    )
-
-    event = report["categorical_decisions"][0]
-    assert event["application_status"] == "applied"
-    assert event["deduction_kind"] == "major"
-    assert event["deduction_points"] == 0.3
-    assert report["accuracy_score"] is None
 
 
-def test_source_bound_profile_rejects_numeric_major_deductions() -> None:
-    profile = load_source_bound_accuracy_profile(SOURCE_BOUND_ACCURACY_PATH)
-    profile["numeric_rules"][0]["deduction_kind"] = "major"
-    with pytest.raises(ScoringContractError, match="minor deductions only"):
-        validate_source_bound_accuracy_profile(profile)
 
 
 def test_source_intake_never_auto_activates_and_blocks_historical_numeric_tolerances(
@@ -2174,54 +1459,12 @@ def _prefix_timeline_with_gaps(
     )
 
 
-def test_derive_categorical_observations_boundary_is_inclusive_at_threshold() -> None:
-    spec = load_poomsae_spec(DRAFT_SPEC_PATH)
-    # 180 frames @ 60fps is exactly 3.00s (fires, >= semantics); 179 frames is not.
-    timeline = _prefix_timeline_with_gaps(spec, [30, 30, 30], [180, 179])
-
-    observations = derive_categorical_observations(spec, timeline)
-
-    assert len(observations) == 1
-    observation = observations[0]
-    assert observation["movement_id"] == "M01"
-    assert observation["event_kind"] == "pause_at_least_3_sec"
-    assert observation["measurement"]["duration_sec"] == pytest.approx(3.0)
-    assert observation["observation_id"].startswith("AUTO-PAUSE-M01-")
 
 
-def test_derive_categorical_observations_ignores_unbounded_trailing_gap() -> None:
-    spec = load_poomsae_spec(DRAFT_SPEC_PATH)
-    # Adjacent segments (zero gap) then 240 empty trailing frames (4.0s @ 60fps).
-    timeline = _prefix_timeline_with_gaps(spec, [30, 30], [0], trailing_frames=240)
-
-    observations = derive_categorical_observations(spec, timeline)
-
-    assert observations == []
 
 
-def test_derive_categorical_observations_threshold_parameter_and_validation() -> None:
-    spec = load_poomsae_spec(DRAFT_SPEC_PATH)
-    timeline = _prefix_timeline_with_gaps(spec, [30, 30], [90])  # 1.5s gap
-
-    assert derive_categorical_observations(spec, timeline) == []
-
-    for bad_threshold in (0.0, 1.0, 2.99):
-        with pytest.raises(ScoringContractError, match="3-second rule"):
-            derive_categorical_observations(spec, timeline, pause_threshold_sec=bad_threshold)
-    with pytest.raises(ScoringContractError, match="minimum_confidence"):
-        derive_categorical_observations(spec, timeline, minimum_confidence=1.1)
 
 
-def test_derive_categorical_observations_preserves_conservative_confidence() -> None:
-    spec = load_poomsae_spec(DRAFT_SPEC_PATH)
-    timeline = _prefix_timeline_with_gaps(
-        spec, [30, 30], [200], trailing_frames=200, confidences=[0.55, 0.95]
-    )
-
-    observations = derive_categorical_observations(spec, timeline)
-
-    assert [obs["movement_id"] for obs in observations] == ["M01"]
-    assert observations[0]["confidence"] == pytest.approx(0.55)
 
 
 def test_presentation_diagnostics_rejects_non_list_movements() -> None:
@@ -2365,72 +1608,3 @@ def test_eolgul_forehead_ratio_fails_closed_on_quality_gates() -> None:
     for index in range(23 + 17, 23 + 24):  # leave only 3 of 10 brow points valid
         sparse_brows["points"][0, index] = np.nan
     assert _eolgul_fist_to_forehead_ratio(sparse_brows, 0, "left", scale, gates) is None
-
-
-def test_automatic_timeline_feeds_accuracy_and_presentation_end_to_end() -> None:
-    from src.poomsae_scoring.sequence_alignment import build_automatic_movement_timeline
-    from src.synthetic_poses import build_frame
-
-    spec = load_poomsae_spec(DRAFT_SPEC_PATH)
-    profile = load_source_bound_accuracy_profile(SOURCE_BOUND_ACCURACY_PATH)
-    expected_poses = [
-        build_frame(60 + 6 * index, 60 + 6 * index)
-        for index in range(len(spec["movements"]))
-    ]
-    # Segment mean poses exactly match the first three expected poses; the gap
-    # between segment 0 and 1 is 240 frames (4.0s @ 60fps) so the automatic
-    # pause detector must fire on M01 and nowhere else.
-    segments = [
-        {"segment_id": 0, "start_frame": 0, "end_frame": 59, "mean_pose": build_frame(60, 60)},
-        {"segment_id": 1, "start_frame": 300, "end_frame": 359, "mean_pose": build_frame(66, 66)},
-        {"segment_id": 2, "start_frame": 370, "end_frame": 429, "mean_pose": build_frame(72, 72)},
-    ]
-
-    timeline = build_automatic_movement_timeline(
-        segments=segments,
-        expected_poses=expected_poses,
-        poomsae_spec=spec,
-        frame_count=500,
-        fps=60.0,
-        source_binding={
-            "session_id": "chain-session",
-            "run_id": "chain-run",
-            "pose_file": "outputs/chain/pose.json",
-            "pose_file_sha256": None,
-        },
-        timeline_id="auto-chain-test",
-    )
-    assert timeline["label_source"] == "automatic"
-    assert timeline["coverage"]["observed_movement_ids"] == ["M01", "M02", "M03"]
-    assert timeline["coverage"]["recording_scope"] == "partial_sequence"
-
-    observations = derive_categorical_observations(spec, timeline)
-    assert len(observations) == 1
-    assert observations[0]["movement_id"] == "M01"
-    assert observations[0]["measurement"]["duration_sec"] == pytest.approx(4.0)
-    assert observations[0]["evidence_status"] == "inferred"
-
-    diagnostics = {
-        "status": "wholebody_diagnostics_only",
-        "poomsae": {"poomsae_id": spec["poomsae_id"], "version": spec["version"]},
-        "movement_timeline_id": timeline["timeline_id"],
-        "movements": [
-            {"movement_id": segment["movement_id"], "metrics": []}
-            for segment in timeline["segments"]
-        ],
-    }
-    accuracy = build_source_bound_accuracy_decisions(
-        diagnostics, spec, timeline, profile, observations=observations
-    )
-    assert accuracy["accuracy_score"] is None
-    assert accuracy["scoring_status"] == "observed_scope_only_no_accuracy_score"
-    assert accuracy["summary"]["applied_categorical_count"] == 0
-    assert accuracy["observed_scope_provisional_deduction_total"] is None
-
-    presentation = build_presentation_diagnostics(diagnostics, spec, timeline)
-    assert presentation["total_score"] is None
-    assert presentation["safety_contract"]["score_claim_allowed"] is False
-    rhythm = presentation["components"]["rhythm_and_tempo"]
-    assert rhythm["metrics"]["movement_duration_sec"]["sample_count"] == 3
-    assert rhythm["metrics"]["transition_gap_sec"]["sample_count"] == 2
-    assert rhythm["metrics"]["transition_gap_sec"]["max"] == pytest.approx(4.0)

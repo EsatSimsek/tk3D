@@ -10,11 +10,10 @@ sys.path.insert(0, str(ROOT))
 
 from src.artifact_contracts import load_run_bound_main_3d_artifact  # noqa: E402
 from src.artifact_io import sha256_file  # noqa: E402
-from src.poomsae_scoring import (  # noqa: E402
+from src.poomsae_scoring import load_movement_timeline, load_poomsae_spec  # noqa: E402
+from src.poomsae_scoring.direction_reference import (  # noqa: E402
     derive_athlete_local_direction_reference,
-    load_movement_timeline,
-    load_poomsae_spec,
-    load_technical_accuracy_profile,
+    load_direction_reference_config,
 )
 
 
@@ -28,7 +27,7 @@ def main() -> None:
     parser.add_argument("--pose", required=True)
     parser.add_argument("--poomsae-spec", required=True)
     parser.add_argument("--timeline", required=True)
-    parser.add_argument("--profile", required=True)
+    parser.add_argument("--config", required=True, help="athlete_direction_reference_v1.yaml")
     parser.add_argument("--anchor-movement", default="M01")
     parser.add_argument("--anchor-phase", default="preparation")
     parser.add_argument("--output-json", required=True)
@@ -42,7 +41,7 @@ def main() -> None:
         "pose": _resolve(args.pose),
         "poomsae_spec": _resolve(args.poomsae_spec),
         "movement_timeline": _resolve(args.timeline),
-        "profile": _resolve(args.profile),
+        "config": _resolve(args.config),
     }
     for label, path in inputs.items():
         if not path.is_file():
@@ -56,13 +55,13 @@ def main() -> None:
     pose, compatibility = load_run_bound_main_3d_artifact(inputs["pose"])
     spec = load_poomsae_spec(inputs["poomsae_spec"])
     timeline = load_movement_timeline(inputs["movement_timeline"], spec)
-    profile = load_technical_accuracy_profile(inputs["profile"])
+    config = load_direction_reference_config(inputs["config"])
 
     envelope = derive_athlete_local_direction_reference(
         pose,
         spec,
         timeline,
-        profile,
+        config,
         anchor_movement_id=args.anchor_movement,
         anchor_phase=args.anchor_phase,
     )

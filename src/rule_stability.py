@@ -864,13 +864,14 @@ class RuleChain:
     rules: Any
     fixed_timeline: dict[str, Any]
     reference_timeline: dict[str, Any] | None
-    accuracy_profile: dict[str, Any]
+    direction_config: dict[str, Any]
     foot_length_m: list[float] | None
     official_report: dict[str, Any]
 
 
 def load_rule_chain(rules_run_root: str | Path) -> RuleChain:
-    from src.poomsae_scoring import load_movement_timeline, load_poomsae_spec, load_technical_accuracy_profile
+    from src.poomsae_scoring import load_movement_timeline, load_poomsae_spec
+    from src.poomsae_scoring.direction_reference import DEFAULT_CONFIG_PATH, load_direction_reference_config
     from src.poomsae_scoring.technique_rules import load_technique_rules
 
     root = Path(rules_run_root).resolve()
@@ -883,7 +884,10 @@ def load_rule_chain(rules_run_root: str | Path) -> RuleChain:
         rules=load_technique_rules(config / "technique_rule_catalogue.yaml"),
         fixed_timeline=load_movement_timeline(config / "movement_timeline.yaml", spec),
         reference_timeline=load_movement_timeline(reference, spec) if reference.is_file() else None,
-        accuracy_profile=load_technical_accuracy_profile(config / "technical_accuracy_diagnostic_profile.yaml"),
+        # Runs before AD-077 kept these settings inside the v3 profile; the values are the same.
+        direction_config=load_direction_reference_config(
+            config / "direction_reference_config.yaml" if (config / "direction_reference_config.yaml").is_file()
+            else DEFAULT_CONFIG_PATH),
         foot_length_m=report.get("foot_length_range_m"),
         official_report=report,
     )
@@ -900,7 +904,7 @@ def run_rule_chain(chain: RuleChain, payload: dict[str, Any]) -> dict[str, Any]:
     from src.poomsae_scoring.technique_rules import evaluate_technique_rules
 
     def rules_with(timeline: dict[str, Any]) -> dict[str, Any]:
-        envelope = derive_athlete_local_direction_reference(payload, chain.spec, timeline, chain.accuracy_profile)
+        envelope = derive_athlete_local_direction_reference(payload, chain.spec, timeline, chain.direction_config)
         direction = envelope["reference"] if envelope.get("status") == "derived" else None
         report = evaluate_technique_rules(
             payload, chain.spec, timeline, chain.rules, direction_reference=direction, foot_length_m=chain.foot_length_m,

@@ -1,0 +1,13 @@
+# Quality settings of the athlete-local direction reference (src/poomsae_scoring/direction_reference.py).
+# The values are those the retired v3 diagnostic profile 3.8.0 supplied (AD-077); engineering
+# defaults, not expert-validated limits.
+schema_version: 1
+config_id: athlete-direction-reference
+version: 1.0.0
+min_used_cameras: 2
+max_reprojection_error_px: 8.0
+min_group_valid_ratio: 0.75
+anchor_window_radius_frames: 5
+min_valid_samples: 3
+# A foot that stays within this share of the leg length counts as standing still.
+foot_still_leg_ratio: 0.04

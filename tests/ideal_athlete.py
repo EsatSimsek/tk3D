@@ -11,10 +11,10 @@ from pathlib import Path
 
 import numpy as np
 
+from src.poomsae_scoring.direction_reference import load_direction_reference_config
 from src.poomsae_scoring import (
     derive_athlete_local_direction_reference,
     load_poomsae_spec,
-    load_technical_accuracy_profile,
 )
 from src.poomsae_scoring.automatic_segmentation import build_segmentation_timeline, detect_automatic_segments
 from src.poomsae_scoring.synthetic_performance import Scenario, generate_performance
@@ -22,7 +22,7 @@ from src.poomsae_scoring.technique_rules import evaluate_technique_rules
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = ROOT / "config" / "scoring" / "poomsae" / "taegeuk_1_jang_v0_draft.yaml"
-PROFILE_PATH = ROOT / "config" / "scoring" / "engineering" / "taegeuk_1_wholebody_diagnostics_v3.yaml"
+PROFILE_PATH = ROOT / "config" / "scoring" / "engineering" / "athlete_direction_reference_v1.yaml"
 UP = np.asarray([0.0, 0.0, 1.0])
 OTHER = {"left": "right", "right": "left"}
 SIGN = {"left": -1.0, "right": 1.0}
@@ -258,7 +258,7 @@ class Ideal:
             "reprojection_error": np.ones(shape),
         }
         envelope = derive_athlete_local_direction_reference(
-            pose, self.spec, self.timeline, load_technical_accuracy_profile(PROFILE_PATH)
+            pose, self.spec, self.timeline, load_direction_reference_config(PROFILE_PATH)
         )
         assert envelope["status"] == "derived", envelope["reason"]
         return evaluate_technique_rules(

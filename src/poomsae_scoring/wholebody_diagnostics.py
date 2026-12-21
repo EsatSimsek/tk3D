@@ -24,7 +24,7 @@ from src.poomsae_scoring.contracts import (
     validate_movement_timeline,
     validate_poomsae_spec,
 )
-from src.poomsae_scoring.technical_accuracy_metrics import (
+from src.poomsae_scoring.pose_geometry import (
     FACE_LEFT_EYE_INDICES,
     FACE_RIGHT_EYE_INDICES,
 )

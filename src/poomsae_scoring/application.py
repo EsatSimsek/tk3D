@@ -39,6 +39,7 @@ ROOT = Path(__file__).resolve().parents[2]
 _sha256 = sha256_file
 
 
+DIRECTION_REFERENCE_CONFIG = "config/scoring/engineering/athlete_direction_reference_v1.yaml"
 _SAFE_RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$")
 _PROFILE_KEYS = {
     "schema_version",
@@ -51,7 +52,7 @@ _PROFILE_KEYS = {
     "poomsae_spec",
     "movement_timeline",
     "diagnostic_profile",
-    "accuracy_diagnostic_profile",
+    "direction_reference_config",
     "technique_rule_catalogue",
     "bindings",
     "processing",
@@ -66,8 +67,10 @@ _PROFILE_KEYS = {
 # ``technique_rule_catalogue`` is the only rule layer. Its foot-length rules need
 # ``athlete_foot_length_m``: one ruler value or a [low, high] range; a range decides only
 # when every length in it agrees. ``diagnostic_profile`` only
-# supplies measurements, and ``accuracy_diagnostic_profile`` only the quality settings of
-# the direction reference; neither produces a candidate.
+# supplies measurements, and ``direction_reference_config`` only the quality settings of
+# the direction reference; neither produces a candidate. Profiles written before AD-077
+# name the retired v3 profile as ``accuracy_diagnostic_profile``; it only supplied those
+# settings, so the current settings file takes its place.
 _OPTIONAL_PROFILE_KEYS = {"timeline_source", "athlete_foot_length_m"}
 _TIMELINE_SOURCES = {"manual", "automatic"}
 _NEW_RECORDING_OPTIONAL_KEYS = {"movement_timeline", "reference_pose"}
@@ -80,7 +83,7 @@ _PATH_KEYS = {
     "poomsae_spec",
     "movement_timeline",
     "diagnostic_profile",
-    "accuracy_diagnostic_profile",
+    "direction_reference_config",
     "technique_rule_catalogue",
 }
 _POOMSAE_PRESENTATION_SCRIPTS = {
@@ -331,8 +334,8 @@ def _execute_workflow(
         config_paths["poomsae_spec"],
         "--timeline",
         config_paths["movement_timeline"],
-        "--profile",
-        config_paths["accuracy_diagnostic_profile"],
+        "--config",
+        config_paths["direction_reference_config"],
         "--output-json",
         outputs["athlete_direction_reference_status"],
         "--output-reference-json",
@@ -554,6 +557,9 @@ def _execute_workflow(
 def _load_profile(path: Path) -> dict[str, Any]:
     _require_file(path, "workflow profile")
     payload = load_yaml_mapping(path, label="workflow profile")
+    if "accuracy_diagnostic_profile" in payload and "direction_reference_config" not in payload:
+        del payload["accuracy_diagnostic_profile"]
+        payload["direction_reference_config"] = DIRECTION_REFERENCE_CONFIG
     keys = set(payload) - _OPTIONAL_PROFILE_KEYS
     optional = _NEW_RECORDING_OPTIONAL_KEYS if payload.get("timeline_source") == "automatic" else set()
     if not _PROFILE_KEYS - optional <= keys <= _PROFILE_KEYS:
@@ -638,7 +644,7 @@ def _snapshot_configuration(
         "poomsae_spec": config_root / "poomsae_spec.yaml",
         "movement_timeline": config_root / "movement_timeline.yaml",
         "diagnostic_profile": config_root / "wholebody_diagnostic_profile.yaml",
-        "accuracy_diagnostic_profile": config_root / "technical_accuracy_diagnostic_profile.yaml",
+        "direction_reference_config": config_root / "direction_reference_config.yaml",
         "technique_rule_catalogue": config_root / "technique_rule_catalogue.yaml",
     }
     copies = {
@@ -646,7 +652,7 @@ def _snapshot_configuration(
         "rule_pack": paths["rule_pack"],
         "poomsae_spec": paths["poomsae_spec"],
         "diagnostic_profile": paths["diagnostic_profile"],
-        "accuracy_diagnostic_profile": paths["accuracy_diagnostic_profile"],
+        "direction_reference_config": paths["direction_reference_config"],
         "technique_rule_catalogue": paths["technique_rule_catalogue"],
     }
     for key, source in copies.items():

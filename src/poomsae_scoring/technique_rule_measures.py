@@ -27,7 +27,7 @@ from typing import Any
 
 import numpy as np
 
-from src.poomsae_scoring.technical_accuracy_metrics import (
+from src.poomsae_scoring.pose_geometry import (
     FACE_OFFSET,
     _angle,
     _centres,

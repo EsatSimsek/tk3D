@@ -14,11 +14,11 @@ import numpy as np
 import pytest
 import yaml
 
+from src.poomsae_scoring.direction_reference import load_direction_reference_config
 from src.poomsae_scoring import (
     ScoringContractError,
     derive_athlete_local_direction_reference,
     load_poomsae_spec,
-    load_technical_accuracy_profile,
 )
 from src.poomsae_scoring.automatic_segmentation import build_segmentation_timeline, detect_automatic_segments
 from src.poomsae_scoring.error_video import _index_events, _reading_pause_anchors
@@ -49,7 +49,7 @@ from tests.ideal_athlete import Ideal
 ROOT = Path(__file__).resolve().parents[1]
 CATALOGUE_PATH = ROOT / "config" / "scoring" / "technique_rules" / "taegeuk_1_technique_rules_v1.yaml"
 SPEC_PATH = ROOT / "config" / "scoring" / "poomsae" / "taegeuk_1_jang_v0_draft.yaml"
-PROFILE_PATH = ROOT / "config" / "scoring" / "engineering" / "taegeuk_1_wholebody_diagnostics_v3.yaml"
+PROFILE_PATH = ROOT / "config" / "scoring" / "engineering" / "athlete_direction_reference_v1.yaml"
 
 F, L, R, B = "initial_forward", "initial_left", "initial_right", "initial_backward"
 # Kukkiwon textbook pp. 244-251, checked against the Kukkiwon demonstration video.
@@ -256,7 +256,7 @@ class Performance:
             "reprojection_error": np.ones(shape),
         }
         envelope = derive_athlete_local_direction_reference(
-            pose, self.spec, self.timeline, load_technical_accuracy_profile(PROFILE_PATH)
+            pose, self.spec, self.timeline, load_direction_reference_config(PROFILE_PATH)
         )
         assert envelope["status"] == "derived", envelope["reason"]
         return evaluate_technique_rules(
@@ -744,8 +744,8 @@ def test_the_review_page_shows_only_the_catalogue(performance: Performance, cata
         assert old not in rendered, old
 
     with pytest.raises(ScoringContractError, match="older rule reports"):
-        page(technical_accuracy_diagnostics_report={
-            "status": "technical_accuracy_diagnostics_only", "movement_timeline_id": timeline["timeline_id"],
+        page(wholebody_diagnostics_report={
+            "status": "wholebody_diagnostics_only", "movement_timeline_id": timeline["timeline_id"],
         })
     with pytest.raises(ScoringContractError, match="same MovementTimeline"):
         build_review_html(
@@ -872,7 +872,7 @@ def test_without_the_first_movement_there_is_no_ready_stance(performance: Perfor
     shape = performance.points.shape[:2]
     pose = {"keypoints_3d_world": performance.points, "reliability_valid_mask": np.ones(shape, dtype=bool),
             "used_cameras": np.full(shape, 2), "reprojection_error": np.ones(shape)}
-    envelope = derive_athlete_local_direction_reference(pose, spec, late, load_technical_accuracy_profile(PROFILE_PATH))
+    envelope = derive_athlete_local_direction_reference(pose, spec, late, load_direction_reference_config(PROFILE_PATH))
     assert envelope["reference"] is None  # forward is read from M01's ready stance only
     report = evaluate_technique_rules(pose, spec, late, catalogue, direction_reference=None)
     ready = next(section for section in report["sections"] if section["movement_id"] == "READY")

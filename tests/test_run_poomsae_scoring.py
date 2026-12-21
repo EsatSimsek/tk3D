@@ -344,6 +344,7 @@ def test_the_workflow_has_no_older_rule_layer(tmp_path: Path) -> None:
         "build_poomsae_evidence_events.py",
     ):
         assert script not in source, script
+        assert not (ROOT / "scripts" / script).exists(), script  # retired with the v3 layer (AD-077)
     measurement_at = source.index("run_wholebody_poomsae_diagnostics.py")
     assert '"--measurements-only"' in source[measurement_at:source.index("build_athlete_local_direction_reference.py")]
     assert not {
@@ -368,6 +369,11 @@ def test_workflow_profile_requires_the_rule_catalogue(tmp_path: Path) -> None:
         _load_profile(write(technique_rule_catalogue=" "))
     with pytest.raises(WorkflowError, match="accuracy_profile"):
         _load_profile(write(accuracy_profile="config/scoring/accuracy/taegeuk_1_source_bound_v1.yaml"))
+    # A profile written before AD-077 names the retired v3 profile; its settings file takes its place.
+    legacy = {**raw, "accuracy_diagnostic_profile": "config/scoring/engineering/taegeuk_1_wholebody_diagnostics_v3.yaml",
+              "direction_reference_config": "remove"}
+    assert _load_profile(write(**legacy))["direction_reference_config"] == (
+        "config/scoring/engineering/athlete_direction_reference_v1.yaml")
     for length in (None, 0.265, [0.26, 0.28]):
         assert _load_profile(write(athlete_foot_length_m=length))["athlete_foot_length_m"] == length
     for wrong in (26.5, [0.28, 0.26], [0.26, 0.27, 0.28], "0.26", True):
@@ -664,14 +670,6 @@ def test_reference_template_script_rejects_a_pose_of_the_wrong_length(tmp_path: 
     assert "do not describe the same recording" in result.stderr
 
 
-def test_evidence_events_script_can_receive_alignment_anomalies() -> None:
-    """Alignment doubts are worthless if they never reach the report."""
-    source = (ROOT / "scripts" / "build_poomsae_evidence_events.py").read_text(encoding="utf-8")
-
-    assert '"--alignment-anomalies"' in source
-    assert "alignment_anomalies=alignment_anomalies" in source
-    # A report built for another timeline must not be attached to this one.
-    assert 'produced for a different timeline' in source
 
 
 def test_automatic_timeline_draft_is_not_part_of_the_scoring_run() -> None:
@@ -807,113 +805,12 @@ def test_anchor_review_sheet_needs_a_camera_or_a_pose_file(tmp_path: Path) -> No
     assert "at least one --camera or a --pose" in (result.stdout + result.stderr)
 
 
-def test_diagnostic_scripts_can_run_without_the_package_installed() -> None:
-    """Every script that imports src must put the repository root on the search path."""
-    for name in (
-        "run_technical_accuracy_diagnostics.py",
-        "run_wholebody_poomsae_diagnostics.py",
-        "build_poomsae_evidence_events.py",
-        "build_poomsae_anchor_review_sheet.py",
-        "build_poomsae_automatic_timeline_draft.py",
-        "build_athlete_local_direction_reference.py",
-    ):
-        source = (ROOT / "scripts" / name).read_text(encoding="utf-8")
-        assert "sys.path.insert(0, str(ROOT))" in source, name
 
 
-def test_judge_questionnaire_asks_only_about_values_no_referee_has_signed() -> None:
-    """The questionnaire is the profile's own list of what it still does not know."""
-    from src.poomsae_scoring import load_technical_accuracy_profile
-    from scripts.build_judge_threshold_questionnaire import collect_open_questions
-
-    profile_path = ROOT / "config" / "scoring" / "engineering" / "taegeuk_1_wholebody_diagnostics_v3.yaml"
-    profile = load_technical_accuracy_profile(profile_path)
-    questions = collect_open_questions(profile)
-
-    asked = {row["metric_id"] for row in questions["priority"] + questions["deferred"]}
-    assert asked == set(profile["thresholds"])  # nothing is signed yet, so everything is open
-
-    # A referee's answer removes the question, and only that question.
-    raw = yaml.safe_load(profile_path.read_text(encoding="utf-8"))
-    raw["thresholds"]["torso_lean_p95_deg"]["judge_source"] = {
-        "origin": "judge_supplied_validated_threshold",
-        "judge_name": "Test Referee",
-        "judge_credential": "WT international poomsae referee, 1st class",
-        "decision_date": "2026-09-10",
-        "approval_reference": "TK3D-JUDGE-REVIEW-2026-09-10",
-        "score_effect": "deduction_candidate",
-        "deduction_points": 0.1,
-    }
-    raw["judge_validated_rules"] = ["torso_lean_p95_deg"]
-    from src.poomsae_scoring import validate_technical_accuracy_profile
-
-    signed = collect_open_questions(validate_technical_accuracy_profile(raw))
-    still_asked = {row["metric_id"] for row in signed["priority"] + signed["deferred"]}
-    assert still_asked == asked - {"torso_lean_p95_deg"}
 
 
-def test_judge_questionnaire_puts_answerable_questions_first() -> None:
-    """A question whose answer works immediately is worth more meeting time than one that waits."""
-    from src.poomsae_scoring import load_technical_accuracy_profile
-    from scripts.build_judge_threshold_questionnaire import collect_open_questions
-
-    profile = load_technical_accuracy_profile(
-        ROOT / "config" / "scoring" / "engineering" / "taegeuk_1_wholebody_diagnostics_v3.yaml"
-    )
-    questions = collect_open_questions(profile)
-
-    assert questions["priority"], "an active rule with an unsigned threshold must be asked first"
-    assert all(row["status"] == "active_diagnostic" for row in questions["priority"])
-    assert all(row["status"] != "active_diagnostic" for row in questions["deferred"])
-    # A deferred question must say what else is missing, or the reader cannot judge its priority.
-    assert all(row["blocking_reason"] for row in questions["deferred"])
-    # The stance ranges are asked because a landing tolerance sits on top of them.
-    assert {row["stance"] for row in questions["stance_ranges"]} == {"ap_seogi", "ap_gubi"}
 
 
-def test_judge_questionnaire_claims_nothing_and_stays_out_of_the_scoring_run(tmp_path: Path) -> None:
-    application = (ROOT / "src" / "poomsae_scoring" / "application.py").read_text(encoding="utf-8")
-    assert "build_judge_threshold_questionnaire" not in application
-
-    output = tmp_path / "hakem_sorulari.html"
-    result = subprocess.run(
-        [
-            sys.executable,
-            str(ROOT / "scripts" / "build_judge_threshold_questionnaire.py"),
-            "--profile",
-            str(ROOT / "config" / "scoring" / "engineering" / "taegeuk_1_wholebody_diagnostics_v3.yaml"),
-            "--output-html",
-            str(output),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, result.stderr
-    page = output.read_text(encoding="utf-8")
-    assert "kesinti ve puan içermez" in page  # the page states its own limits
-    assert "Bölüm 1 &mdash; öncelikli" in page
-    assert "Bölüm 2 &mdash; vakit kalırsa" in page
-    assert "judge_supplied_validated_threshold" in page  # how an answer is recorded
-
-    # An existing page is never overwritten; a stale answer sheet must not disappear silently.
-    again = subprocess.run(
-        [
-            sys.executable,
-            str(ROOT / "scripts" / "build_judge_threshold_questionnaire.py"),
-            "--profile",
-            str(ROOT / "config" / "scoring" / "engineering" / "taegeuk_1_wholebody_diagnostics_v3.yaml"),
-            "--output-html",
-            str(output),
-        ],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-        check=False,
-    )
-    assert again.returncode != 0
-    assert "üzerine yazılmayacak" in again.stderr
 
 
 def test_review_lists_the_automatic_movements_when_there_is_nothing_to_compare_with() -> None:
@@ -939,3 +836,15 @@ def test_automatic_timeline_names_a_pose_file_the_readiness_check_can_open(tmp_p
     assert _workspace_path(ROOT / "outputs" / "a" / "pose.json") == "outputs/a/pose.json"
     outside = tmp_path / "pose.json"
     assert (ROOT / _workspace_path(outside)).resolve() == outside.resolve()
+
+
+def test_diagnostic_scripts_can_run_without_the_package_installed() -> None:
+    """Every script that imports src must put the repository root on the search path."""
+    for name in (
+        "run_wholebody_poomsae_diagnostics.py",
+        "build_poomsae_anchor_review_sheet.py",
+        "build_poomsae_automatic_timeline_draft.py",
+        "build_athlete_local_direction_reference.py",
+    ):
+        source = (ROOT / "scripts" / name).read_text(encoding="utf-8")
+        assert "sys.path.insert(0, str(ROOT))" in source, name
