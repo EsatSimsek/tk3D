@@ -25,10 +25,6 @@ from src.poomsae_scoring.direction_reference import (
     validate_athlete_local_direction_reference,
 )
 from src.poomsae_scoring.readiness import assess_accuracy_readiness
-from src.poomsae_scoring.sequence_alignment import (
-    build_automatic_movement_timeline,
-    build_automatic_timeline_report,
-)
 from src.poomsae_scoring.review_report import build_review_html
 from src.poomsae_scoring.run_history import build_run_history, build_run_history_html
 from src.poomsae_scoring.source_intake import (
@@ -48,8 +44,6 @@ __all__ = [
     "assess_accuracy_readiness",
     "build_automatic_segmentation_diagnostics",
     "build_segmentation_timeline",
-    "build_automatic_movement_timeline",
-    "build_automatic_timeline_report",
     "build_movement_evidence",
     "build_presentation_diagnostics",
     "derive_athlete_local_direction_reference",

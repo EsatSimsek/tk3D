@@ -11,7 +11,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from timeline_review_support import reviewed_timeline
 import yaml
 
 from src.poomsae_scoring.application import (
@@ -554,136 +553,6 @@ def test_repo_relative_posix_keeps_outside_paths_absolute() -> None:
         assert _portable_pose_path(outside) == outside.resolve().as_posix()
 
 
-def _write_synthetic_pose(path: Path, frame_count: int) -> None:
-    """A pose file shaped like the real one, with a couple of joints deliberately unseen."""
-    import numpy as np
-
-    rng = np.random.default_rng(20260824)
-    keypoints = rng.normal(size=(frame_count, 133, 3)).tolist()
-    valid = np.ones((frame_count, 133), dtype=bool)
-    valid[:, 7] = False          # never observed -> must stay null in the template
-    valid[:, 8] = False
-    valid[:120, 9] = False       # seen too rarely near the first anchor
-    path.write_text(
-        json.dumps({"keypoints_3d_world": keypoints, "reliability_valid_mask": valid.tolist()}),
-        encoding="utf-8",
-    )
-
-
-def test_reference_template_script_covers_only_the_labelled_movements(tmp_path: Path) -> None:
-    timeline = tmp_path / "timeline.yaml"
-    pose = tmp_path / "pose.json"
-    output = tmp_path / "templates.json"
-    _prefix_timeline_yaml(timeline, segment_lengths=[60, 60], gap_frames=[30])
-    frame_count = yaml.safe_load(timeline.read_text(encoding="utf-8"))["frame_count"]
-    _write_synthetic_pose(pose, frame_count)
-
-    data = yaml.safe_load(timeline.read_text(encoding="utf-8"))
-    data["source_binding"]["pose_file_sha256"] = hashlib.sha256(pose.read_bytes()).hexdigest()
-    timeline.write_text(yaml.safe_dump(reviewed_timeline(data), sort_keys=False), encoding="utf-8")
-
-    result = _run_script(
-        "build_poomsae_reference_templates.py",
-        "--pose", pose,
-        "--poomsae-spec", SPEC_PATH,
-        "--timeline", timeline,
-        "--output-json", output,
-    )
-
-    assert result.returncode == 0, result.stderr
-    payload = json.loads(output.read_text(encoding="utf-8"))
-    from scripts.build_poomsae_automatic_timeline_draft import _load_templates
-
-    assert _load_templates(output, load_poomsae_spec(SPEC_PATH))["status"] == "reference_pose_templates"
-    legacy = json.loads(output.read_text(encoding="utf-8"))
-    legacy["derived_from"].pop("timeline_review")
-    old_library = tmp_path / "unreviewed-library.json"
-    old_library.write_text(json.dumps(legacy), encoding="utf-8")
-    with pytest.raises(SystemExit, match="content-bound timeline video review"):
-        _load_templates(old_library, load_poomsae_spec(SPEC_PATH))
-    stale = json.loads(output.read_text(encoding="utf-8"))
-    stale["derived_from"]["timeline_review"]["timeline_snapshot"]["segments"][0]["anchors"]["fixation"] += 1
-    old_library.write_text(json.dumps(stale), encoding="utf-8")
-    with pytest.raises(SystemExit, match="content-bound timeline video review"):
-        _load_templates(old_library, load_poomsae_spec(SPEC_PATH))
-    assert payload["status"] == "reference_pose_templates"
-    assert payload["coverage"]["covered_movement_ids"] == ["M01", "M02"]
-    assert payload["coverage"]["template_count"] == 2
-    assert payload["coverage"]["expected_movement_count"] == 18
-    assert "M18" in payload["coverage"]["missing_movement_ids"]
-    # The limits must travel with the file, not live only in someone's memory.
-    assert any("Single athlete" in line for line in payload["limitations"])
-
-    first = payload["templates"][0]
-    assert len(first["mean_pose"]) == 133
-    assert first["mean_pose"][7] == [None, None, None]   # never observed
-    assert first["mean_pose"][8] == [None, None, None]
-    assert all(value is not None for value in first["mean_pose"][0])
-    assert first["valid_joint_count"] < first["total_joint_count"]
-
-
-def test_reference_template_script_refuses_an_automatic_timeline(tmp_path: Path) -> None:
-    """Templates built from automatic labels would let the alignment grade its own work."""
-    timeline = tmp_path / "timeline.yaml"
-    pose = tmp_path / "pose.json"
-    output = tmp_path / "templates.json"
-    _prefix_timeline_yaml(timeline, segment_lengths=[60, 60], gap_frames=[30])
-    payload = yaml.safe_load(timeline.read_text(encoding="utf-8"))
-    payload["label_source"] = "automatic"
-    timeline.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
-    _write_synthetic_pose(pose, payload["frame_count"])
-
-    result = _run_script(
-        "build_poomsae_reference_templates.py",
-        "--pose", pose,
-        "--poomsae-spec", SPEC_PATH,
-        "--timeline", timeline,
-        "--output-json", output,
-    )
-
-    assert result.returncode != 0
-    assert "hand-labelled" in result.stderr
-    assert not output.exists()
-
-
-def test_reference_template_script_rejects_a_pose_of_the_wrong_length(tmp_path: Path) -> None:
-    timeline = tmp_path / "timeline.yaml"
-    pose = tmp_path / "pose.json"
-    output = tmp_path / "templates.json"
-    _prefix_timeline_yaml(timeline, segment_lengths=[60, 60], gap_frames=[30])
-    frame_count = yaml.safe_load(timeline.read_text(encoding="utf-8"))["frame_count"]
-    _write_synthetic_pose(pose, frame_count - 10)
-
-    data = yaml.safe_load(timeline.read_text(encoding="utf-8"))
-    data["source_binding"]["pose_file_sha256"] = hashlib.sha256(pose.read_bytes()).hexdigest()
-    timeline.write_text(yaml.safe_dump(reviewed_timeline(data), sort_keys=False), encoding="utf-8")
-
-    result = _run_script(
-        "build_poomsae_reference_templates.py",
-        "--pose", pose,
-        "--poomsae-spec", SPEC_PATH,
-        "--timeline", timeline,
-        "--output-json", output,
-    )
-
-    assert result.returncode != 0
-    assert "do not describe the same recording" in result.stderr
-
-
-
-
-def test_automatic_timeline_draft_is_not_part_of_the_scoring_run() -> None:
-    """The draft is a proposal for a person; scoring must never consume it unreviewed."""
-    application = (ROOT / "src" / "poomsae_scoring" / "application.py").read_text(encoding="utf-8")
-    draft = ROOT / "scripts" / "build_poomsae_automatic_timeline_draft.py"
-
-    assert draft.is_file()
-    assert "build_poomsae_automatic_timeline_draft" not in application
-    body = draft.read_text(encoding="utf-8")
-    assert "hand-labelled" in body  # templates must not come from an automatic timeline
-    assert "Review and correct it before scoring uses it." in body
-
-
 def test_anchor_review_sheet_defaults_cover_the_measured_error() -> None:
     """A window narrower than the measured error would hide the frames worth checking."""
     source = (ROOT / "scripts" / "build_poomsae_anchor_review_sheet.py").read_text(encoding="utf-8")
@@ -805,14 +674,6 @@ def test_anchor_review_sheet_needs_a_camera_or_a_pose_file(tmp_path: Path) -> No
     assert "at least one --camera or a --pose" in (result.stdout + result.stderr)
 
 
-
-
-
-
-
-
-
-
 def test_review_lists_the_automatic_movements_when_there_is_nothing_to_compare_with() -> None:
     from src.poomsae_scoring.review_report import _automatic_segmentation_html
 
@@ -843,7 +704,6 @@ def test_diagnostic_scripts_can_run_without_the_package_installed() -> None:
     for name in (
         "run_wholebody_poomsae_diagnostics.py",
         "build_poomsae_anchor_review_sheet.py",
-        "build_poomsae_automatic_timeline_draft.py",
         "build_athlete_local_direction_reference.py",
     ):
         source = (ROOT / "scripts" / name).read_text(encoding="utf-8")
