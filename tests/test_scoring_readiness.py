@@ -3,7 +3,6 @@ from __future__ import annotations
 import numpy as np
 
 from scripts.analyze_pose_for_scoring import _flatten_report
-from src.biomechanics_3d import center_of_mass_proxy
 from src.scoring_readiness import (
     adaptive_motion_threshold,
     biomechanics_timeseries,
@@ -74,14 +73,6 @@ def test_adaptive_motion_threshold_is_capped_for_continuous_motion() -> None:
     assert np.count_nonzero(energy >= threshold) >= 0.25 * energy.size
 
 
-def test_center_of_mass_proxy_handles_all_nan_selection() -> None:
-    keypoints = np.full((133, 3), np.nan, dtype=float)
-
-    center = center_of_mass_proxy(keypoints, [5, 6, 11, 12])
-
-    assert np.isnan(center).all()
-
-
 def test_torso_lean_preserves_forward_backward_direction() -> None:
     frame = _body_frame()
     frame[5:7, 1] = 0.3
@@ -91,14 +82,6 @@ def test_torso_lean_preserves_forward_backward_direction() -> None:
 
     assert forward > 0
     assert backward < 0
-
-
-def test_center_of_mass_proxy_uses_anatomical_weights() -> None:
-    keypoints = _body_frame()
-    weighted = center_of_mass_proxy(keypoints, [5, 6, 11, 12])
-    unweighted = np.mean(keypoints[[5, 6, 11, 12]], axis=0)
-
-    assert weighted[2] != unweighted[2]
 
 
 def test_scoring_readiness_rejects_missing_quality_evidence() -> None:

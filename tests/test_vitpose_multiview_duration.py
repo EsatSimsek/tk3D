@@ -16,7 +16,7 @@ from src.multiview_application import (
     quality_failure_message,
 )
 from scripts.setup_aist_test import DEFAULT_SEQUENCE, KNOWN_FRAME_OFFSETS
-from src.multiview_sync import global_frame_range, local_frame_for_global, synchronized_frame_map
+from src.multiview_sync import synchronized_frame_map
 
 
 def test_stride_sampling_preserves_output_frame_count() -> None:
@@ -53,17 +53,6 @@ def test_sparse_video_values_are_interpolated_instead_of_frozen() -> None:
     interpolated = _interpolate_array_for_video(sampled, repeats=[2, 2, 1])
 
     np.testing.assert_allclose(interpolated[:, 0, 0], [0.0, 5.0, 10.0, 15.0, 20.0])
-
-
-def test_frame_offsets_define_common_global_timeline() -> None:
-    frame_counts = {"cam_a": 5, "cam_b": 6}
-    offsets = {"cam_a": 0, "cam_b": 2}
-
-    synced = list(global_frame_range(frame_counts, offsets))
-
-    assert synced == [2, 3, 4]
-    assert local_frame_for_global("cam_a", 2, offsets) == 2
-    assert local_frame_for_global("cam_b", 2, offsets) == 0
 
 
 def test_timestamp_sync_handles_different_camera_fps_without_drift() -> None:

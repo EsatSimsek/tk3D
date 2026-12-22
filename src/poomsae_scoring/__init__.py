@@ -26,7 +26,6 @@ from src.poomsae_scoring.direction_reference import (
 )
 from src.poomsae_scoring.readiness import assess_accuracy_readiness
 from src.poomsae_scoring.sequence_alignment import (
-    align_segments_to_movements,
     build_automatic_movement_timeline,
     build_automatic_timeline_report,
 )
@@ -46,7 +45,6 @@ from src.poomsae_scoring.wholebody_diagnostics import (
 __all__ = [
     "ScoringContractError",
     "PoomsaeAnalysisResult",
-    "align_segments_to_movements",
     "assess_accuracy_readiness",
     "build_automatic_segmentation_diagnostics",
     "build_segmentation_timeline",

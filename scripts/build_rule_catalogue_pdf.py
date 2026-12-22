@@ -783,19 +783,6 @@ def build_catalogue(
     return story
 
 
-def rule_check_limit(rule: dict[str, Any]) -> str:
-    """The number the code holds the rule to, or what it does instead, in a few words."""
-    check = rule["check"]
-    if check["mode"] == "none":
-        return "Ölçülmüyor"
-    if check["mode"] == "measure":
-        return "Ölçülür, karar yok"
-    if check["mode"] == "detection":
-        return "Açık hata aranır"
-    number = _plain_limits(check["limits"], check["operator"], check["unit"])
-    return number + (" (resimden)" if check["mode"] == "picture" else "")
-
-
 def _plain_limits(limits: list[float], operator: str, unit: str | None) -> str:
     """0,2 sn, %20, 45° and 1,29 … 3,07 ayak boyu: written as a referee would write them."""
 

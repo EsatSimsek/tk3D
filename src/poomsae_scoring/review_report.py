@@ -190,7 +190,7 @@ def build_review_html(
     safe_data = json.dumps(page_data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     source_end_reason = timeline["coverage"]["source_end_reason"] or "Tam performans kaydı"
     wholebody_stat, wholebody_section = _wholebody_diagnostics_html(wholebody_diagnostics_report)
-    decision_stat, decision_section = _decision_evidence_html(decision_evidence_report)
+    decision_stat, decision_section = _decision_evidence_html()
     presentation_stat, presentation_section = _presentation_diagnostics_html(
         presentation_diagnostics_report
     )
@@ -838,10 +838,6 @@ def _presentation_component_card(component_id: str, component: dict[str, Any]) -
     return f'''<article class="proxy-card"><h3>{_escape(component_id)}</h3><ul>{metric_rows}</ul></article>'''
 
 
-def _range_text(value: Any) -> str:
-    if not isinstance(value, list) or len(value) != 2:
-        return "—"
-    return f"{_number(value[0], '')}–{_number(value[1], '')}"
 def _wholebody_measurement_table(report: dict[str, Any]) -> str:
     selected = {
         "fist_closure_ratio": "Yumruk kapalılığı",
@@ -1039,6 +1035,6 @@ def _number(value: Any, suffix: str) -> str:
     return "—" if value is None else f"{float(value):.2f}{suffix}"
 
 
-def _decision_evidence_html(evidence: dict[str, Any] | None) -> tuple[str, str]:
+def _decision_evidence_html() -> tuple[str, str]:
     """Without the technique-rule report a page shows no rule decisions."""
     return '<div class="stat"><span>Kural kararı</span><b>Teknik kural raporu yok</b></div>', ""

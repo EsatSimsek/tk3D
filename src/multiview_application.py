@@ -1777,12 +1777,6 @@ def _rotation_y(angle_rad: float) -> np.ndarray:
     )
 
 
-def _min_source_frame_count(captures: list[cv2.VideoCapture]) -> int:
-    counts = [int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0) for capture in captures]
-    counts = [count for count in counts if count > 0]
-    return min(counts) if counts else 0
-
-
 def _read_frame_sequential(
     capture: cv2.VideoCapture,
     camera_id: str,

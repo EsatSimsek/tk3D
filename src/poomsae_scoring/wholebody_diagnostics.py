@@ -386,7 +386,6 @@ def _movement_diagnostics(
         radius,
         minimum_samples,
         scale,
-        profile["quality_gates"],
     )
     # K-02: an opened torso with the head on target makes this difference correct.
     metrics.append(_diagnostic_metric(movement, "gaze", "head_torso_yaw_mismatch_deg", robust_head_direction, "deg"))
@@ -855,7 +854,6 @@ def _window_pose_head_torso_yaw_mismatch(
     radius: int,
     minimum_samples: int,
     scale: float | None,
-    gates: dict[str, Any],
 ) -> float | None:
     if scale is None or scale <= 0:
         return None
@@ -1120,22 +1118,6 @@ def _median_body_scale(arrays: dict[str, Any], frames: np.ndarray) -> float | No
     return float(np.median(values)) if values else None
 
 
-def _torso_lean_p95(arrays: dict[str, Any], frames: np.ndarray) -> float | None:
-    values = []
-    for frame in frames:
-        shoulders = [_p(arrays, int(frame), COCO_BODY_JOINTS[f"{side}_shoulder"]) for side in ("left", "right")]
-        hips = [_p(arrays, int(frame), COCO_BODY_JOINTS[f"{side}_hip"]) for side in ("left", "right")]
-        if any(point is None for point in shoulders + hips):
-            continue
-        shoulder_mid = (shoulders[0] + shoulders[1]) / 2.0
-        hip_mid = (hips[0] + hips[1]) / 2.0
-        vector = shoulder_mid - hip_mid
-        denom = float(np.linalg.norm(vector))
-        if denom > 1e-9:
-            values.append(float(np.degrees(np.arccos(np.clip(vector[2] / denom, -1.0, 1.0)))))
-    return float(np.percentile(values, 95)) if values else None
-
-
 def _back_foot_yaw_to_stance_direction(
     arrays: dict[str, Any],
     frame: int,
@@ -1156,28 +1138,6 @@ def _back_foot_yaw_to_stance_direction(
     if float(np.linalg.norm(stance_direction[:2]) / scale) < 0.10:
         return None
     return _vector_angle(back_heading, stance_direction, undirected=False)
-
-
-def _shoulder_hip_twist(arrays: dict[str, Any], frame: int) -> float | None:
-    ls, rs = (_p(arrays, frame, COCO_BODY_JOINTS[name]) for name in ("left_shoulder", "right_shoulder"))
-    lh, rh = (_p(arrays, frame, COCO_BODY_JOINTS[name]) for name in ("left_hip", "right_hip"))
-    return _vector_angle(
-        None if ls is None or rs is None else rs - ls,
-        None if lh is None or rh is None else rh - lh,
-        undirected=True,
-    )
-
-
-def _head_torso_yaw_mismatch(
-    arrays: dict[str, Any],
-    frame: int,
-    scale: float | None,
-    gates: dict[str, Any],
-) -> float | None:
-    points = [_p(arrays, frame, index) for index in _HEAD_TORSO_YAW_INDICES]
-    if scale is None or scale <= 0 or any(point is None for point in points):
-        return None
-    return _head_torso_yaw_from_points(*points)
 
 
 def _expected_side_dominance(
@@ -1258,70 +1218,6 @@ def _expected_side_dominance(
     # Division guard only; the other wrist may legitimately stay still.
     outcome["value"] = float(expected_distance / max(other_distance, 1e-6))
     return outcome
-
-
-def _hikite_distance_ratio(arrays: dict[str, Any], frame: int, side: str, scale: float | None) -> float | None:
-    if scale is None or scale <= 0:
-        return None
-    wrist = _p(arrays, frame, coco_hand_joint(side, "wrist"))
-    hip = _p(arrays, frame, COCO_BODY_JOINTS[f"{side}_hip"])
-    distance = _distance(wrist, hip)
-    return None if distance is None else distance / scale
-
-
-def _wrist_forearm_alignment(
-    arrays: dict[str, Any],
-    frame: int,
-    side: str,
-    scale: float | None,
-    gates: dict[str, Any],
-) -> float | None:
-    elbow = _p(arrays, frame, COCO_BODY_JOINTS[f"{side}_elbow"])
-    wrist = _p(arrays, frame, COCO_BODY_JOINTS[f"{side}_wrist"])
-    middle = _p(arrays, frame, coco_hand_joint(side, "middle_mcp"))
-    if not _plausible_palm_scale(wrist, middle, scale, gates):
-        return None
-    angle = _angle(elbow, wrist, middle)
-    return None if angle is None else abs(180.0 - angle)
-
-
-def _fist_closure_ratio(
-    arrays: dict[str, Any],
-    frame: int,
-    side: str,
-    scale: float | None,
-    gates: dict[str, Any],
-) -> float | None:
-    palm_names = ("wrist", "thumb_cmc", "thumb_mcp", "index_mcp", "middle_mcp", "ring_mcp", "pinky_mcp")
-    distal_names = (
-        "thumb_ip",
-        "thumb_tip",
-        "index_pip",
-        "index_dip",
-        "index_tip",
-        "middle_pip",
-        "middle_dip",
-        "middle_tip",
-        "ring_pip",
-        "ring_dip",
-        "ring_tip",
-        "pinky_pip",
-        "pinky_dip",
-        "pinky_tip",
-    )
-    palm_points = [_p(arrays, frame, coco_hand_joint(side, name)) for name in palm_names]
-    distal_points = [_p(arrays, frame, coco_hand_joint(side, name)) for name in distal_names]
-    if any(point is None for point in palm_points + distal_points):
-        return None
-    wrist = palm_points[0]
-    middle = palm_points[4]
-    palm_scale = _distance(wrist, middle)
-    if palm_scale is None or palm_scale <= 1e-9 or not _plausible_palm_scale(wrist, middle, scale, gates):
-        return None
-    palm_center = np.mean(palm_points, axis=0)
-    return float(
-        np.mean([np.linalg.norm(point - palm_center) for point in distal_points]) / palm_scale
-    )
 
 
 def _plausible_palm_scale(
@@ -1497,17 +1393,6 @@ def _front_knee_angle(arrays: dict[str, Any], frame: int, side: str) -> float | 
         _p(arrays, frame, COCO_BODY_JOINTS[f"{side}_knee"]),
         _p(arrays, frame, COCO_BODY_JOINTS[f"{side}_ankle"]),
     )
-
-
-def _wrist_height_ratio(arrays: dict[str, Any], frame: int, side: str) -> float | None:
-    shoulders = [_p(arrays, frame, COCO_BODY_JOINTS[f"{item}_shoulder"]) for item in ("left", "right")]
-    hips = [_p(arrays, frame, COCO_BODY_JOINTS[f"{item}_hip"]) for item in ("left", "right")]
-    wrist = _p(arrays, frame, coco_hand_joint(side, "wrist"))
-    if wrist is None or any(point is None for point in shoulders + hips):
-        return None
-    shoulder_mid, hip_mid = np.mean(shoulders, axis=0), np.mean(hips, axis=0)
-    torso_height = float(shoulder_mid[2] - hip_mid[2])
-    return None if torso_height <= 1e-6 else float((wrist[2] - hip_mid[2]) / torso_height)
 
 
 def _executing_elbow_angle(arrays: dict[str, Any], frame: int, side: str) -> float | None:

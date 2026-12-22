@@ -111,21 +111,6 @@ class PersonPose2D:
 
 
 @dataclass(slots=True)
-class PersonPose3D:
-    camera_id: str
-    frame_idx: int
-    keypoints_camera: np.ndarray
-    scores: np.ndarray
-    person_id: int = 0
-
-    def __post_init__(self) -> None:
-        self.keypoints_camera = _as_shape(
-            self.keypoints_camera, (COCO_WHOLEBODY_KEYPOINTS, 3), "keypoints_camera"
-        )
-        self.scores = _as_shape(self.scores, (COCO_WHOLEBODY_KEYPOINTS,), "scores")
-
-
-@dataclass(slots=True)
 class CameraCalibration:
     camera_id: str
     image_size: tuple[int, int]

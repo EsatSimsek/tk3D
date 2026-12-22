@@ -25,7 +25,6 @@ from scripts.build_rule_catalogue_pdf import (
     movement_levels,
     movement_row,
     question_numbers,
-    rule_check_limit,
     turkish_lower,
 )
 from src.poomsae_scoring import ScoringContractError, load_poomsae_spec
@@ -165,7 +164,6 @@ def test_the_referee_form_lists_every_measured_rule_with_its_deduction_and_limit
     assert "Sınır: en çok 0,2 sn" in referee_system(rules["SQ-10"])
     assert "Sınır: 1,29 … 3,07 ayak boyu" in referee_system(rules["AS-01"])
     assert referee_system(rules["JR-02"]).startswith("Yalnız ölçer")
-    assert rule_check_limit(rules["AM-05"]) == "%−30 … %35 (resimden)"
 
 
 def test_referee_text_that_misses_a_rule_is_refused(tmp_path: Path, catalogue: dict) -> None:

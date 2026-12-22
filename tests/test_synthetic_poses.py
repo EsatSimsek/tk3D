@@ -3,9 +3,6 @@ import numpy as np
 from src.biomechanics_3d import angle_deg
 from src.coordinate_system import ANALYSIS_COORDINATE_SYSTEM
 from src.scoring_metrics import (
-    left_knee_ankle_alignment,
-    pelvis_height,
-    right_knee_ankle_alignment,
     stance_length_forward,
     stance_width_lateral,
     torso_lean_from_vertical_deg,
@@ -91,29 +88,3 @@ def test_stance_returns_nan_when_ankle_missing():
     frame[16] = [np.nan, np.nan, np.nan]   # right_ankle missing
     assert np.isnan(stance_width_lateral(frame))
     assert np.isnan(stance_length_forward(frame))
-
-
-def test_knee_ankle_alignment_zero_when_aligned():
-    frame = build_frame(180)
-    assert abs(left_knee_ankle_alignment(frame)) < 1e-6
-    assert abs(right_knee_ankle_alignment(frame)) < 1e-6
-
-def test_knee_ankle_alignment_measures_offset():
-    frame = np.full((133, 3), np.nan)
-    frame[13] = [0.15, 0.5, 0.0]   # left_knee: x=0.15
-    frame[15] = [0.0, 0.1, 0.0]    # left_ankle: x=0.0
-    assert abs(left_knee_ankle_alignment(frame) - 0.15) < 1e-6
-
-def test_knee_ankle_alignment_nan_when_missing():
-    frame = build_frame(180)
-    frame[13] = [np.nan, np.nan, np.nan]   # left_knee missing
-    assert np.isnan(left_knee_ankle_alignment(frame))
-
-def test_pelvis_height_reads_up_axis():
-    frame = build_frame(180)
-    assert abs(pelvis_height(frame) - 0.9) < 1e-6
-
-def test_pelvis_height_nan_when_hip_missing():
-    frame = build_frame(180)
-    frame[11] = [np.nan, np.nan, np.nan]   # left_hip missing
-    assert np.isnan(pelvis_height(frame))

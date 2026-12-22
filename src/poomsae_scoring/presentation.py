@@ -35,7 +35,6 @@ PRESENTATION_STATUS = "presentation_diagnostic_only"
 # Metric ids we roll up into each presentation component. These names must exist
 # in the WholeBody diagnostics report; we do not invent new measurements here.
 SPEED_METRICS = ("executing_wrist_peak_speed_body_scale_per_sec",)
-RHYTHM_METRICS: tuple[str, ...] = ()  # rhythm is derived from timeline, not per-movement metrics
 ENERGY_METRICS = (
     "fixation_wrist_jitter_ratio",
     "torso_lean_p95_deg",

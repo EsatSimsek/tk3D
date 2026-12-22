@@ -606,7 +606,7 @@ def _chamber_plateau(ctx: RuleContext) -> range:
     return range(int(frames[first]), int(frames[last]) + 1)
 
 
-def _at(ctx: RuleContext, frame: int, fn: Callable[[int], Any]) -> Any:
+def _at(frame: int, fn: Callable[[int], Any]) -> Any:
     """Median over the frame and its two neighbours."""
     values = [value for offset in (-1, 0, 1) if (value := fn(frame + offset)) is not None]
     if len(values) < 2:
@@ -617,7 +617,7 @@ def _at(ctx: RuleContext, frame: int, fn: Callable[[int], Any]) -> Any:
 
 def _at_chamber(ctx: RuleContext, fn: Callable[[int], Any]) -> Any:
     chamber = _chamber(ctx)
-    return None if chamber is None or chamber[0] <= ctx.start else _at(ctx, chamber[0], fn)
+    return None if chamber is None or chamber[0] <= ctx.start else _at(chamber[0], fn)
 
 
 def chamber_fist_to_opposite_shoulder(ctx: RuleContext) -> float | None:
@@ -681,8 +681,8 @@ def torso_rotation_in_strike(ctx: RuleContext) -> Any:
     chamber = _chamber(ctx)
     if chamber is None:
         return None
-    before = _at(ctx, chamber[0], lambda f: _torso_forward(ctx.arrays, f))
-    after = _at(ctx, ctx.fixation, lambda f: _torso_forward(ctx.arrays, f))
+    before = _at(chamber[0], lambda f: _torso_forward(ctx.arrays, f))
+    after = _at(ctx.fixation, lambda f: _torso_forward(ctx.arrays, f))
     value = None if before is None or after is None else _horizontal_angle(np.asarray(before), np.asarray(after))
     if value is None:
         return None
@@ -917,7 +917,7 @@ def kick_path_deviation(ctx: RuleContext) -> Moment | None:
 
 def _at_apex(ctx: RuleContext, fn: Callable[[int], float | None]) -> Moment | None:
     frames = _kick_frames(ctx)
-    value = None if frames is None else _at(ctx, frames[1], fn)
+    value = None if frames is None else _at(frames[1], fn)
     return None if value is None else _moment((frames[1], value))
 
 

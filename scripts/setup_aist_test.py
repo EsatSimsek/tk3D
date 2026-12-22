@@ -54,7 +54,7 @@ def main() -> None:
         ],
     }
     (root / "aist_test_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    write_session_yaml(Path(args.session_out), root, args.sequence, args.cameras)
+    write_session_yaml(Path(args.session_out), args.sequence, args.cameras)
 
     print(f"prepared: {root}")
     print(f"manifest: {root / 'aist_test_manifest.json'}")
@@ -72,7 +72,7 @@ def video_name_for_camera(sequence: str, camera_id: str) -> str:
     return "_".join(camera_id if part.startswith("c") and len(part) == 3 else part for part in parts)
 
 
-def write_session_yaml(path: Path, root: Path, sequence: str, cameras: list[str]) -> None:
+def write_session_yaml(path: Path, sequence: str, cameras: list[str]) -> None:
     session = {
         "session_id": "aist_test",
         "task_name": sequence,

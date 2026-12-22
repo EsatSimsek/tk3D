@@ -4,7 +4,6 @@ import numpy as np
 
 from src.poomsae_scoring.automatic_segmentation import detect_automatic_segments
 from src.poomsae_scoring.movement_phases import (
-    acceleration_onset,
     align_sequence,
     direction_check,
     heading_deg,
@@ -122,8 +121,6 @@ def test_rise_onset_ignores_a_gap_and_reports_none_without_a_burst() -> None:
     # An unsupported sample ends the walk back: the burst never extends over a gap.
     assert rise_onset(values, 0, 39)["onset_frame"] == 12
     assert rise_onset(np.zeros(10), 0, 9) is None
-    flat = np.asarray([1.0, 0.4, 0.2, 0.5, 1.5, 3.0, 2.0])
-    assert acceleration_onset(flat, 0, 6)["onset_frame"] == 2
 
 
 def _cue(heading, ready, lead, active, left=1.0, right=1.0):

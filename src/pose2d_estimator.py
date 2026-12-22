@@ -172,18 +172,6 @@ class ViTPose2DEstimator:
                 self._bbox_frame_idx_by_camera.pop(camera_id, None)
         return pose
 
-    def predict_batch(self, frames: list[np.ndarray], camera_id: str, frame_indices: list[int]) -> list[PersonPose2D]:
-        if len(frames) != len(frame_indices):
-            raise ValueError("frames and frame_indices must have the same length")
-        if self.dry_run:
-            return [empty_pose_2d(camera_id, frame_idx) for frame_idx in frame_indices]
-        if self._model is None:
-            raise RuntimeError("ViTPose2DEstimator model is not initialized")
-        return [
-            self.predict(frame, camera_id, frame_idx)
-            for frame, frame_idx in zip(frames, frame_indices, strict=True)
-        ]
-
     def predict_many(self, frames: list[np.ndarray], camera_ids: list[str], frame_indices: list[int]) -> list[PersonPose2D]:
         if len(frames) != len(camera_ids) or len(frames) != len(frame_indices):
             raise ValueError("frames, camera_ids, and frame_indices must have the same length")

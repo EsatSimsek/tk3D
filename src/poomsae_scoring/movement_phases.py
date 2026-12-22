@@ -98,27 +98,6 @@ def _baseline(values: np.ndarray, low: int, peak: int, fraction: float) -> tuple
     return base, rise, threshold, max(floor, base + BASELINE_FRACTION * rise)
 
 
-def acceleration_onset(values: np.ndarray, low: int, high: int) -> dict[str, Any] | None:
-    """Start of the final acceleration to the peak in ``values[low..high]``.
-
-    The last local minimum before the peak: walk back from the peak while the value
-    keeps falling. Used for the strike or block, which starts from a chambered
-    (slow) hand rather than from rest.
-    """
-    low, high = max(0, int(low)), min(len(values) - 1, int(high))
-    if high <= low:
-        return None
-    window = values[low:high + 1]
-    if not np.any(np.isfinite(window)):
-        return None
-    peak = low + int(np.nanargmax(window))
-    onset = peak
-    while onset - 1 >= low and np.isfinite(values[onset - 1]) and values[onset - 1] < values[onset]:
-        onset -= 1
-    return {"onset_frame": int(onset), "peak_frame": int(peak), "onset_value": float(values[onset]),
-            "peak": float(values[peak])}
-
-
 FINAL_PEAK_FRACTION = 0.5
 
 
@@ -307,7 +286,7 @@ def phase_anchors(
                 if found is not None:
                     found["method"] = "hip_midpoint_translation_onset_after_turn"
         elif phase in {"kick_execution", "kick_apex", "rechamber", "landing"}:
-            found = _kick_phase(phase, signals, points, movement, found_rows, start=start, end=end, window=window)
+            found = _kick_phase(phase, points, movement, found_rows, start=start, end=end, window=window)
         elif phase in {"execution", "punch_execution"}:
             side = _technique_side(movement, final=True)
             low = max([row["frame"] for key, row in found_rows.items()
@@ -442,7 +421,6 @@ LANDING_HEIGHT_TOLERANCE_M = 0.03
 
 def _kick_phase(
     phase: str,
-    signals: dict[str, Any],
     points: np.ndarray,
     movement: dict[str, Any],
     found_rows: dict[str, dict[str, Any] | None],
