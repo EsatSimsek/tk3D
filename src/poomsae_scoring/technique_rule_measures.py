@@ -561,13 +561,18 @@ def _preparation_start(ctx: RuleContext) -> int:
 
 def _chamber(ctx: RuleContext) -> tuple[int, float] | None:
     """Frame of the technique's own chamber before the strike, and its extreme value."""
+    course = _chamber_course(ctx)
+    return None if course is None else _extreme(ctx, *course[:3], largest=course[3])
+
+
+def _chamber_course(ctx: RuleContext) -> tuple[int, int, Callable[[int], float | None], bool, float] | None:
+    """First and last frame, the value whose extreme is the chamber, its side, and 1 cm in its unit."""
     start = _preparation_start(ctx)
     last = ctx.strike - 1
     wrist = f"{ctx.active}_wrist"
-    if ctx.technique == "arae_makki":
-        return _extreme(ctx, start, last, lambda f: _trunk_percent(ctx, f, _point(ctx, f, wrist)), largest=True)
-    if ctx.technique == "eolgul_makki":
-        return _extreme(ctx, start, last, lambda f: _trunk_percent(ctx, f, _point(ctx, f, wrist)), largest=False)
+    if ctx.technique in {"arae_makki", "eolgul_makki"}:
+        percent = 100.0 * POINT_ERROR_M / ctx.trunk_length_m if ctx.trunk_length_m else 0.0
+        return start, last, lambda f: _trunk_percent(ctx, f, _point(ctx, f, wrist)), ctx.technique == "arae_makki", percent
     if ctx.technique == "momtong_an_makki":
         def outward(frame: int) -> float | None:
             left, right = _point(ctx, frame, "left_shoulder"), _point(ctx, frame, "right_shoulder")
@@ -576,13 +581,29 @@ def _chamber(ctx: RuleContext) -> tuple[int, float] | None:
                 return None
             line = _direction(right - left)
             return None if line is None else float(np.dot(hand - (left + right) / 2.0, line)) * _outward_sign(ctx.active)
-        return _extreme(ctx, start, last, outward, largest=True)
+        return start, last, outward, True, POINT_ERROR_M
     if ctx.technique == "momtong_jireugi":
-        return _extreme(
-            ctx, start, last,
-            lambda f: _distance_cm(_point(ctx, f, wrist), _point(ctx, f, f"{ctx.active}_hip")), largest=False,
+        return (
+            start, last, lambda f: _distance_cm(_point(ctx, f, wrist), _point(ctx, f, f"{ctx.active}_hip")), False,
+            CM * POINT_ERROR_M,
         )
     return None
+
+
+def _chamber_plateau(ctx: RuleContext) -> range:
+    """Frames around the chamber that a 1 cm point error cannot tell from it."""
+    course = _chamber_course(ctx)
+    series = None if course is None else _series(ctx, *course[:3])
+    if series is None:
+        return range(0)
+    frames, values = series[0], series[1][:, 0] * (1.0 if course[3] else -1.0)
+    first = last = int(np.argmax(values))
+    level = values[first] - course[4]
+    while first > 0 and values[first - 1] >= level:
+        first -= 1
+    while last < len(values) - 1 and values[last + 1] >= level:
+        last += 1
+    return range(int(frames[first]), int(frames[last]) + 1)
 
 
 def _at(ctx: RuleContext, frame: int, fn: Callable[[int], Any]) -> Any:
@@ -651,13 +672,25 @@ def chamber_fist_to_hip(ctx: RuleContext) -> float | None:
     return None if chamber is None else chamber[1]
 
 
-def torso_rotation_in_strike(ctx: RuleContext) -> float | None:
+def torso_rotation_in_strike(ctx: RuleContext) -> Any:
+    """Trunk turn from the chamber to the end.
+
+    The hand rests near its chamber for several frames while the trunk already turns, so
+    the turn within those frames is part of the uncertainty (AD-084).
+    """
     chamber = _chamber(ctx)
     if chamber is None:
         return None
     before = _at(ctx, chamber[0], lambda f: _torso_forward(ctx.arrays, f))
     after = _at(ctx, ctx.fixation, lambda f: _torso_forward(ctx.arrays, f))
-    return None if before is None or after is None else _horizontal_angle(np.asarray(before), np.asarray(after))
+    value = None if before is None or after is None else _horizontal_angle(np.asarray(before), np.asarray(after))
+    if value is None:
+        return None
+    others = [
+        _horizontal_angle(forward, np.asarray(after)) for frame in _chamber_plateau(ctx)
+        if (forward := _torso_forward(ctx.arrays, frame)) is not None
+    ]
+    return value, max((abs(other - value) for other in others if other is not None), default=0.0)
 
 
 def wrist_distance_from_trunk(ctx: RuleContext) -> float | None:

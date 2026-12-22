@@ -380,6 +380,22 @@ def test_a_realistic_point_error_raises_no_false_alarm(ideal: Ideal, catalogue: 
     assert {key for key, result in results.items() if result["state"] in {"candidate", DEVIATION}} == set()
 
 
+def test_an_unclear_chamber_moment_is_part_of_the_trunk_turns_allowance(ideal: Ideal, catalogue: dict) -> None:
+    """A few millimetres move the chamber to another frame, in which the trunk has already turned."""
+    segment, wrist = ideal.segments["M05"], ARM[ideal.active("M05")][2]
+    usual = ideal.evaluate(catalogue)["M05", "AM-07"]
+    frames = np.arange(segment["start_frame"] + 2, segment["anchors"]["execution"] - 2)
+    top = float(np.max(ideal.points[frames, wrist, 2]))
+    level = frames[ideal.points[frames, wrist, 2] > top - 0.005]
+    values = []
+    for frame in (level[0], level[-1]):
+        points = ideal.points.copy()
+        points[frame - 1:frame + 2, wrist, 2] = top + 0.001
+        values.append(ideal.evaluate(catalogue, points)["M05", "AM-07"]["value"])
+    assert max(abs(value - usual["value"]) for value in values) > 6.0
+    assert all(usual["interval"][0] <= value <= usual["interval"][1] for value in values)
+
+
 def test_a_palm_measured_too_narrow_does_not_give_a_sure_direction(ideal: Ideal, catalogue: dict) -> None:
     """The knuckles of a fist lie close together in the image; the same error then turns the palm further."""
     window, first = ideal.window("M02"), ARM[ideal.active("M02")][3]
