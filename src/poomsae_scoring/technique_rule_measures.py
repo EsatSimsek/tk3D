@@ -116,6 +116,7 @@ class RuleMeasure:
     needs_feet_order: bool = False
     needs_facing: bool = False
     needs_seen_toe: str | None = None  # "lead", "rear" or "both": the foot whose heading it reads
+    needs_seen_wrist: bool = False  # reads the exact place of the pulled-back wrist
     at_kick: bool = False  # read during the kick, not at the technique's end
 
 
@@ -992,7 +993,7 @@ _RECORDS = (
     _w("elbow_angle_deg", "Dirsek açısı", "deg", elbow_angle, "arm:active"),
     _w("wrist_bend_deg", "Bilek bükülmesi", "deg", wrist_bend, "elbow:active", "hand_wrist:active", "hand_middle_mcp:active"),
     _w("elbow_above_wrist_cm", "Dirseğin bilekten yüksekliği", "cm", elbow_above_wrist, "elbow:active", "wrist:active"),
-    _w("hikite_forward_cm", "Çekilen bileğin kalça ekleminden öne uzaklığı", "cm", hikite_forward, "wrist:reaction", "hip:both"),
+    _w("hikite_forward_cm", "Çekilen bileğin kalça ekleminden öne uzaklığı", "cm", hikite_forward, "wrist:reaction", "hip:both", needs_seen_wrist=True),
     _w("wrist_brow_cm", "Bilekten kaş ortasına mesafe", "cm", wrist_to_brow, "wrist:active", "face_brows"),
     _w("forearm_above_brow_pct", "Ön kolun kaştan yüksekliği (gövde boyunun yüzdesi)", "percent", forearm_above_brow, "elbow:active", "wrist:active", "face_brows"),
     _w("wrist_head_midline_pct", "Bileğin baş ortasına uzaklığı (gövde boyunun yüzdesi)", "percent", wrist_to_head_midline, "wrist:active", "face_brows", needs_facing=True),

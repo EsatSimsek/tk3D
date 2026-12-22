@@ -63,6 +63,7 @@ REASON_LABELS = {
     "recording_is_not_a_complete_performance": "kayıt poomsaenin tamamı değil",
     "skeleton_has_no_surface_or_edge_points": "iskelette yüzey noktası yok",
     "source_has_no_tolerance": "kaynakta tolerans yok",
+    "pulled_wrist_is_behind_the_trunk": "çekilen bilek bir kamerada gövdenin arkasında; yeri okunamadı",
     "toe_may_be_covered_by_the_other_foot": "ayak ucu bir kamerada diğer ayağın arkasında; ayak yönü okunamadı",
 }
 _UNITS = {"deg": "°", "cm": " cm", "percent": "%", "sec": " sn", "cm_per_sec": " cm/sn", "foot_length": " ayak boyu"}

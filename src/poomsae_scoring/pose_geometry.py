@@ -17,6 +17,7 @@ from src.data_structures import (
     COCO_HAND_LOCAL_JOINTS,
     COCO_LEFT_HAND_OFFSET,
     COCO_RIGHT_HAND_OFFSET,
+    coco_hand_joint,
 )
 
 
@@ -400,6 +401,69 @@ def covered_toe_views(
         gap = min(_segment_distance(toe, seen[2], end) for end in (seen[0], seen[1], seen[3]))
         covered += gap < COVERED_TOE_FOOT_LENGTHS * foot_length_m
     return covered
+
+
+# The trunk as an upright elliptic column over the hips. An adult's waist is about 0.44 of
+# the hip-to-shoulder length deep, the pelvis reaches some 6 cm beyond the hip joints, and
+# hips and thighs still cover a hand somewhat below them.
+TRUNK_HALF_DEPTH = 0.22
+TRUNK_BELOW_HIPS = 0.25
+PELVIS_BEYOND_HIP_M = 0.06
+COVERED_HAND_TRUNK_M = 0.03
+KNUCKLE = {side: coco_hand_joint(side, "middle_mcp") for side in ("left", "right")}
+
+
+def covered_hand_views(
+    points: np.ndarray, camera_centres: np.ndarray, frame: int, side: str, trunk_length_m: float,
+) -> int | None:
+    """In how many cameras the trunk hides this wrist and its fist; None without wrist or hips.
+
+    The model still places a hidden wrist, with a high score, but by guessing. A fist that
+    shows beside the trunk fixes the wrist, so both must be hidden (AD-083).
+    """
+    wrist, left_hip, right_hip = points[frame, [COCO_BODY_JOINTS[name] for name in (f"{side}_wrist", "left_hip", "right_hip")]]
+    if not np.isfinite([wrist, left_hip, right_hip]).all():
+        return None
+    across = (right_hip - left_hip) * [1.0, 1.0, 0.0]
+    width = float(np.linalg.norm(across))
+    if width < 1e-6:
+        return None
+    across = across / width
+    # In these units the column is a unit circle seen from above, cut at two heights.
+    scale = np.stack([
+        across / (width / 2.0 + PELVIS_BEYOND_HIP_M),
+        np.array([-across[1], across[0], 0.0]) / (TRUNK_HALF_DEPTH * trunk_length_m),
+    ])
+    base, low = (left_hip + right_hip) / 2.0, -TRUNK_BELOW_HIPS * trunk_length_m
+    knuckle = points[frame, KNUCKLE[side]]
+    hand = [wrist, knuckle] if np.isfinite(knuckle).all() else [wrist]
+    return sum(
+        all(_length_inside_column(point - base, np.asarray(centre, dtype=float) - base, scale, low, trunk_length_m)
+            > COVERED_HAND_TRUNK_M for point in hand)
+        for centre in camera_centres
+    )
+
+
+def _length_inside_column(point: np.ndarray, camera: np.ndarray, scale: np.ndarray, low: float, high: float) -> float:
+    """How much of the straight line from the point to the camera runs inside the column."""
+    distance = float(np.linalg.norm(camera - point))
+    ray = (camera - point) / distance
+    start, step = scale @ point, scale @ ray
+    a, b, c = float(step @ step), float(start @ step), float(start @ start) - 1.0
+    enter, leave = 0.0, distance
+    if a > 1e-12:
+        inside = b * b - a * c
+        if inside <= 0.0:
+            return 0.0
+        enter, leave = max(enter, (-b - inside**0.5) / a), min(leave, (-b + inside**0.5) / a)
+    elif c >= 0.0:
+        return 0.0
+    if abs(ray[2]) > 1e-12:
+        first, last = sorted(((low - point[2]) / ray[2], (high - point[2]) / ray[2]))
+        enter, leave = max(enter, float(first)), min(leave, float(last))
+    elif not low < point[2] < high:
+        return 0.0
+    return max(0.0, leave - enter)
 
 
 def _segment_distance(point: np.ndarray, start: np.ndarray, end: np.ndarray) -> float:

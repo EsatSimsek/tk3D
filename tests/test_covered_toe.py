@@ -82,10 +82,11 @@ def test_a_covered_toe_withholds_only_the_foot_direction() -> None:
     assert (result["state"], result["reason"], result["value"]) == (
         "not_measurable", "toe_may_be_covered_by_the_other_foot", None)
     assert ("M02", "AS-03") not in changed(seen)
-    # Every other rule keeps its result: the check can only withhold a foot direction.
+    # Every other rule keeps its result: a foot direction or a pulled-back wrist (its own test) can only be withheld.
     for results in (seen, covered):
-        assert {rule for _, rule in changed(results)} <= HEADING_RULES
-        assert all(results[key]["reason"] == "toe_may_be_covered_by_the_other_foot" for key in changed(results))
+        for key in changed(results):
+            expected = "toe_may_be_covered_by_the_other_foot" if key[1] in HEADING_RULES else "pulled_wrist_is_behind_the_trunk"
+            assert (results[key]["state"], results[key]["reason"]) == ("not_measurable", expected)
 
 
 def test_the_report_says_whether_the_cameras_were_known() -> None:
