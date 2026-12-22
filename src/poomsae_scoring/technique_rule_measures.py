@@ -20,6 +20,7 @@ may add the ``(first, last)`` frames it read.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -61,6 +62,10 @@ SETTLED_M = 0.04
 # thresholds 1 cm tighter and looser; the spread of those readings is added to the
 # timing allowance.
 POINT_ERROR_M = 0.01
+# How far that error can move one side of the palm against the other (1.96 sigma, two points).
+PALM_EDGE_ERROR_M = 1.96 * math.sqrt(2.0) * POINT_ERROR_M
+# Index to little-finger knuckle of the palm on which the catalogue's allowance was computed.
+PALM_WIDTH_M = 0.06
 
 WINDOW, RANGE = "fixation_window", "movement_range"
 
@@ -476,16 +481,24 @@ def forearm_tilt(ctx: RuleContext, frame: int) -> float | None:
     return float(np.degrees(np.arctan2(forearm[2], np.linalg.norm(forearm[:2]))))
 
 
-def palm_from_down(ctx: RuleContext, frame: int) -> float | None:
-    """Angle between the palm normal and straight down (0 = palm faces the floor)."""
+def palm_from_down(ctx: RuleContext, frame: int) -> Any:
+    """Angle between the palm normal and straight down (0 = palm faces the floor).
+
+    The same point error turns a palm that is measured narrow further, so the allowance
+    grows with it. Once the error is as large as the palm it alone can turn the palm by
+    45 degrees, and the direction says nothing (AD-082).
+    """
     wrist, middle, index, pinky = (
         _hand_point(ctx.arrays, frame, ctx.active, name) for name in ("wrist", "middle_mcp", "index_mcp", "pinky_mcp")
     )
     if any(point is None for point in (wrist, middle, index, pinky)):
         return None
-    normal = _unit(np.cross(middle - wrist, index - pinky))
+    normal, width = _unit(np.cross(middle - wrist, index - pinky)), float(np.linalg.norm(index - pinky))
+    if normal is None or width <= PALM_EDGE_ERROR_M:
+        return None
+    extra = math.atan(PALM_EDGE_ERROR_M / width) - math.atan(PALM_EDGE_ERROR_M / PALM_WIDTH_M)
     # The product points to the back of the right hand and to the palm of the left.
-    return None if normal is None else _angle(-normal if ctx.active == "right" else normal, -UP)
+    return _angle(-normal if ctx.active == "right" else normal, -UP), max(0.0, math.degrees(extra))
 
 
 def striking_hand_lead(ctx: RuleContext, frame: int) -> float | None:

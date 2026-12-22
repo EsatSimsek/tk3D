@@ -380,6 +380,28 @@ def test_a_realistic_point_error_raises_no_false_alarm(ideal: Ideal, catalogue: 
     assert {key for key, result in results.items() if result["state"] in {"candidate", DEVIATION}} == set()
 
 
+def test_a_palm_measured_too_narrow_does_not_give_a_sure_direction(ideal: Ideal, catalogue: dict) -> None:
+    """The knuckles of a fist lie close together in the image; the same error then turns the palm further."""
+    window, first = ideal.window("M02"), ARM[ideal.active("M02")][3]
+
+    def narrowed(width_m: float, roll: float = 0.0) -> dict:
+        points = ideal.points.copy()
+        ideal.hand(points, window, ideal.active("M02"), roll=roll)
+        index, little = points[window, first + 5].copy(), points[window, first + 17].copy()
+        middle, half = (index + little) / 2.0, (index - little) * width_m / 0.06 / 2.0
+        points[window, first + 5], points[window, first + 17] = middle + half, middle - half
+        return ideal.evaluate(catalogue, points)["M02", "JR-03"]
+
+    usual, narrow, collapsed = narrowed(0.06), narrowed(0.04), narrowed(0.02)
+    assert usual["uncertainty"] == pytest.approx(27.0, abs=1.0)
+    assert narrow["value"] == pytest.approx(usual["value"], abs=0.5)
+    assert narrow["uncertainty"] == pytest.approx(usual["uncertainty"] + 10.0, abs=1.0)
+    assert (collapsed["state"], collapsed["value"]) == ("not_measurable", None)
+    # A palm clearly facing sideways is still reported when it is measured at its own width.
+    assert narrowed(0.06, roll=90.0)["state"] == DEVIATION
+    assert narrowed(0.02, roll=90.0)["state"] == "not_measurable"
+
+
 @pytest.mark.parametrize("degrees", [10.0, 30.0, 45.0])
 def test_the_head_tilt_is_the_real_tilt_of_the_head(ideal: Ideal, catalogue: dict, degrees: float) -> None:
     """The line from an ear to the nose runs sideways too and showed 27 degrees for a tilt of 40."""

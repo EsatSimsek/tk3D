@@ -469,6 +469,9 @@ olur ve nedeni yazılır. Denetim kameraların yerini pozun kendi kalibrasyon do
 konsol uyarır ve raporda `toe_visibility` alanı `camera_positions_unknown` olur. Kural ayak ucunu en az iki
 kameranın görmesini ister; hesaba göre iki kamerayı yükseltmek ya da ayırmak bu durumu gidermiyor.
 
+Yumrukta parmak kökleri görüntüde birbirine çok yakın durabilir. Avuç dar ölçüldükçe avuç yönünün (JR-03) payı
+büyür; 2,8 santimetrenin altında yön "ölçülemedi" olur, çünkü 1 santimetrelik nokta hatası onu tek başına 45° döndürebilir.
+
 ### Bağımsız işaretleme, kanıt denetimi ve sürüm karşılaştırması
 
 Ana inceleme sayfasında elle oluşturulmuş çizelge düğmeleri **Elle işaret**,
