@@ -394,6 +394,41 @@ def end_moment_evidence(
     return result
 
 
+# The end is also read where the hands fall to these fractions of their peak (the rules use 0.35).
+END_RANGE_FRACTIONS = (0.25, 0.50)
+# A rule reads 5 frames around the end and repeats that 4 frames earlier and later, at 60 fps.
+END_RANGE_LIMIT_SEC = 0.15
+
+
+def end_moment_range(
+    signals: dict[str, Any], points: np.ndarray, movement: dict[str, Any], *,
+    episode_start: int, episode_end: int, search_end: int, start: int, fixation: int, end: int,
+) -> dict[str, Any]:
+    """How far the end moves when the slowdown is read a little earlier or later.
+
+    Hands that slow down without stopping and speed up again come close to the limit
+    twice, and a small error decides which slowdown is taken. Against motion capture 24 %
+    of such ends were outside the rules' window, of the others 5 % (AD-080). This is evidence for the reviewer: it changes no anchor and no rule result.
+    """
+    from dataclasses import asdict, replace
+
+    from src.poomsae_scoring.fixation import FixationParameters, technique_completion
+
+    frames = [int(fixation)]
+    for fraction in END_RANGE_FRACTIONS:
+        params = replace(FixationParameters(**signals["parameters"]), completion_peak_fraction=fraction)
+        varied = {**signals, "parameters": asdict(params)}
+        found = technique_completion(varied, int(episode_start), int(episode_end), int(search_end), params)["frame"]
+        # Never that slow before the next movement: the end can lie anywhere up to there.
+        found = end if found is None else min(max(int(found), start), end)
+        anchors, _evidence = phase_anchors(varied, points, movement, start=start, fixation=found, end=end, active_end=int(episode_end))
+        frames.append(int(anchors.get("fixation", found)))
+    times = signals["times"]
+    apart = max(float(times[max(frames)] - times[fixation]), float(times[fixation] - times[min(frames)]))
+    return {"earliest_frame": min(frames), "latest_frame": max(frames), "limit_sec": END_RANGE_LIMIT_SEC,
+            "timing": "uncertain" if apart > END_RANGE_LIMIT_SEC + 1e-9 else "clear"}
+
+
 def _completion_after(signals: dict[str, Any], onset: int, peak: int, end: int) -> int | None:
     from src.poomsae_scoring.fixation import FixationParameters, technique_completion
 

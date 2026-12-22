@@ -24,7 +24,7 @@ from src.poomsae_scoring.fixation import (
     FixationParameters, build_fixation_timing_diagnostics, evaluate_fixation_candidates, prepare_fixation_signals,
 )
 from src.poomsae_scoring.movement_phases import (
-    FIRST_MOVEMENT_SEARCH_SEC, align_sequence, atom_cues, centered_median, end_moment_evidence, movement_start, phase_anchors, raised_foot, _technique_side,
+    FIRST_MOVEMENT_SEARCH_SEC, align_sequence, atom_cues, centered_median, end_moment_evidence, end_moment_range, movement_start, phase_anchors, raised_foot, _technique_side,
     spec_has_identity_cues, split_atoms,
 )
 from src.scoring_readiness import adaptive_motion_threshold
@@ -107,6 +107,8 @@ def build_automatic_segmentation_diagnostics(
             "selected_movement_count": len(detection["segments"]),
             "movement_count_match": len(detection["segments"]) == len(observed_ids),
             "end_moment_not_seen_ids": [s["movement_id"] for s in detection["segments"] if s["end_moment"]["status"] != "seen"],
+            "end_moment_uncertain_ids": [
+                s["movement_id"] for s in detection["segments"] if s["end_moment"].get("range", {}).get("timing") == "uncertain"],
             "not_found_movement_ids": [key for key, row in detection["movement_presence"].items() if row["status"] == "not_found"],
             "unclear_movement_ids": [key for key, row in detection["movement_presence"].items() if row["status"] == "unclear"],
             "start_boundary_mae_frames": comparison["summary"]["start_boundary_mae_frames"],
@@ -287,6 +289,10 @@ def detect_automatic_segments(
             signals, observed, _technique_side(movement, final=True), start=start, fixation=int(anchors.get("fixation", fixation)), end=end,
             slowdown_observed=completion["status"] == "observed"
             or phase_evidence.get("fixation", {}).get("method") == "technique_completion_after_final_strike")
+        if end_moment["status"] == "seen":
+            end_moment["range"] = end_moment_range(
+                signals, observed, movement, episode_start=int(episode["start_frame"]), episode_end=int(episode["end_frame"]),
+                search_end=int(evidence["end_frame"]), start=start, fixation=int(anchors.get("fixation", fixation)), end=end)
         anchor_methods = {phase: row.get("method") for phase, row in phase_evidence.items() if phase in anchors}
         phase_evidence["preparation"] = {**phase_evidence.get("preparation", {}), **{
             key: value for key, value in starts[index].items() if key != "onset_frame"}}

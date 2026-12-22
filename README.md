@@ -457,6 +457,10 @@ kalmalıdır. Sınırın yarısı ile bir buçuk katı arasında kalan sonuç "e
 "görüntü yetersiz" yazılır; bu pay hareket yakalamayla ölçülen hatadır.
 Düz renkli giysi hareketi gizleyebilir. Sınırlar uzman onaylı değildir; hata veya puan üretmez.
 
+Eller tam durmadan yavaşlayıp yeniden hızlanıyorsa konsol ve inceleme ekranı o hareket için
+"bitiş anı belirsiz" yazar ve bitişin olabileceği kareleri gösterir. Kural sonuçları değişmez;
+o hareketin adaylarını videoda kontrol edin.
+
 ### Bağımsız işaretleme, kanıt denetimi ve sürüm karşılaştırması
 
 Ana inceleme sayfasında elle oluşturulmuş çizelge düğmeleri **Elle işaret**,

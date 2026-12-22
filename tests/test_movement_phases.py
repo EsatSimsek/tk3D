@@ -394,6 +394,29 @@ def test_an_end_moment_hidden_by_lost_points_is_said_to_be_unseen() -> None:
     assert "end_moment" not in by_id["M01"]
 
 
+def test_a_hand_that_slows_down_without_stopping_makes_the_end_moment_uncertain() -> None:
+    from src.poomsae_scoring.automatic_segmentation import build_automatic_segmentation_diagnostics
+    from src.poomsae_scoring.review_report import _unlabelled_segmentation_section
+
+    spec, data = _dropout_form(seed=1, dropout_ratio=0.0, noise_m=0.0, movement_count=4)
+    clean = detect_automatic_segments(data["points"], fps=data["fps"], movements=spec["movements"], quality=data["quality"])
+    assert {segment["end_moment"]["range"]["timing"] for segment in clean["segments"]} == {"clear"}
+    # Both hands keep drifting for 0.25 s after M02: slower than the limit, but they do not stop.
+    end = int(next(row for row in data["truth"] if row["movement_id"] == "M02")["fixation"])
+    points, frames = np.array(data["points"]), np.arange(len(data["points"]))
+    drift = 0.8 * np.clip(frames - (end - 3), 0, 15) / data["fps"] * (1 - np.clip((frames - (end + 40)) / 20, 0, 1))
+    points[:, [9, 10, *range(91, 133)], 2] += drift[:, None]
+    payload = {**data["quality"], "keypoints_3d_world": points, "sample_fps": data["fps"]}
+    report, _rows = build_automatic_segmentation_diagnostics(payload, spec)
+    before = {segment["movement_id"]: segment["anchors"]["fixation"] for segment in clean["segments"]}
+    after = {segment["movement_id"]: segment["anchors"]["fixation"] for segment in report["segments"]}
+    assert abs(after["M02"] - before["M02"]) <= 1  # evidence only, the anchor stays
+    assert report["summary"]["end_moment_uncertain_ids"] == ["M02"]
+    reach = next(segment for segment in report["segments"] if segment["movement_id"] == "M02")["end_moment"]["range"]
+    assert reach["earliest_frame"] <= after["M02"] and reach["latest_frame"] >= end + 10
+    assert "bitiş anı belirsiz" in _unlabelled_segmentation_section(report, 4, 4, data["fps"])[1]
+
+
 def test_an_unseen_end_moment_cannot_be_confirmed() -> None:
     import pytest
     import yaml

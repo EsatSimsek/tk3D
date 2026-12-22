@@ -784,8 +784,11 @@ def _unlabelled_segmentation_section(
         fixation = segment.get("anchors", {}).get("fixation")
         seek = float(segment["end_frame"] if fixation is None else fixation) / fps
         unclear = presence.get(segment["movement_id"], {}).get("status") == "unclear"
+        end_moment = segment.get("end_moment") or {}
+        reach = end_moment.get("range") or {}
         label = _escape(segment["movement_id"]) + (" · yapılıp yapılmadığı belirsiz" if unclear else "") + (
-            " · bitiş anı görülemedi" if (segment.get("end_moment") or {}).get("status") == "not_seen" else "")
+            " · bitiş anı görülemedi" if end_moment.get("status") == "not_seen" else
+            f" · bitiş anı belirsiz ({int(reach['earliest_frame'])}–{int(reach['latest_frame'])})" if reach.get("timing") == "uncertain" else "")
         rows.append((segment["movement_id"],
             f'''<tr><td><code>{label}</code></td><td>{int(segment["start_frame"])}</td>
       <td>{int(segment["end_frame"])}</td><td>{"—" if fixation is None else int(fixation)}</td>
