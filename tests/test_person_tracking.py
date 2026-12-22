@@ -9,6 +9,7 @@ from src.person_tracking import (
     _pad_bbox,
     _stabilize_bbox,
     person_detector_config_from_mapping,
+    rfdetr_checkpoint_path,
 )
 
 
@@ -98,3 +99,10 @@ def test_initial_track_ignores_nonfinite_and_degenerate_boxes() -> None:
 def test_person_detector_config_rejects_nonfinite_frame_rate() -> None:
     with pytest.raises(ValueError, match="finite"):
         person_detector_config_from_mapping({"enabled": True}, frame_rate=float("nan"))
+
+
+def test_every_allowed_detector_size_names_its_weights_file(tmp_path) -> None:
+    """The "nano" weights were recorded without a checksum: a second list of names lacked them."""
+    for variant in ("nano", "small", "medium", "large"):
+        PersonDetectorConfig(model_variant=variant)
+        assert rfdetr_checkpoint_path(variant, tmp_path) == tmp_path / ".roboflow" / "models" / f"rf-detr-{variant}.pth"

@@ -1,11 +1,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from .performance import profile_stage, synchronized_cuda_wall_stage
+
+
+def rfdetr_checkpoint_path(model_variant: str, home: Path | None = None) -> Path:
+    """Where the rfdetr package keeps the downloaded weights of one model size."""
+    return (home or Path.home()) / ".roboflow" / "models" / f"rf-detr-{model_variant}.pth"
 
 
 @dataclass(frozen=True, slots=True)

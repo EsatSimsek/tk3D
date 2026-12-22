@@ -60,7 +60,7 @@ from src.multiview_pose_optimization import (
 )
 from src.multiview_sync import SynchronizedFrame, synchronized_frame_map
 from src.pose2d_estimator import Pose2DConfig, ViTPose2DEstimator
-from src.person_tracking import person_detector_config_from_mapping
+from src.person_tracking import person_detector_config_from_mapping, rfdetr_checkpoint_path
 from src.performance import PerformanceCollector, write_performance_report
 from src.pose2d_sequence import pose2d_at_frame
 from src.pose2d_stabilization import (
@@ -305,18 +305,8 @@ def _execute_multiview_pose(
         raise ValueError("Calibration snapshot must declare an integer schema_version")
     calibration_provenance["schema_version"] = calibration_schema_version
     pose_checkpoint_path = (ROOT / pose2d_config["checkpoint_path"]).resolve()
-    detector_variant = str(model_config.get("person_detector", {}).get("model_variant", "unknown"))
-    detector_filename = {
-        "small": "rf-detr-small.pth",
-        "medium": "rf-detr-medium.pth",
-        "base": "rf-detr-base.pth",
-        "large": "rf-detr-large.pth",
-    }.get(detector_variant)
-    detector_checkpoint_path = (
-        Path.home() / ".roboflow" / "models" / detector_filename
-        if detector_filename is not None
-        else None
-    )
+    detector_variant = str(model_config.get("person_detector", {}).get("model_variant", "small"))
+    detector_checkpoint_path = rfdetr_checkpoint_path(detector_variant)
     model_records = [
         model_provenance(
             str(pose2d_config["model_name"]),
@@ -465,6 +455,9 @@ def _execute_multiview_pose(
                     next_frame_by_camera=next_local_frame_by_camera,
                 )
                 if frame is None:
+                    _check_unreadable_tail(
+                        camera.camera_id, local_frame_idx, source_frame_count - overlap_idx, source_frame_count, fps,
+                    )
                     frames = []
                     break
                 frames.append(frame)
@@ -497,7 +490,7 @@ def _execute_multiview_pose(
         capture_resources.close()
         if sampled_global_frame_indices:
             progress.done()
-            print("[4/5] Stabilizing 2D trajectories and triangulating 3D", flush=True)
+    print("[4/5] Stabilizing 2D trajectories and triangulating 3D", flush=True)
 
     offline_2d_started = time.perf_counter() if profiler is not None else 0.0
     sampled_poses_by_camera = {
@@ -641,6 +634,7 @@ def _execute_multiview_pose(
                 sampled_provenance=feedback_provenance_by_camera[camera.camera_id],
                 synchronized_frames=render_frames,
                 output_fps=max(float(args.output_fps or fps), 1.0),
+                source_fps=fps,
                 progress_every=max(args.progress_every, 1),
             )
     if profiler is not None:
@@ -938,7 +932,7 @@ def _execute_multiview_pose(
             },
             "source": (
                 "vitpose_multiview_zed_depth_auxiliary"
-                if depth_fusion.report.get("applied")
+                if depth_fusion.report.get("final_output_used")
                 else "vitpose_multiview"
             ),
             "calibration_mode": calibration_mode,
@@ -1777,6 +1771,18 @@ def _rotation_y(angle_rad: float) -> np.ndarray:
     )
 
 
+# A container may announce a frame or two more than it holds. A longer unreadable part is
+# a damaged or cut video: analysing only what came before it would hide the loss.
+MAX_UNREADABLE_TAIL_SEC = 0.1
+
+
+def _check_unreadable_tail(camera_id: str, frame_idx: int, missing: int, total: int, fps: float) -> None:
+    message = f"{camera_id}: video frame {frame_idx} cannot be read; {missing} of {total} synchronized frames are missing"
+    if missing > MAX_UNREADABLE_TAIL_SEC * fps:
+        raise SystemExit(f"{message}. The video is damaged or cut; prepare it again before the analysis.")
+    print(f"\nWARNING: {message}. The recording is analysed without this short tail.", flush=True)
+
+
 def _read_frame_sequential(
     capture: cv2.VideoCapture,
     camera_id: str,
@@ -1807,6 +1813,7 @@ def _write_synced_pose_overlay(
     sampled_provenance: np.ndarray | None,
     synchronized_frames: list[SynchronizedFrame],
     output_fps: float,
+    source_fps: float,
     progress_every: int,
 ) -> None:
     if not sampled_poses or not synchronized_frames:
@@ -1833,6 +1840,8 @@ def _write_synced_pose_overlay(
             local_idx = int(sync_frame.local_frame_indices[camera_id])
             frame = _read_frame_sequential(capture, camera_id, local_idx, next_frame)
             if frame is None:
+                missing = len(synchronized_frames) - output_idx
+                _check_unreadable_tail(camera_id, local_idx, missing, len(synchronized_frames), source_fps)
                 break
             pose = pose2d_at_frame(sampled_poses, local_idx)
             provenance = _provenance_at_frame(

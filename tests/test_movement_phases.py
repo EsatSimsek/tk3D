@@ -294,6 +294,18 @@ def test_automatic_timeline_names_a_movement_that_was_not_found() -> None:
     assert "not_found_movement_ids" not in prefix["coverage"]
 
 
+def test_the_expected_count_is_not_the_found_count() -> None:
+    """The two were the same number, so a skipped movement still read "17/17"."""
+    from src.poomsae_scoring.automatic_segmentation import movements_in_span
+
+    order = [f"M{index:02d}" for index in range(1, 19)]
+    skipped = [item for item in order[:6] if item != "M03"]
+    assert len(movements_in_span(order, skipped, "form_start")) == 6
+    assert movements_in_span(order, order[1:6], "form_start") == order[:6]  # the first one is missing
+    assert movements_in_span(order, order[6:10], "recording_starts_later") == order[6:10]
+    assert movements_in_span(order, [], None) == []
+
+
 def test_rules_of_a_movement_not_found_say_so() -> None:
     from src.poomsae_scoring.rule_events import REASON_LABELS
     from src.poomsae_scoring.technique_rules import _not_found

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -187,7 +188,7 @@ def _execute_workflow(
     calibration: str | None = None,
 ) -> Path:
     if process_video:
-        _verify_process_inputs(paths["session"], session.session_id, paths["output_root"])
+        _verify_process_inputs(paths["session"], session.session_id, paths["output_root"], calibration)
         run_stage(
             "Model ve çalışma ortamı kontrolü",
             "scripts/check_models.py",
@@ -602,6 +603,7 @@ def _load_profile(path: Path) -> dict[str, Any]:
     if not isinstance(videos, list) or len(videos) < 2:
         raise WorkflowError("Workflow profile requires at least two camera videos.")
     labels: set[str] = set()
+    camera_ids: set[str] = set()
     for video in videos:
         if not isinstance(video, dict) or set(video) != {"camera_id", "label", "path"}:
             raise WorkflowError("Each profile video requires exactly camera_id, label and path.")
@@ -613,6 +615,9 @@ def _load_profile(path: Path) -> dict[str, Any]:
         if video["label"] in labels:
             raise WorkflowError(f"Profile video label is repeated: {video['label']}")
         labels.add(video["label"])
+        if video["camera_id"] in camera_ids:
+            raise WorkflowError(f"Profile camera_id is repeated: {video['camera_id']}")
+        camera_ids.add(video["camera_id"])
     return payload
 
 
@@ -623,6 +628,17 @@ def _verify_profile_bindings(profile: dict[str, Any], paths: dict[str, Path]) ->
         actual = _sha256(paths[binding.removesuffix("_sha256")])
         if actual != expected:
             raise WorkflowError(f"Profile binding mismatch for {binding}: expected {expected}, got {actual}")
+    # The 2D points come from the session's videos. A swapped or wrong video here would put
+    # one camera's points on the other camera's pictures and read the stop from them.
+    cameras = {camera.camera_id: camera.video_path for camera in load_session(paths["session"]).cameras}
+    for video in profile["videos"]:
+        camera_id = video["camera_id"]
+        if camera_id not in cameras:
+            raise WorkflowError(f"Profile camera is not in the session: {camera_id}")
+        if os.path.normcase(_resolve_path(video["path"])) != os.path.normcase(Path(cameras[camera_id]).resolve()):
+            raise WorkflowError(
+                f"Profile video of {camera_id} is not the session's video: {video['path']} (session: {cameras[camera_id]})"
+            )
 
 
 def _snapshot_configuration(
@@ -744,7 +760,7 @@ def _portable_pose_path(path: Path) -> str:
         return resolved.as_posix()
 
 
-def _verify_process_inputs(session_path: Path, session_id: str, output_root: Path) -> None:
+def _verify_process_inputs(session_path: Path, session_id: str, output_root: Path, calibration: str | None = None) -> None:
     raw = load_yaml_mapping(session_path, label="session")
     for camera in raw.get("cameras", []):
         video = Path(camera.get("video_path", ""))
@@ -754,7 +770,8 @@ def _verify_process_inputs(session_path: Path, session_id: str, output_root: Pat
         svo = Path(depth.get("svo_path", ""))
         resolved_svo = svo if svo.is_absolute() else session_path.parent / svo
         _require_file(resolved_svo.resolve(), f"ZED SVO2 {depth.get('camera_id')}")
-    _require_file(output_root / session_id / "calibration" / "cameras.json", "production camera calibration")
+    chosen = output_root / session_id / "calibration" / "cameras.json" if calibration is None else _resolve_path(calibration)
+    _require_file(chosen, "production camera calibration")
 
 
 def _build_summary(
@@ -818,8 +835,6 @@ def _build_summary(
             "selected_scope_id": selected_scope_id,
             "selected_scope_label": selected_scope_label,
             "selected_scope_movement_ids": selected_ids,
-            "selected_scope_observed_count": len(selected_ids),
-            "selected_scope_expected_count": len(selected_ids),
             "selected_scope_complete": selected_scope_complete,
             "timeline_review": timeline_review,
             "observed_movement_ids": coverage["observed_movement_ids"],
@@ -936,7 +951,6 @@ def _run_stage(
     script: str,
     *args: str | int | Path,
     profiler: PerformanceCollector | None = None,
-    failure_context: tuple[Path, str, str] | None = None,
 ) -> None:
     command = [sys.executable, str((ROOT / script).resolve()), *(str(arg) for arg in args)]
     print(f"\n[{label}]", flush=True)
@@ -944,11 +958,7 @@ def _run_stage(
     try:
         subprocess.run(command, cwd=ROOT, check=True)
     except subprocess.CalledProcessError as exc:
-        error = f"{label} failed with exit code {exc.returncode}."
-        if failure_context is not None:
-            run_root, session_id, run_id = failure_context
-            mark_run_failed(run_root, session_id, run_id, error)
-        raise WorkflowError(error) from exc
+        raise WorkflowError(f"{label} failed with exit code {exc.returncode}.") from exc
     finally:
         if profiler is not None:
             elapsed = time.perf_counter() - started

@@ -15,6 +15,7 @@ import yaml
 from src.artifact_io import sha256_file
 from src.camera_calibration import PRODUCTION_CALIBRATION_MODES, load_calibration_bundle
 from src.config_validation import validate_model_config
+from src.person_tracking import rfdetr_checkpoint_path
 from src.run_manifest import environment_provenance
 
 
@@ -271,19 +272,12 @@ def _check_model_assets(
     )
     detector = config.get("person_detector", {})
     variant = str(detector.get("model_variant", "small"))
-    filename = {
-        "nano": "rf-detr-nano.pth",
-        "small": "rf-detr-small.pth",
-        "medium": "rf-detr-medium.pth",
-        "base": "rf-detr-base.pth",
-        "large": "rf-detr-large.pth",
-    }.get(variant, f"rf-detr-{variant}.pth")
     _path_check(
         checks,
         name="person_detector_checkpoint",
         category=RequirementCategory.EXTERNAL_MODEL,
         scope="CURRENT_ACTIVE",
-        path=home / ".roboflow" / "models" / filename,
+        path=rfdetr_checkpoint_path(variant, home),
         label=f"RF-DETR {variant} checkpoint selected by person_detector.model_variant",
     )
     for module in ("torch", "timm", "rfdetr", "supervision"):

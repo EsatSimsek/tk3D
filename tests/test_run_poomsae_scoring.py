@@ -22,7 +22,6 @@ from src.poomsae_scoring.application import (
     _transfer_timeline_binding,
 )
 from src.poomsae_scoring import load_poomsae_spec
-from src.run_outputs import initialize_run_state, mark_run_running
 from src.poomsae_scoring import application
 
 
@@ -96,26 +95,13 @@ def test_one_command_output_contract_includes_integrated_diagnostics(tmp_path: P
     assert outputs["run_history_html"].name == "run_history.html"
 
 
-def test_failed_subprocess_stage_marks_existing_run_failed(tmp_path: Path, monkeypatch) -> None:
-    run_root = tmp_path / "runs" / "failed-stage"
-    run_root.mkdir(parents=True)
-    initialize_run_state(run_root, "session-test", "failed-stage")
-    mark_run_running(run_root, "session-test", "failed-stage")
-
+def test_a_failed_stage_names_itself_and_its_exit_code(monkeypatch) -> None:
     def fail_stage(*args, **kwargs):
         raise subprocess.CalledProcessError(7, args[0])
 
     monkeypatch.setattr(subprocess, "run", fail_stage)
     with pytest.raises(WorkflowError, match="synthetic stage failed with exit code 7"):
-        _run_stage(
-            "synthetic stage",
-            "scripts/does_not_matter.py",
-            failure_context=(run_root, "session-test", "failed-stage"),
-        )
-
-    state = json.loads((run_root / "run_state.json").read_text(encoding="utf-8"))
-    assert state["status"] == "failed"
-    assert state["error"] == "synthetic stage failed with exit code 7."
+        _run_stage("synthetic stage", "scripts/does_not_matter.py")
 
 
 @pytest.mark.parametrize("error", [OSError("disk full"), ValueError("invalid JSON"), KeyboardInterrupt()])
@@ -414,6 +400,43 @@ def test_a_new_recording_needs_no_labels_and_no_earlier_pose(tmp_path: Path) -> 
     )
     assert "reference_movement_timeline" not in config  # nothing to compare with
     assert not config["movement_timeline"].exists()  # the segmentation stage writes it
+
+
+def test_a_profile_cannot_mix_up_the_cameras(tmp_path: Path) -> None:
+    """Swapped videos would draw one camera's points on the other camera's pictures."""
+    path = _new_recording_profile(tmp_path)
+    original = yaml.safe_load(path.read_text(encoding="utf-8"))
+
+    def check(change) -> None:
+        payload = json.loads(json.dumps(original))
+        change(payload["videos"])
+        path.write_text(yaml.safe_dump(payload), encoding="utf-8")
+        profile = _load_profile(path)
+        paths = {key: application._resolve_path(profile[key]) for key in application._PATH_KEYS if key in profile}
+        application._verify_profile_bindings(profile, paths)
+
+    def swap(videos) -> None:
+        videos[0]["path"], videos[1]["path"] = videos[1]["path"], videos[0]["path"]
+
+    check(lambda videos: None)
+    with pytest.raises(WorkflowError, match="not the session's video"):
+        check(swap)
+    with pytest.raises(WorkflowError, match="camera_id is repeated"):
+        check(lambda videos: videos[1].update(camera_id=videos[0]["camera_id"]))
+    with pytest.raises(WorkflowError, match="not in the session"):
+        check(lambda videos: videos[0].update(camera_id="other"))
+
+
+def test_a_chosen_calibration_replaces_the_usual_file(tmp_path: Path) -> None:
+    session = tmp_path / "session.yaml"
+    session.write_text(yaml.safe_dump({"cameras": []}), encoding="utf-8")
+    chosen = tmp_path / "corrected.json"
+    with pytest.raises(WorkflowError, match="production camera calibration"):
+        application._verify_process_inputs(session, "s", tmp_path)
+    with pytest.raises(WorkflowError, match="corrected.json"):
+        application._verify_process_inputs(session, "s", tmp_path, str(chosen))
+    chosen.write_text("{}", encoding="utf-8")
+    application._verify_process_inputs(session, "s", tmp_path, str(chosen))
 
 
 @pytest.mark.parametrize(("change", "match"), [

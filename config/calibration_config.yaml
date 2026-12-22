@@ -12,4 +12,3 @@ calibration:
 
 extrinsics:
   world_origin_camera: cam_front
-  solve_from_checkerboard: true

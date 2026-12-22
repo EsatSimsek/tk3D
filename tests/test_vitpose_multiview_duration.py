@@ -2,20 +2,24 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pytest
 
 from src.multiview_application import (
+    _check_unreadable_tail,
     _effective_smoothing_window,
     _effective_timeline_fps,
     _interpolate_array_for_video,
     _repeat_array_for_video,
     _repeat_count,
     _target_sample_count,
+    _write_synced_pose_overlay,
     empty_recording_edges,
     quality_failure_message,
 )
 from scripts.setup_aist_test import DEFAULT_SEQUENCE, KNOWN_FRAME_OFFSETS
+from src.data_structures import empty_pose_2d
 from src.multiview_sync import synchronized_frame_map
 
 
@@ -160,3 +164,25 @@ def test_failure_names_the_seconds_in_which_the_athlete_is_not_in_view() -> None
     both = _failure(edges=(first, last, duration))
     assert "Önce kaydı kısaltıp" in both and "refine_calibration_from_keypoints.py" not in both
     assert "hiçbir yerinde" in _failure(shifted=False, edges=empty_recording_edges(np.zeros((10, 17), bool), 60.0))
+
+
+def test_a_cut_video_stops_the_analysis_but_a_short_header_error_does_not(capsys) -> None:
+    """A camera that could not be read from frame 300 of 741 on used to pass as a 300-frame recording."""
+    with pytest.raises(SystemExit, match="cam_b: video frame 300 cannot be read; 441 of 741"):
+        _check_unreadable_tail("cam_b", 300, 441, 741, 60.0)
+    _check_unreadable_tail("cam_b", 739, 2, 741, 60.0)
+    assert "2 of 741" in capsys.readouterr().out
+
+
+def test_the_overlay_video_is_never_cut_silently(tmp_path) -> None:
+    video = tmp_path / "cam.avi"
+    writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"MJPG"), 30.0, (64, 48))
+    for _ in range(10):
+        writer.write(np.zeros((48, 64, 3), np.uint8))
+    writer.release()
+    frames = synchronized_frame_map({"cam": 30}, {"cam": 30.0})  # 20 more than the video holds
+    with pytest.raises(SystemExit, match="cam: video frame 10 cannot be read"):
+        _write_synced_pose_overlay(
+            video, tmp_path / "out.mp4", "cam", [empty_pose_2d("cam", 0)], None, frames,
+            output_fps=30.0, source_fps=30.0, progress_every=10,
+        )

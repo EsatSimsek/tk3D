@@ -67,8 +67,8 @@ def _print_summary(summary: dict[str, Any], summary_path: Path) -> None:
     print("\n=== TK3D POOMSAE ANALİZ SONUCU ===")
     print(f"Durum: {summary['status']}")
     print(
-        f"Aktif {coverage['selected_scope_label']} çalışma kapsamı: "
-        f"{coverage['selected_scope_observed_count']}/{coverage['selected_scope_expected_count']}"
+        f"Kayıtta bulunan hareketler: {coverage['selected_scope_label']} "
+        f"({coverage['observed_movement_count']} hareket)"
     )
     print(
         "Tam Poomsae kapsam bilgisi: "

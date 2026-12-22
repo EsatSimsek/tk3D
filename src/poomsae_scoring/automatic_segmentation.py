@@ -56,6 +56,8 @@ def build_automatic_segmentation_diagnostics(
     # is detected, never read from the reference timeline.
     detection = detect_automatic_segments(points, fps=fps, movements=list(spec["movements"]), quality=pose_payload)
     observed_ids = [segment["movement_id"] for segment in detection["segments"]]
+    expected_count = len(movements_in_span(
+        [movement["movement_id"] for movement in spec["movements"]], observed_ids, detection["selection"].get("start_status")))
     comparison = compare_segments_to_reference(detection["segments"], timeline["segments"] if timeline else [], fps=fps)
     reference_review = timeline_review_status(timeline) if timeline else {"status": "not_supplied", "reason": "unlabelled_recording"}
     comparison["reference_review_status"] = reference_review
@@ -102,10 +104,10 @@ def build_automatic_segmentation_diagnostics(
             "fixation": detection["fixation_detector"],
         },
         "summary": {
-            "expected_movement_count": len(observed_ids),
+            "expected_movement_count": expected_count,
             "detected_candidate_count": len(detection["candidate_episodes"]),
             "selected_movement_count": len(detection["segments"]),
-            "movement_count_match": len(detection["segments"]) == len(observed_ids),
+            "movement_count_match": len(detection["segments"]) == expected_count,
             "end_moment_not_seen_ids": [s["movement_id"] for s in detection["segments"] if s["end_moment"]["status"] != "seen"],
             "end_moment_uncertain_ids": [
                 s["movement_id"] for s in detection["segments"] if s["end_moment"].get("range", {}).get("timing") == "uncertain"],
@@ -148,6 +150,18 @@ def build_automatic_segmentation_diagnostics(
         ),
     }
     return report, frame_rows
+
+
+def movements_in_span(order: list[str], found: list[str], start_status: str | None) -> list[str]:
+    """The movements this recording should hold: all of the form up to the last one found.
+
+    A recording that starts in the middle of the form is only asked for the movements
+    from its first one on.
+    """
+    if not found:
+        return []
+    first = order.index(found[0]) if start_status == "recording_starts_later" else 0
+    return order[first:order.index(found[-1]) + 1]
 
 
 def detect_automatic_segments(
