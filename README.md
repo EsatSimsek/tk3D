@@ -724,6 +724,25 @@ gerçek kayıt doğruluğu iddiası değildir.
 .\.venv312\Scripts\python.exe scripts\benchmark_automatic_segmentation.py --poomsae-spec config\scoring\poomsae\taegeuk_1_jang_v0_draft.yaml --output outputs\benchmarks\segmentation-YYYYMMDD-01.json
 ```
 
+### Zamanlamayı hareket yakalamayla sınamak
+
+Vuruşun bitiş anı ve bitişten sonraki durma, optik hareket yakalaması olan bir kayıtta
+bağımsız olarak denetlenebilir. MADS karate kayıtları yerelde kuruluysa (`scripts/setup_mads_test.py`),
+kayıt önce her kare işlenerek 3B'ye çevrilir, sonra karşılaştırılır:
+
+```powershell
+.\.venv312\Scripts\python.exe -m scripts.run_vitpose_multiview_3d --session data\mads_test\local\sessions\mads_kata_f3.yaml --run-id <benzersiz-id> --allow-low-quality-output
+```
+
+```powershell
+.\.venv312\Scripts\python.exe scripts\validate_motion_timing.py --session data\mads_test\local\sessions\mads_kata_f3.yaml --run-id <benzersiz-id> --output outputs\validation\<benzersiz-id>.json
+```
+
+`--session` birden çok kez verilebilir. Video ile hareket yakalama arasındaki zaman farkı dizlerden okunur;
+bu yüzden ellerdeki bir gecikme bu farkın içinde gizlenemez. Araç eklem yerlerini ve açıları sınamaz: bu veri
+setinde eklem noktaları vücudun birkaç santim dışındadır. Sonuç 30 kare/sn'lik üç kameralı karate kaydına
+aittir; ZED kaydının doğruluğu ya da puanlama onayı değildir.
+
 ### Kural sonuçlarının ölçüm gürültüsüne duyarlılığı
 
 `scripts\analyze_rule_stability.py`, analiz edilmiş bir kaydın kural sonuçlarının
