@@ -852,6 +852,38 @@ def summarize_replicates(baseline: dict[str, Any], replicates: list[dict[str, An
     return {"results": rows, "events": event_rows, "fixations": fixations}
 
 
+def summarize_allowances(
+    official_report: dict[str, Any], baseline: dict[str, Any], readings: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Which rule values moved further in another reading than the allowance the rule run gave them."""
+    allowances = {
+        (item["movement_id"], item["rule_id"]): (item.get("uncertainty"), item.get("unit"))
+        for section in official_report["sections"] for item in section["results"]
+    }
+    values = {
+        name: {(item["movement_id"], item["rule_id"]): item["value"] for item in reading["results"]}
+        for name, reading in readings.items()
+    }
+    compared, outside = 0, []
+    for item in baseline["results"]:
+        key = (item["movement_id"], item["rule_id"])
+        allowance, unit = allowances.get(key, (None, None))
+        moves = {
+            name: abs(found[key] - item["value"]) for name, found in values.items()
+            if isinstance(item["value"], (int, float)) and isinstance(found.get(key), (int, float))
+        }
+        if not allowance or not moves:
+            continue
+        compared += 1
+        framing = max(moves, key=moves.__getitem__)
+        if moves[framing] > allowance:
+            outside.append({
+                "movement_id": key[0], "rule_id": key[1], "state": item["state"], "value": item["value"], "unit": unit,
+                "allowance": allowance, "largest_move": moves[framing], "framing": framing,
+            })
+    return {"compared": compared, "outside": sorted(outside, key=lambda row: -row["largest_move"] / row["allowance"])}
+
+
 # ---------------------------------------------------------------------------
 # Rule chain
 

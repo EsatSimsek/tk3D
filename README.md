@@ -822,6 +822,22 @@ koşusu ve `complete-rules-20261201-02` kural koşusudur. Çıktılar şunlardı
 - `csv\rule_stability.csv`
 - `replicates\rNNN.json`: denemeler tek tek
 
+**Yeniden okuma (`--reframed`).** Yapay gürültü eklemek yerine model aynı videoyu altı değişik çerçeveyle yeniden
+okur: kişinin çevresindeki kırpma biraz büyütülür, küçültülür, kaydırılır ya da döndürülür. Sporcu değişmediği için
+noktalardaki her oynama modelin kendi hatasıdır. Araç önce ilk 30 karede değişmemiş çerçevenin koşunun noktalarını
+aynen verdiğini denetler. Özet dosyadaki `allowance_check`, kural değerlerinden hangilerinin kendi ölçüm payından
+fazla oynadığını listeler. Bütün çerçevelerde aynı olan hata bu yolla görülmez.
+
+```powershell
+Set-Location "$env:USERPROFILE\Desktop\tk3D"
+$runs = 'outputs\poomsae_1_zed2i_20260731_trimmed\runs'
+.\.venv312\Scripts\python.exe scripts\analyze_rule_stability.py --reframed --run-id reframed-YYYYMMDD-01 --rules-run "$runs\<kural-run-id>" --depth-cache "$runs\<önceki-kararlılık-run-id>\depth_cache"
+Write-Host "Çıktı: $((Resolve-Path "$runs\reframed-YYYYMMDD-01").Path)"
+```
+
+Okumalar koşunun `readings\` klasörüne yazılır; sonraki koşuda `--readings` ile yeniden kullanılırsa GPU adımı atlanır.
+741 karelik iki kameralı kayıt, bilgisayarda testler de çalışırken 45 dakika sürdü.
+
 ### Faz etiketli video
 
 İki kamerayı yan yana gösterir; her karede hareket adı ve Türkçe faz (Hazırlık,

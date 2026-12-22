@@ -5,6 +5,10 @@ from the same recording (size per score band, temporal and spatial correlation),
 and its 3D stage and the rule run's chain are replayed. The unperturbed replay
 must reproduce both runs exactly before any replicate is drawn.
 
+With ``--reframed`` the replicates are not drawn: the pose model reads the same video
+again with the crop around the athlete moved, resized or turned a little, and every
+rule value is compared with the allowance it was given.
+
 This is a sensitivity analysis, not accuracy: a stable decision can still be wrong.
 No result carries points. Runs below normal priority; ZED depth is read once from
 the SVO files (GPU) and replayed from a saved patch cache.
@@ -22,6 +26,7 @@ import sys
 import time
 import traceback
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +39,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src.artifact_contracts import load_run_bound_main_3d_artifact  # noqa: E402
+from src.reframed_pose2d import FRAMINGS, build_estimator, load_reframed, read_reframed, run_videos  # noqa: E402
 from src.rule_stability import (  # noqa: E402
     GROUPS,
     DepthPatchCache,
@@ -45,6 +51,7 @@ from src.rule_stability import (  # noqa: E402
     perturb_raw_pose2d,
     replay_3d,
     run_rule_chain,
+    summarize_allowances,
     summarize_replicates,
 )
 from src.run_outputs import initialize_run_state, mark_run_completed, mark_run_failed, mark_run_running  # noqa: E402
@@ -71,7 +78,12 @@ def main() -> None:
     parser.add_argument("--noise-scale", type=float, default=1.0, help="Multiplier of the measured noise (1 = as measured).")
     parser.add_argument("--depth-cache", help="Existing depth patch cache of the same pose run (skips the SVO pass).")
     parser.add_argument("--cache-margin-px", type=int, default=24)
+    parser.add_argument("--reframed", action="store_true",
+                        help="Read the video again in other framings (GPU) instead of drawing noise.")
+    parser.add_argument("--readings", help="Existing readings folder of the same pose run (skips the GPU pass of --reframed).")
     args = parser.parse_args()
+    if args.readings and not args.reframed:
+        raise SystemExit("--readings only applies with --reframed")
     if args.replicates < 0 or args.workers < 1 or args.noise_scale <= 0:
         raise SystemExit("--replicates >= 0, --workers >= 1 and --noise-scale > 0 are required")
     _below_normal_priority()
@@ -132,6 +144,9 @@ def _run(args: argparse.Namespace, pose_run: Path, rules_run: Path, pose: dict[s
     _write_json(output / "replicates" / "r000_clean.json", {"replicate": 0, "noise": None, **clean_rules,
                                                             "diagnostics": clean.diagnostics})
 
+    if args.reframed:
+        _run_reframed(args, pose_run, rules_run, pose, output, context, raw, cache_dir, chain, clean_rules, verification, started)
+        return
     model = estimate_noise_model(context, raw, clean)
     model["scale"] = args.noise_scale
     _write_json(output / "json" / "noise_model.json", model)
@@ -139,19 +154,57 @@ def _run(args: argparse.Namespace, pose_run: Path, rules_run: Path, pose: dict[s
 
     seeds = np.random.SeedSequence(args.seed).spawn(args.replicates)
     init = (str(pose_run), str(rules_run), str(cache_dir), str(output), model, args.noise_scale)
+    replicates, failures = _replay_all(args.workers, init, [(index + 1, seeds[index], None) for index in range(args.replicates)], started)
+    _summarize(output, clean_rules, replicates, failures, model, verification, args, time.perf_counter() - started)
+
+
+def _run_reframed(
+    args: argparse.Namespace, pose_run: Path, rules_run: Path, pose: dict[str, Any], output: Path, context: Any,
+    raw: dict[str, Any], cache_dir: Path, chain: Any, clean_rules: dict[str, Any], verification: dict[str, Any], started: float,
+) -> None:
+    readings = _resolve(args.readings) if args.readings else output / "readings"
+    if args.readings:
+        if json.loads((readings / "readings.json").read_text(encoding="utf-8"))["pose_sha256"] != _sha256(
+            pose_run / "json" / "vitpose_session_3d.json"
+        ):
+            raise SystemExit("The readings belong to another pose run.")
+    else:
+        print(f"Replay reproduced the runs; reading the video in {len(FRAMINGS)} other framings ...", flush=True)
+        read_reframed(build_estimator(pose_run, float(pose["sample_fps"])), run_videos(context.session_path), raw, readings)
+        _write_json(readings / "readings.json", {"pose_sha256": _sha256(pose_run / "json" / "vitpose_session_3d.json"),
+                                                 "framings": {name: asdict(framing) for name, framing in FRAMINGS.items()}})
+        _free_gpu()
+    init = (str(pose_run), str(rules_run), str(cache_dir), str(output), {}, 1.0, str(readings))
+    replicates, failures = _replay_all(args.workers, init, [(row, None, name) for row, name in enumerate(FRAMINGS, start=1)], started)
+    args.replicates = len(FRAMINGS)
+    _summarize(output, clean_rules, replicates, failures, None, verification, args, time.perf_counter() - started, chain.official_report)
+
+
+def _free_gpu() -> None:
+    import gc
+
+    import torch
+
+    gc.collect()
+    torch.cuda.empty_cache()
+
+
+def _replay_all(
+    workers: int, init: tuple[Any, ...], tasks: list[tuple[int, Any, str | None]], started: float,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     replicates: list[dict[str, Any]] = []
     failures: list[dict[str, Any]] = []
-    if args.replicates:
-        with ProcessPoolExecutor(max_workers=args.workers, initializer=_init_worker, initargs=init) as pool:
-            futures = {pool.submit(_replicate, index + 1, seeds[index]): index + 1 for index in range(args.replicates)}
+    if tasks:
+        with ProcessPoolExecutor(max_workers=workers, initializer=_init_worker, initargs=init) as pool:
+            futures = [pool.submit(_replicate, *task) for task in tasks]
             for done, future in enumerate(as_completed(futures), start=1):
                 result = future.result()
                 (replicates if "error" not in result else failures).append(result)
                 elapsed = time.perf_counter() - started
-                print(f"replicate {done}/{args.replicates} ({'ok' if 'error' not in result else 'failed'}), "
+                print(f"replicate {done}/{len(tasks)} ({'ok' if 'error' not in result else 'failed'}), "
                       f"{elapsed / 60:.1f} min", flush=True)
     replicates.sort(key=lambda item: item["replicate"])
-    _summarize(output, clean_rules, replicates, failures, model, verification, args, time.perf_counter() - started)
+    return replicates, failures
 
 
 def raw_stabilized(context: Any, raw: dict[str, Any]) -> dict[str, Any]:
@@ -227,29 +280,34 @@ def _verify(pose: dict[str, Any], clean: Any, chain: Any, clean_rules: dict[str,
     }
 
 
-def _init_worker(pose_run: str, rules_run: str, cache_dir: str, output: str, model: dict[str, Any], scale: float) -> None:
+def _init_worker(
+    pose_run: str, rules_run: str, cache_dir: str, output: str, model: dict[str, Any], scale: float, readings: str | None = None,
+) -> None:
     _below_normal_priority()
     pose, _ = load_run_bound_main_3d_artifact(Path(pose_run) / "json" / "vitpose_session_3d.json")
     context = load_replay_context(pose_run, pose)
     _, raw = load_raw_pose2d(Path(pose_run) / "csv" / "vitpose_keypoints_2d_raw_flat.csv", context.camera_ids)
     _WORKER.update(
         context=context, raw=raw, cache=DepthPatchCache(cache_dir), chain=load_rule_chain(rules_run),
-        output=Path(output), model=model, scale=scale,
+        output=Path(output), model=model, scale=scale, readings=readings,
         clean=np.load(Path(output) / "replicates" / "clean_keypoints_3d.npy"),
     )
 
 
-def _replicate(index: int, seed: np.random.SeedSequence) -> dict[str, Any]:
+def _replicate(index: int, seed: np.random.SeedSequence | None, framing: str | None = None) -> dict[str, Any]:
     target = _WORKER["output"] / "replicates" / f"r{index:03d}.json"
     try:
-        rng = np.random.default_rng(seed)
-        perturbed = perturb_raw_pose2d(_WORKER["raw"], _WORKER["model"], rng, scale=_WORKER["scale"])
+        if framing is not None:
+            source: dict[str, Any] = {"framing": framing}
+            perturbed = load_reframed(Path(_WORKER["readings"]), framing, _WORKER["raw"])
+        else:
+            source = {"seed_entropy": str(seed.entropy), "seed_spawn_key": list(seed.spawn_key)}
+            perturbed = perturb_raw_pose2d(_WORKER["raw"], _WORKER["model"], np.random.default_rng(seed), scale=_WORKER["scale"])
         replay = replay_3d(_WORKER["context"], perturbed, _WORKER["cache"])
         rules = run_rule_chain(_WORKER["chain"], replay.payload)
         result = {
             "replicate": index,
-            "seed_entropy": str(seed.entropy),
-            "seed_spawn_key": list(seed.spawn_key),
+            **source,
             **rules,
             "diagnostics": replay.diagnostics,
             "displacement_cm": _displacement(_WORKER["clean"], replay.keypoints_3d),
@@ -276,7 +334,8 @@ def _displacement(clean: np.ndarray, replay: np.ndarray) -> dict[str, Any]:
 
 def _summarize(
     output: Path, clean_rules: dict[str, Any], replicates: list[dict[str, Any]], failures: list[dict[str, Any]],
-    model: dict[str, Any], verification: dict[str, Any], args: argparse.Namespace, seconds: float,
+    model: dict[str, Any] | None, verification: dict[str, Any], args: argparse.Namespace, seconds: float,
+    official_report: dict[str, Any] | None = None,
 ) -> None:
     summary: dict[str, Any] = {
         "schema_version": 1,
@@ -299,6 +358,18 @@ def _summarize(
         "displacement_cm": _displacement_summary(replicates),
         "modes": {},
     }
+    if model is None:
+        summary.update({
+            "interpretation": (
+                "How the rule results of this recording change when the pose model reads the same video with the crop "
+                "around the athlete moved, resized or turned a little. An error that is the same in every framing stays "
+                "invisible; this is not a comparison with expert judgement or ground truth. No result carries points."
+            ),
+            "seed": None, "noise_scale": None, "noise_model": None,
+            "framings": [item["framing"] for item in replicates],
+            "allowance_check": summarize_allowances(
+                official_report, clean_rules["fixed_timeline"], {item["framing"]: item["fixed_timeline"] for item in replicates}),
+        })
     rows = []
     for mode in ("fixed_timeline", "resegmented"):
         result = summarize_replicates(clean_rules[mode], [item[mode] for item in replicates])
