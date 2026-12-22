@@ -453,7 +453,8 @@ Her koşu, sporcunun her bitişten sonra durup durmadığını iki kameranın pi
 hareketinden ölçer. Sonuç konsolda, inceleme ekranının teknik ayrıntılarında **Bitişten
 sonra durma** başlığında ve `fixation_quality\image_hold.json` dosyasındadır. "Durdu"
 demek için eller, ayaklar ve gövde iki kamerada birlikte en az 0,10 saniye yavaş
-kalmalıdır. Sınıra yakın sonuç "emin değil", ölçülemeyen bölüm "görüntü yetersiz" yazılır.
+kalmalıdır. Sınırın yarısı ile bir buçuk katı arasında kalan sonuç "emin değil", ölçülemeyen bölüm
+"görüntü yetersiz" yazılır; bu pay hareket yakalamayla ölçülen hatadır.
 Düz renkli giysi hareketi gizleyebilir. Sınırlar uzman onaylı değildir; hata veya puan üretmez.
 
 ### Bağımsız işaretleme, kanıt denetimi ve sürüm karşılaştırması

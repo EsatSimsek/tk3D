@@ -10,8 +10,9 @@ The limit, its unit (leg lengths per second) and the minimum duration are those 
 test. A camera does not see motion along its own axis, so "still" needs two cameras while
 "moving" needs one. Plain cloth shows no motion even when it moves: points without image
 texture are left out, and the finishing hand must have been seen moving during its strike.
-A result that changes when the limit is 20 % tighter or looser is ``unclear``. This is
-separate evidence: it changes no anchor, rule result or score.
+A result that changes when the limit is halved or raised by half is ``unclear``: that is how
+far the image speed was from optical motion capture near the limit. This is separate evidence: it
+changes no anchor, rule result or score.
 """
 from __future__ import annotations
 
@@ -40,7 +41,9 @@ MINIMUM_POINTS = 4
 MINIMUM_2D_SCORE = 0.3
 # Grey-level spread of an 11 x 11 patch. Camera noise alone stays near 1-2.
 MINIMUM_TEXTURE = 3.0
-LIMIT_FACTORS = (0.8, 1.0, 1.2)
+# Measured, not chosen: at 0.25-0.5 leg lengths/s the image speed of a hand was 0.49-1.55
+# times the captured one (10th-90th percentile, 662 frames, six MADS katas; AD-079).
+LIMIT_FACTORS = (0.5, 1.0, 1.5)
 STRIKE_MARGIN_FRAMES = 2
 MINIMUM_CAMERAS = 2
 
@@ -262,7 +265,7 @@ STATUS_LABELS = {
 REASON_LABELS = {
     "all_parts_still_in_both_cameras": "Eller, ayaklar ve gövde iki kamerada birlikte durdu.",
     "no_common_still_interval": "Vücudun tamamının birlikte durduğu bir aralık yok.",
-    "result_depends_on_the_limit": "Sınıra çok yakın; sonuç sınırın küçük değişimine bağlı.",
+    "result_depends_on_the_limit": "Sınıra yakın; fark, görüntüden hız ölçümünün payı içinde kalıyor.",
     "recording_ends_before_a_clear_stop": "Kayıt, belirgin bir durma görülmeden bitiyor.",
     "a_body_part_was_not_seen_in_both_cameras": "Vücudun bir bölümü iki kamerada birden ölçülemedi.",
     "finishing_hand_not_seen_moving_in_the_images": "Vuruşun hareketi görüntüde ölçülemedi; durma da söylenemez.",

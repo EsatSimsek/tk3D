@@ -44,6 +44,12 @@ def test_one_moving_part_prevents_a_hold_and_is_named():
 def test_a_result_that_depends_on_the_limit_is_unclear():
     assert judge_hold(_window(), _speeds(0.33), FPS)["status"] == "unclear"  # limit 0.35
     assert judge_hold(_window(), _speeds(0.38), FPS)["status"] == "unclear"
+    # The image speed near the limit is 0.5-1.5 times the captured one: the body slowing down
+    # for a moment while it changes direction must not be called a stop.
+    assert judge_hold(_window(), _speeds(0.20), FPS)["status"] == "unclear"
+    assert judge_hold(_window(), _speeds(0.50), FPS)["status"] == "unclear"
+    assert judge_hold(_window(), _speeds(0.15), FPS)["status"] == "held"
+    assert judge_hold(_window(), _speeds(0.60), FPS)["status"] == "not_held"
 
 
 def test_still_needs_both_cameras_but_motion_needs_one():

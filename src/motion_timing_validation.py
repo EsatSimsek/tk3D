@@ -22,7 +22,7 @@ import numpy as np
 
 from src.data_structures import COCO_BODY_JOINT_NAMES
 from src.poomsae_scoring.fixation import FixationParameters
-from src.poomsae_scoring.image_hold import LIMIT_FACTORS, _first_run, _median3, judge_hold, measure_image_motion, read_skeletons
+from src.poomsae_scoring.image_hold import _first_run, _median3, judge_hold, measure_image_motion, read_skeletons
 
 LIMBS = {f"{side}_{part}": COCO_BODY_JOINT_NAMES.index(f"{side}_{part}")
          for side in ("left", "right") for part in ("shoulder", "elbow", "wrist", "hip", "knee", "ankle")}
@@ -33,6 +33,8 @@ PEAK_RADIUS_SEC = 0.1
 SEARCH_SEC = 1.3
 MAXIMUM_CLOCK_OFFSET_SEC = 0.3
 MINIMUM_CLOCK_CORRELATION = 0.9
+# The capture is far less noisy than the images; a stop this close to the limit is still no reference.
+CAPTURE_LIMIT_FACTORS = (0.8, 1.0, 1.2)
 
 
 def reference_wholebody(points: np.ndarray, names: list[str]) -> tuple[np.ndarray, dict[str, Any]]:
@@ -141,7 +143,7 @@ def captured_stop(reference: dict[str, Any], points: np.ndarray, first: int, las
     def runs(factor: float, lost_is_still: bool) -> tuple[int, int] | None:
         limit = params.maximum_speed_body_lengths_sec * factor
         return _first_run(np.all(np.where(np.isfinite(block), block <= limit, lost_is_still), axis=0), minimum)
-    found, possible = ([runs(factor, lost) is not None for factor in LIMIT_FACTORS] for lost in (False, True))
+    found, possible = ([runs(factor, lost) is not None for factor in CAPTURE_LIMIT_FACTORS] for lost in (False, True))
     if found != possible:
         return {"status": "unknown", "duration_sec": None}
     status = "held" if all(found) else "not_held" if not any(found) else "unclear"
