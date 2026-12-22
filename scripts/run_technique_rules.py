@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT))
 
 from src.artifact_contracts import load_run_bound_main_3d_artifact  # noqa: E402
 from src.artifact_io import sha256_file  # noqa: E402
+from src.camera_calibration import camera_centres_in_analysis, load_calibration_bundle  # noqa: E402
 from src.poomsae_scoring import load_movement_timeline, load_poomsae_spec  # noqa: E402
 from src.poomsae_scoring.rule_events import build_rule_events  # noqa: E402
 from src.poomsae_scoring.technique_rules import evaluate_technique_rules, load_technique_rules  # noqa: E402
@@ -68,9 +69,15 @@ def main() -> None:
         json.loads(paths["direction_reference"].read_text(encoding="utf-8")) if "direction_reference" in paths else None
     )
     timeline = load_movement_timeline(paths["movement_timeline"], spec)
+    calibration = _pose_calibration(pose, paths["pose"])
+    if calibration is None:
+        print("Uyarı: pozun kalibrasyon dosyası bulunamadı; ayak ucunun örtülmesi denetlenmedi.")
+    else:
+        paths["calibration"] = calibration
     report = evaluate_technique_rules(
         pose, spec, timeline, load_technique_rules(paths["catalogue"]),
         direction_reference=direction, foot_length_m=args.foot_length_m,
+        camera_centres=None if calibration is None else camera_centres_in_analysis(load_calibration_bundle(calibration)),
     )
     report["bindings"] = {label: {"path": str(path), "sha256": sha256_file(path)} for label, path in paths.items()}
     for target in outputs:
@@ -93,6 +100,19 @@ def main() -> None:
             stream.write("\n")
     for target in outputs:
         print(target)
+
+
+def _pose_calibration(pose: dict, pose_path: Path) -> Path | None:
+    """The exact calibration the pose was made with; the project folder may have moved since."""
+    provenance = pose["provenance"]
+    for path in (
+        Path(provenance["calibration_snapshot"]),
+        pose_path.parents[1] / "calibration" / "cameras.json",
+        ROOT / "outputs" / pose["session_id"] / "calibration" / "cameras.json",
+    ):
+        if path.is_file() and sha256_file(path) == provenance["calibration_sha256"]:
+            return path.resolve()
+    return None
 
 
 def _resolve(value: str) -> Path:

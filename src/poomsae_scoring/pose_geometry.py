@@ -365,3 +365,44 @@ def _pelvis_forward(arrays: dict[str, Any], frame: int) -> np.ndarray | None:
     torso = _torso_forward(arrays, frame)
     candidate = None if lateral is None else _unit(np.cross(np.asarray([0.0, 0.0, 1.0]), lateral))
     return -candidate if candidate is not None and torso is not None and np.dot(candidate, torso) < 0 else candidate
+
+
+# A toe point this close to the other, nearer foot in a camera's image may be covered by
+# it: the skeleton lies inside the shoes, so their outlines meet earlier than the points.
+# In units of the skeleton's heel-to-big-toe length. Re-reading one recording in six other
+# framings turned the foot by up to 75 degrees below this distance and by at most 23 above
+# it (AD-081).
+COVERED_TOE_FOOT_LENGTHS = 0.6
+
+
+def covered_toe_views(
+    points: np.ndarray, camera_centres: np.ndarray, frame: int, side: str, foot_length_m: float,
+) -> int | None:
+    """In how many cameras the other foot may cover this foot's big toe; None without the points.
+
+    The model still places a covered toe, with a high score, but by guessing.
+    """
+    other = "right" if side == "left" else "left"
+    toe, heel, toe_b, small_b, heel_b = (points[frame, COCO_FOOT_JOINTS[name]] for name in (
+        f"{side}_big_toe", f"{side}_heel", f"{other}_big_toe", f"{other}_small_toe", f"{other}_heel"))
+    ankle_b = points[frame, COCO_BODY_JOINTS[f"{other}_ankle"]]
+    if not np.isfinite(np.stack([toe, heel, toe_b, small_b, heel_b, ankle_b])).all():
+        return None
+    covered = 0
+    for centre in np.asarray(camera_centres, dtype=float):
+        depth = float(np.linalg.norm(toe - centre))
+        ray = (toe - centre) / depth
+        if float(np.dot((toe_b + heel_b) / 2.0 - centre, ray)) >= depth:
+            continue  # the other foot is behind the toe
+        # The other foot as this camera sees it, at the toe's distance.
+        seen = [centre + (point - centre) * depth / float(np.dot(point - centre, ray))
+                for point in (toe_b, small_b, heel_b, ankle_b)]
+        gap = min(_segment_distance(toe, seen[2], end) for end in (seen[0], seen[1], seen[3]))
+        covered += gap < COVERED_TOE_FOOT_LENGTHS * foot_length_m
+    return covered
+
+
+def _segment_distance(point: np.ndarray, start: np.ndarray, end: np.ndarray) -> float:
+    along = end - start
+    share = float(np.clip(np.dot(point - start, along) / max(float(np.dot(along, along)), 1e-12), 0.0, 1.0))
+    return float(np.linalg.norm(point - start - share * along))

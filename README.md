@@ -461,6 +461,14 @@ Eller tam durmadan yavaşlayıp yeniden hızlanıyorsa konsol ve inceleme ekran�
 "bitiş anı belirsiz" yazar ve bitişin olabileceği kareleri gösterir. Kural sonuçları değişmez;
 o hareketin adaylarını videoda kontrol edin.
 
+### Örtülen ayak ucu
+
+Bir kamerada ayak ucu, kameraya yakın diğer ayağın arkasında kalıyorsa model o noktayı tahmin eder ve
+yine yüksek güven yazar. Bu durumda ayak yönü kuralları (AS-02, AS-03, AG-02, AG-03, HZ-02) "ölçülemedi"
+olur ve nedeni yazılır. Denetim kameraların yerini pozun kendi kalibrasyon dosyasından okur; dosya bulunamazsa
+konsol uyarır ve raporda `toe_visibility` alanı `camera_positions_unknown` olur. Kural ayak ucunu en az iki
+kameranın görmesini ister; hesaba göre iki kamerayı yükseltmek ya da ayırmak bu durumu gidermiyor.
+
 ### Bağımsız işaretleme, kanıt denetimi ve sürüm karşılaştırması
 
 Ana inceleme sayfasında elle oluşturulmuş çizelge düğmeleri **Elle işaret**,

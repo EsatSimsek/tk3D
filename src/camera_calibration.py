@@ -8,6 +8,7 @@ from typing import Any
 import cv2
 import numpy as np
 
+from .coordinate_system import require_source_to_analysis, transform_points
 from .data_structures import CameraCalibration
 from .video_io import iter_video_frames
 
@@ -392,6 +393,15 @@ def load_calibration_bundle(path: str | Path) -> CalibrationBundle:
     for calibration in calibrations.values():
         _validate_calibration(calibration)
     return CalibrationBundle(calibrations=calibrations, metadata=dict(raw.get("metadata", {})))
+
+
+def camera_centres_in_analysis(bundle: CalibrationBundle) -> np.ndarray:
+    """Where the cameras stand [camera, xyz], in the coordinates of the 3D pose."""
+    centres = [
+        _camera_center_world(calibration.rotation_vector, calibration.translation_vector)
+        for calibration in bundle.calibrations.values()
+    ]
+    return transform_points(np.asarray(centres, dtype=float).reshape(-1, 3), require_source_to_analysis(bundle.metadata))
 
 
 def _validate_calibration(calibration: CameraCalibration) -> None:

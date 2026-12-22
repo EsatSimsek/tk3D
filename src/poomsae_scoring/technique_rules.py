@@ -42,6 +42,7 @@ from src.poomsae_scoring.pose_geometry import (
     FACING_SECTOR_HALF_WIDTH_DEG,
     _centres,
     _resolve_landmark_token,
+    covered_toe_views,
 )
 from src.poomsae_scoring.technique_rule_measures import (
     RANGE,
@@ -277,8 +278,13 @@ def evaluate_technique_rules(
     *,
     direction_reference: dict[str, Any] | None,
     foot_length_m: float | list[float] | tuple[float, ...] | None = None,
+    camera_centres: np.ndarray | None = None,
 ) -> dict[str, Any]:
-    """Evaluate every catalogue rule on every movement it applies to."""
+    """Evaluate every catalogue rule on every movement it applies to.
+
+    ``camera_centres`` [camera, xyz] in the pose's coordinates lets a foot direction read
+    from a covered toe be withheld; without them the report says it was not checked.
+    """
     spec = validate_poomsae_spec(poomsae_spec)
     timeline = validate_movement_timeline(movement_timeline, spec)
     catalogue = validate_technique_rules(catalogue_payload)
@@ -314,7 +320,10 @@ def evaluate_technique_rules(
     ready_rules = [rule for rule in catalogue["rules"] if rule["applies_to"]["scope"] == "ready"]
     sections.append({
         "movement_id": "READY", "movement_label": "Başlangıç hazır duruşu", "present": ready is not None,
-        "results": [_evaluate(rule, ready, gates, foot_length, {}) for rule in ready_rules],
+        "results": [
+            _evaluate(rule, ready, gates, foot_length, _covered_toe_blocks(ready, gates, camera_centres))
+            for rule in ready_rules
+        ],
     })
     for movement in spec["movements"]:
         segment = segments.get(movement["movement_id"])
@@ -322,7 +331,7 @@ def evaluate_technique_rules(
             arrays, movement, segment, direction, next_start.get(movement["movement_id"]), fps, gates,
             foot_reference, trunk_reference, head,
         )
-        blocks = {} if ctx is None else _movement_blocks(ctx, gates)
+        blocks = {} if ctx is None else _movement_blocks(ctx, gates) | _covered_toe_blocks(ctx, gates, camera_centres)
         if segment is not None and segment.get("end_moment") == "not_seen":
             blocks["end_moment"] = "end_moment_not_seen"
         sections.append({
@@ -361,6 +370,7 @@ def evaluate_technique_rules(
         "poomsae": {"poomsae_id": spec["poomsae_id"], "version": spec["version"]},
         "movement_timeline_id": timeline["timeline_id"],
         "direction_reference_status": "session_bound_diagnostic" if direction else "missing",
+        "toe_visibility": "camera_positions_unknown" if camera_centres is None else "checked",
         "foot_length_range_m": None if foot_length is None else list(foot_length),
         "score": None,
         "deductions": [],
@@ -499,9 +509,28 @@ def _movement_blocks(ctx: RuleContext, gates: dict[str, Any]) -> dict[str, str]:
     return blocks
 
 
+def _covered_toe_blocks(ctx: RuleContext | None, gates: dict[str, Any], camera_centres: np.ndarray | None) -> dict[str, str]:
+    """Feet whose toes too few cameras can see at the end moment: their heading is a guess."""
+    if ctx is None or camera_centres is None or not ctx.foot_length_reference_m:
+        return {}
+    radius = _window_radius(ctx, gates)
+    frames = range(max(ctx.start, ctx.fixation - radius), min(ctx.end, ctx.fixation + radius) + 1)
+    blocks: dict[str, str] = {}
+    for role, side in (("lead", ctx.lead), ("rear", ctx.rear)):
+        covered = [covered_toe_views(ctx.arrays["points"], camera_centres, frame, side, ctx.foot_length_reference_m)
+                   for frame in frames]
+        seen = [len(camera_centres) - views >= gates["min_used_cameras"] for views in covered if views is not None]
+        if seen and np.mean(seen) < gates["min_valid_ratio"]:
+            blocks[f"{role}_toe"] = blocks["both_toe"] = "toe_may_be_covered_by_the_other_foot"
+    return blocks
+
+
+def _window_radius(ctx: RuleContext, gates: dict[str, Any]) -> int:
+    return max(gates["window_radius_frames"], (ctx.end - ctx.start) // 2) if not ctx.anchors else gates["window_radius_frames"]
+
+
 def _window_value(ctx: RuleContext, measure: RuleMeasure, gates: dict, centre: int) -> dict[str, Any] | None:
-    radius = max(gates["window_radius_frames"], (ctx.end - ctx.start) // 2) if not ctx.anchors else gates["window_radius_frames"]
-    return measure_window(ctx, measure, centre, radius, gates["min_valid_samples"])
+    return measure_window(ctx, measure, centre, _window_radius(ctx, gates), gates["min_valid_samples"])
 
 
 # --- evaluation -------------------------------------------------------------------
@@ -537,7 +566,8 @@ def _evaluate(
     blocked = next(
         (blocks[name] for name, needed in (
             # Everything but the kick is read at the end moment.
-            ("end_moment", not measure.at_kick), ("feet_order", measure.needs_feet_order), ("facing", measure.needs_facing))
+            ("end_moment", not measure.at_kick), ("feet_order", measure.needs_feet_order), ("facing", measure.needs_facing),
+            (f"{measure.needs_seen_toe}_toe", measure.needs_seen_toe is not None))
          if needed and name in blocks), None,
     )
     # A wrong foot or direction is itself decided by its own detection rule.

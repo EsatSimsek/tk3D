@@ -867,6 +867,7 @@ class RuleChain:
     direction_config: dict[str, Any]
     foot_length_m: list[float] | None
     official_report: dict[str, Any]
+    camera_centres: np.ndarray | None = None
 
 
 def load_rule_chain(rules_run_root: str | Path) -> RuleChain:
@@ -890,7 +891,16 @@ def load_rule_chain(rules_run_root: str | Path) -> RuleChain:
             else DEFAULT_CONFIG_PATH),
         foot_length_m=report.get("foot_length_range_m"),
         official_report=report,
+        # Older rule runs did not use the cameras; they are replayed the way they were made.
+        camera_centres=_rule_run_cameras(report),
     )
+
+
+def _rule_run_cameras(report: dict[str, Any]) -> np.ndarray | None:
+    from src.camera_calibration import camera_centres_in_analysis
+
+    binding = report["bindings"].get("calibration")
+    return None if binding is None else camera_centres_in_analysis(load_calibration_bundle(binding["path"]))
 
 
 def run_rule_chain(chain: RuleChain, payload: dict[str, Any]) -> dict[str, Any]:
@@ -908,6 +918,7 @@ def run_rule_chain(chain: RuleChain, payload: dict[str, Any]) -> dict[str, Any]:
         direction = envelope["reference"] if envelope.get("status") == "derived" else None
         report = evaluate_technique_rules(
             payload, chain.spec, timeline, chain.rules, direction_reference=direction, foot_length_m=chain.foot_length_m,
+            camera_centres=chain.camera_centres,
         )
         compact = compact_rule_report(report)
         compact["direction_reference_status"] = envelope.get("status")

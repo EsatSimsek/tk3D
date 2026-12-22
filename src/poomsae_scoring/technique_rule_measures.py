@@ -110,6 +110,7 @@ class RuleMeasure:
     landmarks: tuple[str, ...]
     needs_feet_order: bool = False
     needs_facing: bool = False
+    needs_seen_toe: str | None = None  # "lead", "rear" or "both": the foot whose heading it reads
     at_kick: bool = False  # read during the kick, not at the technique's end
 
 
@@ -956,9 +957,9 @@ _RECORDS = (
     _w("head_direction_error_deg", "Başın bakması gereken yönden sapması", "deg", head_error, *_HEAD),
     _w("head_down_deg", "Başın hazır duruşa göre aşağı eğimi", "deg", head_down, *_HEAD),
     _w("facing_error_deg", "Bakılan yönün sapması (baş ve ön ayak)", "deg", facing_error, *_HEAD, "foot:lead"),
-    _w("front_foot_outward_deg", "Ön ayağın dışa açısı", "deg", front_foot_angle, "foot:lead", **_STANCE),
-    _w("rear_foot_outward_deg", "Arka ayağın dışa açısı", "deg", rear_foot_angle, "foot:rear", **_STANCE),
-    _w("ready_toe_out_deg", "En çok dönen ayağın dışa açısı", "deg", largest_toe_out, "foot:both"),
+    _w("front_foot_outward_deg", "Ön ayağın dışa açısı", "deg", front_foot_angle, "foot:lead", needs_seen_toe="lead", **_STANCE),
+    _w("rear_foot_outward_deg", "Arka ayağın dışa açısı", "deg", rear_foot_angle, "foot:rear", needs_seen_toe="rear", **_STANCE),
+    _w("ready_toe_out_deg", "En çok dönen ayağın dışa açısı", "deg", largest_toe_out, "foot:both", needs_seen_toe="both"),
     _w("least_knee_angle_deg", "Daha bükülü dizin açısı", "deg", least_knee_angle, "leg:both"),
     _w("rear_knee_angle_deg", "Arka diz açısı", "deg", rear_knee_angle, "leg:rear", needs_feet_order=True),
     _w("stance_length_cm", "Arka topuktan ön parmağa uzunluk", "cm", stance_length, *_FEET, **_STANCE),
