@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 
 import cv2
 import numpy as np
@@ -115,15 +114,3 @@ def draw_pose2d(
             cv2.LINE_AA,
         )
     return output
-
-
-def write_placeholder_overlay_video(path: str | Path, size: tuple[int, int] = (1280, 720), fps: float = 30.0) -> None:
-    target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-    writer = cv2.VideoWriter(str(target), fourcc, fps, size)
-    if not writer.isOpened():
-        raise RuntimeError(f"Could not open video writer: {target}")
-    blank = np.zeros((size[1], size[0], 3), dtype=np.uint8)
-    writer.write(blank)
-    writer.release()

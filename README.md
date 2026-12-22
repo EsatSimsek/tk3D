@@ -275,6 +275,10 @@ Write-Host "Çıktı: $((Resolve-Path "outputs\poomsae_1_zed2i_20260731_trimmed\
 
 `tk3d-multiview` de aynı `--calibration` seçeneğini kabul eder.
 
+Video, bildirdiği sondan 0,1 saniyeden daha önce okunamaz hâle gelirse analiz durur; hata kamerayı ve
+kareyi yazar, koşu başarısız işaretlenir. Kayıt bozuk ya da yarıda kesilmiştir, yeniden hazırlanmalıdır.
+Profildeki kameralar oturumdaki kameralarla ve videolarla aynı olmalıdır; karışık kamera reddedilir.
+
 ## 7. Mevcut doğrulanmış pose ile Poomsae analizi
 
 Bu komut paketle gelen referans pose'u kullanır; ViTPose inference'ı yeniden

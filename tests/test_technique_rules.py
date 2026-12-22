@@ -662,7 +662,7 @@ def test_one_mistake_is_one_video_and_review_event_without_points(performance: P
 
     indexed, _, joints = _index_events(events["events"], timeline["frame_count"])
     assert window["anchor_frame"] in indexed and joints
-    assert _reading_pause_anchors(events["events"])[window["anchor_frame"]] == "review_only"
+    assert window["anchor_frame"] in _reading_pause_anchors(events["events"])
     with pytest.raises(ValueError, match="another movement timeline"):
         build_rule_events(report, {**timeline, "timeline_id": "other"})
 
@@ -697,7 +697,7 @@ def test_deviations_and_boundary_results_get_their_own_events(performance: Perfo
     fixation = performance.segments["M02"]["anchors"]["fixation"]
     assert {item["evidence_window"]["anchor_frame"] for item in own.values()} == {fixation}
     assert all(item["evidence_window"]["end_frame"] >= fixation for item in own.values())
-    assert _reading_pause_anchors(events["events"])[fixation] == "review_only"
+    assert fixation in _reading_pause_anchors(events["events"])
 
 
 def test_every_state_and_reason_has_a_readable_label(performance: Performance, catalogue: dict) -> None:

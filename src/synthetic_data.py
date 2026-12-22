@@ -3,7 +3,6 @@ from __future__ import annotations
 import numpy as np
 
 from .data_structures import COCO_WHOLEBODY_KEYPOINTS, CameraCalibration, PersonPose2D
-from .triangulation import triangulate_frame
 
 
 def build_synthetic_calibrations() -> dict[str, CameraCalibration]:
@@ -69,30 +68,6 @@ def project_world_sequence(
                 valid_mask=valid,
             )
     return frames
-
-
-def build_synthetic_triangulation_result(frame_count: int) -> dict[str, np.ndarray]:
-    calibrations = build_synthetic_calibrations()
-    world = build_synthetic_world_sequence(frame_count)
-    projected = project_world_sequence(world, calibrations)
-    triangulated = [
-        triangulate_frame(
-            frame_idx=frame_idx,
-            poses_by_camera=poses_by_camera,
-            calibrations=calibrations,
-            min_views=2,
-        )
-        for frame_idx, poses_by_camera in projected.items()
-    ]
-    return {
-        "keypoints_3d_world": np.stack([pose.keypoints_3d_world for pose in triangulated], axis=0),
-        "triangulation_score": np.stack([pose.triangulation_score for pose in triangulated], axis=0),
-        "reprojection_error": np.stack([pose.reprojection_error for pose in triangulated], axis=0),
-        "used_cameras": np.stack([pose.used_cameras for pose in triangulated], axis=0),
-        "poses_2d_by_frame": projected,
-        "calibrations": calibrations,
-        "synthetic_ground_truth_3d_world": world,
-    }
 
 
 def project_point(point_3d: np.ndarray, projection_matrix: np.ndarray) -> np.ndarray | None:

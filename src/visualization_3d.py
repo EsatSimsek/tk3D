@@ -54,53 +54,6 @@ COCO_HAND_EDGES = _hand_edges(91, 9) + _hand_edges(112, 10)
 COCO_WHOLEBODY_EDGES = COCO_BODY_EDGES + COCO_FOOT_EDGES + COCO_HAND_EDGES
 
 
-def save_reprojection_timeline(reprojection_error: np.ndarray, output_path: str | Path) -> None:
-    mean_error = _safe_nanmean_axis1(reprojection_error) if reprojection_error.size else np.array([])
-    path = Path(output_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        import matplotlib
-
-        matplotlib.use("Agg", force=True)
-        import matplotlib.pyplot as plt
-    except ModuleNotFoundError:
-        _save_fallback_png(path, mean_error.reshape(1, -1), scale_to_255=True)
-        return
-
-    fig, ax = plt.subplots(figsize=(10, 4))
-    ax.plot(mean_error)
-    ax.set_xlabel("Frame")
-    ax.set_ylabel("Mean reprojection error (px)")
-    ax.set_title("Reprojection Error Timeline")
-    ax.grid(True, alpha=0.3)
-    fig.tight_layout()
-    fig.savefig(path, dpi=160)
-    plt.close(fig)
-
-
-def save_heatmap(data: np.ndarray, output_path: str | Path, title: str, ylabel: str = "Frame") -> None:
-    path = Path(output_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        import matplotlib
-
-        matplotlib.use("Agg", force=True)
-        import matplotlib.pyplot as plt
-    except ModuleNotFoundError:
-        _save_fallback_png(path, data, scale_to_255=True)
-        return
-
-    fig, ax = plt.subplots(figsize=(12, 5))
-    image = ax.imshow(data, aspect="auto", interpolation="nearest")
-    ax.set_xlabel("Keypoint index")
-    ax.set_ylabel(ylabel)
-    ax.set_title(title)
-    fig.colorbar(image, ax=ax)
-    fig.tight_layout()
-    fig.savefig(path, dpi=160)
-    plt.close(fig)
-
-
 def write_3d_skeleton_video(
     keypoints_3d_world: np.ndarray,
     path: str | Path,
@@ -150,13 +103,6 @@ def _iter_matplotlib_frames(keypoints_3d_world: np.ndarray, size: tuple[int, int
             if index + workers * 2 < len(jobs):
                 pending.append(pool.submit(_render_chunk, *jobs[index + workers * 2]))
             yield from frames
-
-
-def _safe_nanmean_axis1(values: np.ndarray) -> np.ndarray:
-    finite = np.isfinite(values)
-    counts = np.sum(finite, axis=1)
-    sums = np.nansum(values, axis=1)
-    return np.divide(sums, counts, out=np.full(values.shape[0], np.nan, dtype=float), where=counts > 0)
 
 
 def _write_blank_video(path: Path, size: tuple[int, int] = (1280, 720), fps: float = 30.0) -> None:
@@ -342,20 +288,3 @@ def _normalize_points_for_image(keypoints_3d_world: np.ndarray, size: tuple[int,
     output[..., 0] = 80 + normalized[..., 0] * (width - 160)
     output[..., 1] = height - (80 + normalized[..., 1] * (height - 160))
     return output
-
-
-def _save_fallback_png(path: Path, data: np.ndarray, scale_to_255: bool) -> None:
-    import cv2
-
-    image = np.asarray(data, dtype=float)
-    image = np.nan_to_num(image, nan=0.0, posinf=0.0, neginf=0.0)
-    if image.ndim == 1:
-        image = image.reshape(1, -1)
-    if scale_to_255:
-        max_value = float(np.max(image)) if image.size else 0.0
-        min_value = float(np.min(image)) if image.size else 0.0
-        if max_value > min_value:
-            image = (image - min_value) / (max_value - min_value)
-        image = (image * 255.0).clip(0, 255).astype(np.uint8)
-    image = cv2.resize(image, (max(320, image.shape[1] * 8), max(120, image.shape[0] * 8)))
-    cv2.imwrite(str(path), image)

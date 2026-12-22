@@ -4,8 +4,7 @@ import numpy as np
 import pytest
 
 from src.coordinate_system import aist_world_to_analysis, opencv_reference_to_analysis, transform_points
-from src.model_runtime import ModelRuntimeError
-from src.pose2d_estimator import _bbox_from_pose, _extract_mmpose_wholebody, pose2d_from_arrays
+from src.pose2d_estimator import _bbox_from_pose, pose2d_from_arrays
 from src.vitpose_plus_runtime import (
     ViTPosePlusWholeBodyInferencer,
     _aspect_correct_bbox,
@@ -103,13 +102,6 @@ def test_pose2d_boundary_sanitizes_nonfinite_model_output() -> None:
     assert pose.scores[4] == 0.0
     assert pose.scores[5] == 1.0
     assert pose.person_id == 12
-
-
-def test_mmpose_extraction_rejects_malformed_wholebody_output() -> None:
-    result = {"predictions": [[{"keypoints": [1.0, 2.0], "keypoint_scores": [0.9]}]]}
-
-    with pytest.raises(ModelRuntimeError, match="unsupported shape"):
-        _extract_mmpose_wholebody(result, allow_padding=False)
 
 
 def test_heatmap_offsets_are_applied_in_heatmap_coordinates() -> None:

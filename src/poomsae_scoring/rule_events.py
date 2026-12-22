@@ -216,7 +216,6 @@ def _base_event(
             evidence, None if all(map(_at_kick, members)) else section.get("fixation_frame"), float(timeline["fps"]),
         ),
         "visual_geometry": {
-            "kind": "highlight_joints",
             "joint_indices": sorted({index for item in evidence for index in item["landmarks"]}),
             "label": f"{section['movement_id']} {members[0]['rule_id']}",
         },

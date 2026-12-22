@@ -130,10 +130,6 @@ def save_preflight_report(issues: list[PreflightIssue], output_path: str | Path)
         json.dump(preflight_summary(issues), file, indent=2)
 
 
-def has_errors(issues: list[PreflightIssue]) -> bool:
-    return any(issue.severity == "error" for issue in issues)
-
-
 def _check_path(
     issues: list[PreflightIssue],
     exists: bool,

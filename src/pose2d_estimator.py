@@ -8,7 +8,6 @@ import cv2
 import numpy as np
 
 from .data_structures import COCO_WHOLEBODY_KEYPOINTS, PersonPose2D, empty_pose_2d
-from .mmpose_compat import install_mmpose_runtime_compat
 from .model_runtime import ModelRuntimeError
 from .performance import profile_stage, synchronized_cuda_wall_stage
 from .person_tracking import PersonDetectorConfig, RFDETRPersonTracker
@@ -52,7 +51,7 @@ class GuidedPose2DResult:
 
 
 class ViTPose2DEstimator:
-    """ViTPose-Huge whole-body adapter. The MMPose initialization is intentionally isolated here."""
+    """Whole-body 2D pose of one athlete per camera: person box, ViTPose, temporal filter."""
 
     def __init__(self, config: Pose2DConfig, dry_run: bool = False) -> None:
         self.config = config
@@ -124,11 +123,7 @@ class ViTPose2DEstimator:
                 self._missed_bbox_updates_by_camera[camera_id] = 0
                 self._temporal_filter.reset(camera_id)
         with profile_stage("vitpose_causal_2d", frame_index=frame_idx):
-            if hasattr(self._model, "predict_arrays"):
-                keypoints_xy, scores = self._model.predict_arrays(frame, bbox_xyxy=bbox)
-            else:
-                result = self._model(frame)
-                keypoints_xy, scores = _extract_mmpose_wholebody(result, allow_padding=False)
+            keypoints_xy, scores = self._model.predict_arrays(frame, bbox_xyxy=bbox)
             raw_pose = pose2d_from_arrays(
                 camera_id=camera_id,
                 frame_idx=frame_idx,
@@ -247,7 +242,6 @@ class ViTPose2DEstimator:
             raise FileNotFoundError(f"ViTPose config not found: {self.config.config_path}")
         if not self.config.checkpoint_path.exists():
             raise FileNotFoundError(f"ViTPose checkpoint not found: {self.config.checkpoint_path}")
-        install_mmpose_runtime_compat()
         from .vitpose_plus_runtime import ViTPosePlusWholeBodyInferencer
 
         return ViTPosePlusWholeBodyInferencer(
@@ -289,60 +283,6 @@ def pose2d_from_arrays(
         valid_mask=valid_mask,
         person_id=int(person_id),
     )
-
-
-def _prediction_score(item: dict[str, Any]) -> float:
-    scores = np.asarray(item.get("keypoint_scores", [0.0]), dtype=float).reshape(-1)
-    scores = scores[: min(17, scores.size)]
-    finite = scores[np.isfinite(scores)]
-    if finite.size == 0:
-        return 0.0
-    return float(np.mean(finite))
-
-def _extract_mmpose_wholebody(result: Any, allow_padding: bool = True) -> tuple[np.ndarray, np.ndarray]:
-    if not isinstance(result, dict):
-        try:
-            result = next(result)
-        except (StopIteration, TypeError) as exc:
-            raise ModelRuntimeError("MMPose returned no readable inference result") from exc
-    if not isinstance(result, dict):
-        raise ModelRuntimeError(f"MMPose result must be a mapping, got {type(result).__name__}")
-    predictions = result.get("predictions", [])
-    if not isinstance(predictions, (list, tuple)):
-        raise ModelRuntimeError("MMPose predictions must be a sequence of mappings")
-    predictions = list(predictions)
-    if predictions and isinstance(predictions[0], list):
-        predictions = predictions[0]
-    if not predictions:
-        return (
-            np.full((COCO_WHOLEBODY_KEYPOINTS, 2), np.nan, dtype=float),
-            np.zeros(COCO_WHOLEBODY_KEYPOINTS, dtype=float),
-        )
-    if not isinstance(predictions, list) or not all(isinstance(item, dict) for item in predictions):
-        raise ModelRuntimeError("MMPose predictions must be a list of mappings")
-    best = max(predictions, key=_prediction_score)
-    if "keypoints" not in best:
-        raise ModelRuntimeError("MMPose prediction is missing keypoints")
-    keypoints = np.asarray(best["keypoints"], dtype=float)
-    if keypoints.ndim == 3 and keypoints.shape[0] == 1:
-        keypoints = keypoints[0]
-    if keypoints.ndim != 2 or keypoints.shape[1] < 2:
-        raise ModelRuntimeError(f"MMPose keypoints have unsupported shape: {keypoints.shape}")
-    scores = np.asarray(best.get("keypoint_scores", np.ones(keypoints.shape[0])), dtype=float).reshape(-1)
-    output_count = min(keypoints.shape[0], scores.shape[0])
-    if output_count < COCO_WHOLEBODY_KEYPOINTS:
-        if not allow_padding:
-            raise ModelRuntimeError(
-                f"Expected ViTPose whole-body output with {COCO_WHOLEBODY_KEYPOINTS} keypoints, "
-                f"got {output_count}. Check that the configured model is a whole-body "
-                "ViTPose-Huge checkpoint, not a COCO body-only checkpoint."
-            )
-        padded_xy = np.full((COCO_WHOLEBODY_KEYPOINTS, 2), np.nan, dtype=float)
-        padded_scores = np.zeros(COCO_WHOLEBODY_KEYPOINTS, dtype=float)
-        padded_xy[:output_count] = keypoints[:output_count, :2]
-        padded_scores[:output_count] = scores[:output_count]
-        return padded_xy, padded_scores
-    return keypoints[:COCO_WHOLEBODY_KEYPOINTS, :2], scores[:COCO_WHOLEBODY_KEYPOINTS]
 
 
 def _bbox_from_pose(pose: PersonPose2D, image_width: int, image_height: int) -> np.ndarray | None:

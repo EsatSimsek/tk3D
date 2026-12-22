@@ -25,16 +25,6 @@ _COLORS = {
     "blue": (245, 170, 50),
 }
 _TITLE_STRIP_HEIGHT = 38
-_STATUS_PRIORITY = {
-    "confirmed_source_bound_minor": 0,
-    "boundary_uncertain": 1,
-    "timeline_unverified": 2,
-    "not_measurable": 3,
-    "diagnostic_review_candidate": 4,
-    "within_source_range": 5,
-    "not_applicable": 6,
-}
-
 
 def render_decision_evidence_video(
     *,
@@ -87,8 +77,7 @@ def render_decision_evidence_video(
             }
 
         events_by_frame, active_frames, joint_indices = _index_events(events, frame_count)
-        reading_pauses = _reading_pause_anchors(events)
-        freeze_anchor_frames = set(reading_pauses)
+        freeze_anchor_frames = _reading_pause_anchors(events)
         freeze_frames_per_pause = int(round(expected_fps * deduction_freeze_seconds))
         observations = _load_observed_2d(
             Path(keypoints_2d_csv).resolve(),
@@ -142,12 +131,7 @@ def render_decision_evidence_video(
                     for freeze_index in range(freeze_frames_per_pause):
                         frozen = canvas.copy()
                         seconds_left = (freeze_frames_per_pause - freeze_index) / expected_fps
-                        draw_pause_banner(
-                            frozen,
-                            seconds_left,
-                            pane_height,
-                            review_only=reading_pauses[frame_index] == "review_only",
-                        )
+                        draw_pause_banner(frozen, seconds_left, pane_height)
                         writer.write(frozen)
                         rendered_frames += 1
         finally:
@@ -179,9 +163,7 @@ def render_decision_evidence_video(
         "freeze_seconds_per_pause": deduction_freeze_seconds,
         "inserted_freeze_frame_count": inserted_freeze_frames,
         "freeze_anchor_source_frames": sorted(freeze_anchor_frames),
-        "review_pause_anchor_source_frames": sorted(
-            frame for frame, mode in reading_pauses.items() if mode == "review_only"
-        ),
+        "review_pause_anchor_source_frames": sorted(freeze_anchor_frames),
         "source_timeline_preserved": True,
         "output_timeline_extended_for_readability": bool(inserted_freeze_frames),
         "evidence_event_count": len(events),
@@ -192,42 +174,12 @@ def render_decision_evidence_video(
     }
 
 
-def _reading_pause_anchors(events: list[dict[str, Any]]) -> dict[int, str]:
-    anchors: dict[int, str] = {}
-    for event in events:
-        window = event.get("evidence_window")
-        if not isinstance(window, dict):
-            continue
-        frame = int(window["anchor_frame"])
-        points = event.get("deduction_points")
-        if event.get("decision_status") == "confirmed_source_bound_minor" and points is not None:
-            if float(points) > 0.0:
-                anchors[frame] = "deduction_candidate"
-        elif event.get("event_kind") in EVENT_KINDS.values() or _is_unverified_measurement_highlight(event):
-            anchors.setdefault(frame, "review_only")
-    return anchors
-
-
-def _is_unverified_measurement_highlight(event: dict[str, Any]) -> bool:
-    return (
-        event.get("event_kind") == "numeric_source_bound_decision"
-        and event.get("decision_status") == "timeline_unverified"
-        and event.get("conditional_geometry_status") == "confirmed_source_bound_minor"
-        and event.get("deduction_points") is None
-        and (event.get("measurement") or {}).get("value") is not None
-        and (event.get("visual_geometry") or {}).get("kind")
-        in {"joint_angle", "foot_direction_angle", "fist_to_thigh_distance"}
-    )
-
-
-def _display_priority(event: dict[str, Any]) -> tuple[int, str]:
-    if event.get("decision_status") == "confirmed_source_bound_minor":
-        return 0, event["event_id"]
-    if _is_unverified_measurement_highlight(event):
-        return 1, event["event_id"]
-    if event.get("event_kind") == "numeric_source_bound_decision":
-        return 2, event["event_id"]
-    return 3 + _STATUS_PRIORITY.get(event.get("decision_status"), 99), event["event_id"]
+def _reading_pause_anchors(events: list[dict[str, Any]]) -> set[int]:
+    """Frames where the video stops so that a rule result can be read."""
+    return {
+        int(event["evidence_window"]["anchor_frame"]) for event in events
+        if event.get("evidence_window") and event.get("event_kind") in EVENT_KINDS.values()
+    }
 
 
 def _index_events(
@@ -252,7 +204,7 @@ def _index_events(
         for frame_index in range(start, end + 1):
             indexed[frame_index].append(event)
     for frame_events in indexed.values():
-        frame_events.sort(key=_display_priority)
+        frame_events.sort(key=lambda event: event["event_id"])
     return dict(indexed), set(indexed), joints
 
 
@@ -295,12 +247,7 @@ def _draw_camera_pane(
     scale: tuple[float, float],
 ) -> None:
     for event_number, event in enumerate(active_events[:3], start=1):
-        # Red locates an out-of-range *measurement* here. The card and pause
-        # banner still state that an unreviewed phase has no score effect.
-        color = (
-            _COLORS["red"] if _is_unverified_measurement_highlight(event)
-            else _COLORS.get(event["display_color"], _COLORS["gray"])
-        )
+        color = _COLORS.get(event["display_color"], _COLORS["gray"])
         _draw_geometry(
             pane,
             event,
@@ -327,93 +274,21 @@ def _draw_geometry(
     color: tuple[int, int, int],
     event_number: int,
 ) -> None:
+    """Mark the body points the result was measured on."""
     visual = event.get("visual_geometry") or {}
-    indices = [int(value) for value in visual.get("joint_indices", [])]
-    points = {
-        index: _screen_point(observations.get((camera_id, frame_index, index)), scale)
-        for index in indices
-    }
-    kind = visual.get("kind")
-    label = f"[{event_number}] {_overlay_label(event)}"
-    if kind == "joint_angle" and len(indices) == 3:
-        a, b, c = (points[index] for index in indices)
-        _polyline(pane, [a, b, c], color)
-        if b is not None:
-            cv2.circle(pane, b, 13, color, 3, cv2.LINE_AA)
-            _label(pane, b, label, color, offset=(14, -16))
-    elif kind == "segment_direction":
-        anchor = None
-        for segment in visual.get("segments") or []:
-            first = _mean_points(*(points.get(int(index)) for index in segment.get("from", [])))
-            second = _mean_points(*(points.get(int(index)) for index in segment.get("to", [])))
-            _line(pane, first, second, color, 4)
-            _point(pane, first, color, radius=5)
-            _point(pane, second, color, radius=5)
-            anchor = anchor or first or second
-        _label(pane, anchor, label, color, offset=(12, -14))
-    elif kind == "pair_distance":
-        pair = visual.get("pair") or {}
-        first = _mean_points(*(points.get(int(index)) for index in pair.get("from", [])))
-        second = _mean_points(*(points.get(int(index)) for index in pair.get("to", [])))
-        _line(pane, first, second, color, 3)
-        _point(pane, first, color)
-        _point(pane, second, color)
-        _label(pane, first or second, label, color, offset=(12, -14))
-    elif kind in {"point_stability", "boolean_state", "target_position", "highlight_joints"}:
-        drawn = [point for point in points.values() if point is not None]
-        for point in drawn:
-            if kind == "point_stability":
-                cv2.circle(pane, point, 12, color, 2, cv2.LINE_AA)
-            _point(pane, point, color, radius=6)
-        if drawn:
-            top = min(drawn, key=lambda item: item[1])
-            _label(pane, top, label, color, offset=(12, -16))
-    elif kind == "foot_direction_angle" and len(indices) == 5:
-        front_ankle, back_ankle, heel, big_toe, small_toe = (points[index] for index in indices)
-        toe_center = _mean_points(big_toe, small_toe)
-        _draw_foot_direction_guide(
-            pane,
-            heel=heel,
-            toe_center=toe_center,
-            color=color,
-            event_number=event_number,
-        )
-        for point in (front_ankle, back_ankle, heel, big_toe, small_toe):
-            _point(pane, point, color)
-    elif kind == "fist_to_thigh_distance" and len(indices) == 6:
-        hand = _mean_points(*(points[index] for index in indices[:4]))
-        hip, knee = points[indices[4]], points[indices[5]]
-        _line(pane, hip, knee, color, 4)
-        closest = _closest_point_2d(hand, hip, knee)
-        _line(pane, hand, closest, color, 3)
-        _point(pane, hand, color, radius=10)
-        _point(pane, closest, color)
-        _label(pane, hand, f"[{event_number}] YUMRUK", color, offset=(12, -14))
-        _label(pane, closest, "UYLUK", (235, 235, 235), offset=(12, 18))
-    elif kind == "hand_shape" and len(indices) == 10:
-        wrist = points[indices[0]]
-        for mcp_index, tip_index in ((2, 3), (4, 5), (6, 7), (8, 9)):
-            _line(pane, points[indices[mcp_index]], points[indices[tip_index]], color, 2)
-        for point in points.values():
-            _point(pane, point, color)
-        _label(pane, wrist, f"[{event_number}] EL/YUMRUK", color, offset=(12, -14))
-    elif kind == "head_torso_direction" and len(indices) == 14:
-        left_eye = _mean_points(*(points[index] for index in indices[:6]))
-        right_eye = _mean_points(*(points[index] for index in indices[6:12]))
-        left_shoulder, right_shoulder = points[indices[12]], points[indices[13]]
-        _line(pane, left_eye, right_eye, color, 4)
-        _line(pane, left_shoulder, right_shoulder, (235, 235, 235), 3)
-        _point(pane, left_eye, color)
-        _point(pane, right_eye, color)
-        label_anchor = None if left_eye is None else (left_eye[0], max(left_eye[1], 50))
-        _label(pane, label_anchor, f"[{event_number}] BAS/YUZ YONU", color, offset=(12, 20))
-    else:
-        for point in points.values():
-            _point(pane, point, color)
+    points = [
+        point for index in visual.get("joint_indices", [])
+        if (point := _screen_point(observations.get((camera_id, frame_index, int(index))), scale)) is not None
+    ]
+    for point in points:
+        _point(pane, point, color)
+    if points:
+        top = min(points, key=lambda item: item[1])
+        _label(pane, top, f"[{event_number}] {_overlay_label(event)}", color, offset=(12, -16))
 
 
 def _overlay_label(event: dict[str, Any]) -> str:
-    """Short overlay text taken from the event itself, never from the drawing kind."""
+    """Short overlay text taken from the event itself."""
     visual = event.get("visual_geometry") or {}
     explanation = event.get("user_explanation") or {}
     text = visual.get("label") or explanation.get("title") or event.get("metric_id") or "BULGU"
@@ -430,30 +305,14 @@ def _screen_point(
     return int(round(observation[0] * scale[0])), int(round(observation[1] * scale[1]))
 
 
-def _draw_foot_direction_guide(
-    pane: np.ndarray,
-    *,
-    heel: tuple[int, int] | None,
-    toe_center: tuple[int, int] | None,
-    color: tuple[int, int, int],
-    event_number: int,
-) -> None:
-    _line(pane, heel, toe_center, color, 5)
-    if heel is None or toe_center is None:
-        return
-    _label(pane, heel, f"[{event_number}] 2B AYAK IZI", color, offset=(-8, -20))
-
-
 def _label(
     image: np.ndarray,
-    point: tuple[int, int] | None,
+    point: tuple[int, int],
     text: str,
     color: tuple[int, int, int],
     *,
     offset: tuple[int, int] = (0, 0),
 ) -> None:
-    if point is None:
-        return
     label = _ascii(text)
     (text_width, text_height), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.42, 3)
     x = min(max(4, point[0] + offset[0]), max(4, image.shape[1] - text_width - 4))
@@ -463,72 +322,9 @@ def _label(
     cv2.putText(image, label, origin, cv2.FONT_HERSHEY_SIMPLEX, 0.42, color, 1, cv2.LINE_AA)
 
 
-def _line(
-    image: np.ndarray,
-    first: tuple[int, int] | None,
-    second: tuple[int, int] | None,
-    color: tuple[int, int, int],
-    thickness: int,
-) -> None:
-    if first is not None and second is not None:
-        cv2.line(image, first, second, color, thickness, cv2.LINE_AA)
-
-
-def _polyline(image: np.ndarray, points: list[tuple[int, int] | None], color: tuple[int, int, int]) -> None:
-    for first, second in zip(points, points[1:]):
-        _line(image, first, second, color, 4)
-    for point in points:
-        _point(image, point, color)
-
-
-def _point(
-    image: np.ndarray,
-    point: tuple[int, int] | None,
-    color: tuple[int, int, int],
-    radius: int = 7,
-) -> None:
-    if point is not None:
-        cv2.circle(image, point, radius, color, -1, cv2.LINE_AA)
-        cv2.circle(image, point, radius + 3, (245, 245, 245), 1, cv2.LINE_AA)
-
-
-def _mean_points(*points: tuple[int, int] | None) -> tuple[int, int] | None:
-    valid = [point for point in points if point is not None]
-    if not valid:
-        return None
-    return int(round(sum(point[0] for point in valid) / len(valid))), int(round(sum(point[1] for point in valid) / len(valid)))
-
-
-def _closest_point_2d(
-    point: tuple[int, int] | None,
-    start: tuple[int, int] | None,
-    end: tuple[int, int] | None,
-) -> tuple[int, int] | None:
-    if point is None or start is None or end is None:
-        return None
-    p, a, b = (np.asarray(value, dtype=float) for value in (point, start, end))
-    direction = b - a
-    denominator = float(np.dot(direction, direction))
-    if denominator <= 1e-9:
-        return start
-    ratio = float(np.clip(np.dot(p - a, direction) / denominator, 0.0, 1.0))
-    result = a + ratio * direction
-    return int(round(result[0])), int(round(result[1]))
-
-
-def _limits(operator: Any, limits: Any, unit: Any) -> str:
-    if not isinstance(limits, list) or not limits:
-        return "tanimli degil"
-    suffix = f" {unit}" if unit else ""
-    if operator == "max":
-        return f"<= {_number(limits[0])}{suffix}"
-    if len(limits) == 2:
-        return f"{_number(limits[0])}-{_number(limits[1])}{suffix}"
-    return str(limits)
-
-
-def _number(value: Any) -> str:
-    return "null" if value is None else f"{float(value):.2f}"
+def _point(image: np.ndarray, point: tuple[int, int], color: tuple[int, int, int]) -> None:
+    cv2.circle(image, point, 6, color, -1, cv2.LINE_AA)
+    cv2.circle(image, point, 9, (245, 245, 245), 1, cv2.LINE_AA)
 
 
 def _ascii(value: Any) -> str:

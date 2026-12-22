@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from src.preflight import has_errors, preflight_summary, run_preflight
+from src.preflight import preflight_summary, run_preflight
 from src.video_io import load_session
 
 
@@ -27,7 +27,7 @@ def test_preflight_warns_when_demo_files_are_missing() -> None:
     )
     summary = preflight_summary(issues)
 
-    assert not has_errors(issues)
+    assert preflight_summary(issues)["error_count"] == 0
     assert summary["status"] == "passed"
     assert summary["warning_count"] >= 3
 
@@ -42,5 +42,5 @@ def test_preflight_can_be_strict_for_live_inputs() -> None:
         model_files_required=True,
     )
 
-    assert has_errors(issues)
+    assert preflight_summary(issues)["error_count"] > 0
     assert preflight_summary(issues)["status"] == "failed"

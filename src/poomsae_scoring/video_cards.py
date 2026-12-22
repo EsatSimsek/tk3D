@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import math
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -46,34 +45,6 @@ def _text(draw: ImageDraw.ImageDraw, text: Any, x: int, y: int, width: int,
         draw.text((x, y + row * (size + 5)), part, font=font, fill=color)
 
 
-def _foot_schematic(draw: ImageDraw.ImageDraw, event: dict, x: int, y: int, width: int) -> None:
-    draw.rounded_rectangle((x, y, x + width, y + 130), radius=7, fill=PAPER)
-    _text(draw, "Üstten 3B şema", x + 10, y + 8, width - 20, size=13, bold=True)
-    _text(draw, "Kamera görüntüsü değil", x + 10, y + 26, width - 20, size=11, color=MUTED)
-    measurement = event.get("measurement") or {}
-    limits = measurement.get("rule_limits") or []
-    if not limits:
-        return
-    angle = float(limits[0])
-    ox, oy, radius = x + width // 2, y + 116, 63
-
-    def endpoint(degrees: float) -> tuple[float, float]:
-        rad = math.radians(degrees)
-        return ox + radius * math.sin(rad), oy - radius * math.cos(rad)
-
-    points = [(ox, oy)] + [endpoint(a) for a in np.linspace(-angle, angle, 25)]
-    draw.polygon(points, fill="#D3E5DC")
-    for a in (-angle, angle):
-        draw.line([(ox, oy), endpoint(a)], fill=ACCENTS["green"], width=2)
-    for offset in range(0, 63, 9):
-        draw.line((ox, oy - offset, ox, oy - offset - 4), fill=MUTED, width=2)
-    value = measurement.get("value")
-    if value is not None:
-        draw.line([(ox, oy), endpoint(float(np.clip(value, -85, 85)))],
-                  fill=ACCENTS.get(event.get("display_color"), MUTED), width=4)
-    draw.ellipse((ox - 3, oy - 3, ox + 3, oy + 3), fill=INK)
-
-
 def _item_list(
     draw: ImageDraw.ImageDraw, items: list[str], result: str, width: int, height: int, color: str,
 ) -> None:
@@ -101,10 +72,6 @@ def _card(serialized: str, number: int, width: int, height: int) -> Image.Image:
     draw.rounded_rectangle((18, 17, 47, 46), radius=7, fill=color)
     _text(draw, number, 26, 20, 23, size=17, color="white", bold=True)
     title = explanation.get("title") or event.get("description") or event.get("metric_id")
-    title = {
-        "ARKA AYAK ACISI": "Arka ayak açısı",
-        "ARAE-MAKKI YUMRUK-UYLUK MESAFESI": "Arae-makki · yumruk–uyluk mesafesi",
-    }.get(title, title)
     _text(draw, title, 58, 18, width - 76, size=20, bold=True)
     points = event.get("deduction_points")
     status = event.get("display_label") or "İnceleme"
@@ -132,8 +99,7 @@ def _card(serialized: str, number: int, width: int, height: int) -> Image.Image:
     _text(draw, explanation.get("result") or status,
           20, 248, width - 40, size=16, lines=2)
     draw.line((20, 295, width - 20, 295), fill=LINE)
-    has_schematic = (event.get("visual_geometry") or {}).get("kind") == "foot_direction_angle"
-    text_width = width - (226 if has_schematic else 40)
+    text_width = width - 40
     _text(draw, "İNCELEME NOTU", 20, 307, text_width, size=11, bold=True, color=MUTED)
     phase_note = explanation.get("phase_approval_note")
     correction_top = 326
@@ -145,8 +111,6 @@ def _card(serialized: str, number: int, width: int, height: int) -> Image.Image:
           20, correction_top, text_width, size=15, lines=2)
     _text(draw, explanation.get("source_note") or "Kaynak ayrıntıları karar raporundadır.",
           20, correction_top + 46, text_width, size=12, lines=1 if phase_note else 3, color=MUTED)
-    if has_schematic:
-        _foot_schematic(draw, event, width - 192, 302, 174)
     return card
 
 
@@ -172,20 +136,16 @@ def draw_evidence_panel(canvas: np.ndarray, events: list[dict], frame: int, fps:
         for index, event in enumerate(visible):
             card = _card(json.dumps(event, sort_keys=True, ensure_ascii=False), index + 1, card_width, height - 104)
             panel.paste(card, (margin + index * (card_width + gap), 78))
-    _text(draw, "Kamera çizgileri: gözlenen 2B iz  ·  Ölçümler: kalibre 3B  ·  Şemada yeşil: kural aralığı  ·  Aday kararlar resmî puan değildir",
+    _text(draw, "Kamera çizgileri: gözlenen 2B iz  ·  Ölçümler: kalibre 3B  ·  Aday kararlar resmî puan değildir",
           24, height - 23, width - 48, size=13, color=MUTED)
     canvas[top:] = np.asarray(panel)[:, :, ::-1]
 
 
-def draw_pause_banner(canvas: np.ndarray, seconds_left: float, top: int, *, review_only: bool = False) -> None:
+def draw_pause_banner(canvas: np.ndarray, seconds_left: float, top: int) -> None:
     """Pause notice in the panel header: over the camera panes it hid the athlete's head."""
     width, left = canvas.shape[1] * 3 // 8, canvas.shape[1] * 7 // 16
     banner = Image.new("RGB", (width, 58), "#21373D")
     draw = ImageDraw.Draw(banner)
-    title = (
-        "İNCELEME DURAKLAMASI  ·  Onay bekliyor, puan yok"
-        if review_only else "KESİNTİ ADAYI  ·  Resmî puan değil"
-    )
-    _text(draw, title, 18, 7, width - 36, size=18, color="white", bold=True)
+    _text(draw, "İNCELEME DURAKLAMASI  ·  Onay bekliyor, puan yok", 18, 7, width - 36, size=18, color="white", bold=True)
     _text(draw, f"Okuma arası · {seconds_left:.1f} s", 18, 33, width - 36, size=15, color="#D9E4E1")
     canvas[top + 10:top + 68, left:left + width] = np.asarray(banner)[:, :, ::-1]

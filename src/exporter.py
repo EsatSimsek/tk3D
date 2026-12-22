@@ -140,66 +140,6 @@ def export_depth_fusion_observations_csv(
     _write_csv(rows, output_path)
 
 
-def export_quality_csv(
-    triangulation_score: np.ndarray,
-    reprojection_error: np.ndarray,
-    used_cameras: np.ndarray,
-    output_path: str | Path,
-) -> None:
-    rows = []
-    for frame_idx in range(triangulation_score.shape[0]):
-        for joint_idx in range(triangulation_score.shape[1]):
-            rows.append(
-                {
-                    "frame_idx": frame_idx,
-                    "joint_idx": joint_idx,
-                    "triangulation_score": triangulation_score[frame_idx, joint_idx],
-                    "reprojection_error_px": reprojection_error[frame_idx, joint_idx],
-                    "used_cameras": used_cameras[frame_idx, joint_idx],
-                }
-            )
-    _write_csv(rows, output_path)
-
-
-def export_validation_csv(frame_valid_ratio: np.ndarray, output_path: str | Path) -> None:
-    rows = [
-        {"frame_idx": frame_idx, "valid_ratio": float(value)}
-        for frame_idx, value in enumerate(frame_valid_ratio)
-    ]
-    _write_csv(rows, output_path)
-
-
-def export_joint_validation_csv(joint_valid_ratio: np.ndarray, output_path: str | Path) -> None:
-    rows = [
-        {"joint_idx": joint_idx, "valid_ratio": float(value)}
-        for joint_idx, value in enumerate(joint_valid_ratio)
-    ]
-    _write_csv(rows, output_path)
-
-
-def export_placeholder_steps_csv(output_path: str | Path) -> None:
-    _write_csv(
-        [
-            {
-                "step_id": None,
-                "step_name": "pending_phase_detection",
-                "status": "not_computed",
-            }
-        ],
-        output_path,
-    )
-
-
-def export_excel(summary: dict[str, Any], csv_paths: dict[str, Path], output_path: str | Path) -> None:
-    path = Path(output_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with pd.ExcelWriter(path, engine="openpyxl") as writer:
-        pd.DataFrame([summary]).to_excel(writer, sheet_name="summary", index=False)
-        for sheet_name, csv_path in csv_paths.items():
-            if csv_path.exists():
-                pd.read_csv(csv_path).to_excel(writer, sheet_name=sheet_name[:31], index=False)
-
-
 def _write_csv(rows: list[dict[str, Any]], output_path: str | Path) -> None:
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)

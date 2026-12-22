@@ -146,35 +146,20 @@ def test_wholebody_metric_cell_formats_booleans_and_abs_max() -> None:
 
 # 4. Video overlay label ----------------------------------------------------------------
 
-def test_joint_angle_overlay_label_comes_from_the_event(monkeypatch) -> None:
+def test_overlay_label_comes_from_the_event(monkeypatch) -> None:
     import numpy as np
 
     captured: list[str] = []
     monkeypatch.setattr(error_video, "_label", lambda image, point, text, color, **_: captured.append(text))
     event = {
         "event_id": "E", "user_explanation": {"title": "El bileği radyal sapma"},
-        "visual_geometry": {"kind": "joint_angle", "joint_indices": [7, 9, 100], "vertex_joint_index": 9},
+        "visual_geometry": {"joint_indices": [7, 9, 100]},
     }
     observations = {("cam", 0, index): (10.0 * index, 20.0, 0.9) for index in (7, 9, 100)}
     error_video._draw_geometry(np.zeros((540, 960, 3), np.uint8), event, "cam", 0, observations,
                                (1.0, 1.0), (0, 0, 255), 1)
     assert captured == ["[1] EL BILEGI RADYAL SAPMA"]
     assert all("DIRSEK" not in text for text in captured)
-
-
-def test_new_geometry_kinds_draw_on_the_camera_pane() -> None:
-    import numpy as np
-
-    observations = {("cam", 0, index): (100.0 + 40 * index, 200.0, 0.9) for index in (5, 6, 11, 12)}
-    for visual in (
-        {"kind": "segment_direction", "joint_indices": [5, 6], "segments": [{"name": "s", "from": [5], "to": [6]}]},
-        {"kind": "pair_distance", "joint_indices": [11, 12], "pair": {"from": [11], "to": [12]}},
-        {"kind": "point_stability", "joint_indices": [5, 6]},
-    ):
-        pane = np.zeros((540, 960, 3), np.uint8)
-        error_video._draw_geometry(pane, {"event_id": "E", "visual_geometry": visual}, "cam", 0,
-                                   observations, (1.0, 1.0), (0, 0, 255), 1)
-        assert pane.any(), visual["kind"]
 
 
 # 5. Phase-approval note ----------------------------------------------------------------
@@ -192,18 +177,6 @@ def test_new_geometry_kinds_draw_on_the_camera_pane() -> None:
 
 
 # 7. Smaller items ------------------------------------------------------------------------
-
-def test_timeline_unverified_events_sort_before_blue_diagnostics() -> None:
-    window = {"start_frame": 0, "anchor_frame": 0, "end_frame": 0}
-    events = [
-        {"event_id": "A-DIAG", "event_kind": "wholebody_diagnostic_review_candidate",
-         "decision_status": "diagnostic_review_candidate", "evidence_window": window},
-        {"event_id": "B-CAT", "event_kind": "categorical_observation",
-         "decision_status": "timeline_unverified", "evidence_window": window},
-    ]
-    indexed, _, _ = error_video._index_events(events, 1)
-    assert [event["event_id"] for event in indexed[0]] == ["B-CAT", "A-DIAG"]
-
 
 def test_run_history_never_uses_an_unfinished_run_as_baseline() -> None:
     def summary(run_id: str) -> dict:
@@ -252,7 +225,7 @@ def test_the_pause_notice_never_covers_the_camera_pictures() -> None:
     """The athlete's head is at the top of the picture, where the notice used to be."""
     for cameras in (2, 3):
         canvas = np.full((1080, 960 * cameras, 3), 90, dtype=np.uint8)
-        draw_pause_banner(canvas, 1.5, 540, review_only=True)
+        draw_pause_banner(canvas, 1.5, 540)
         assert (canvas[:540] == 90).all()
         assert (canvas[540:618] != 90).any() and (canvas[618:] == 90).all()
 
