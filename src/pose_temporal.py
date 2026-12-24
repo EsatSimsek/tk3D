@@ -26,6 +26,9 @@ class TemporalPose2DConfig:
     max_jump_ratio: float = 0.55
     swap_cost_ratio: float = 0.65
     stabilize_left_right: bool = False
+    # Real label flickers in the checked recordings last one frame.  When the model keeps reporting the
+    # other order for longer, the filter's own memory is the wrong one.
+    max_swap_frames: int = 1
     velocity_alpha: float = 0.35
     minimum_scale_px: float = 48.0
 
@@ -51,6 +54,8 @@ class TemporalPose2DConfig:
             raise ValueError("velocity_alpha must be between 0 and 1")
         if self.minimum_scale_px <= 0.0:
             raise ValueError("minimum_scale_px must be positive")
+        if self.max_swap_frames < 0:
+            raise ValueError("max_swap_frames must be non-negative")
 
 
 @dataclass(slots=True)
@@ -61,6 +66,8 @@ class _PoseState:
     velocity: np.ndarray
     scores: np.ndarray
     valid: np.ndarray
+    # Per left/right pair: first frame of the current run of corrections, or -1.
+    swap_started: np.ndarray
 
 
 class TemporalPose2DFilter:
@@ -99,15 +106,20 @@ class TemporalPose2DFilter:
         dt = max(int(pose.frame_idx - state.frame_idx), 1)
         predicted = state.xy + state.velocity * dt
         scale = max(_body_scale_px(raw_xy, raw_valid), _body_scale_px(state.xy, state.valid), self.config.minimum_scale_px)
+        state_valid = state.valid.copy()
+        swap_started = state.swap_started.copy()
         if self.config.stabilize_left_right:
             _stabilize_body_left_right(
                 raw_xy,
                 raw_scores,
                 raw_valid,
                 predicted,
-                state.valid,
+                state_valid,
                 scale,
                 self.config.swap_cost_ratio,
+                swap_started,
+                pose.frame_idx,
+                self.config.max_swap_frames,
             )
 
         filtered_xy = raw_xy.copy()
@@ -117,12 +129,12 @@ class TemporalPose2DFilter:
 
         for joint_idx in range(COCO_WHOLEBODY_KEYPOINTS):
             if not raw_valid[joint_idx]:
-                filtered_xy[joint_idx] = predicted[joint_idx] if state.valid[joint_idx] else np.nan
+                filtered_xy[joint_idx] = predicted[joint_idx] if state_valid[joint_idx] else np.nan
                 filtered_scores[joint_idx] = 0.0
                 filtered_valid[joint_idx] = False
-                velocity[joint_idx] = state.velocity[joint_idx] if state.valid[joint_idx] else 0.0
+                velocity[joint_idx] = state.velocity[joint_idx] if state_valid[joint_idx] else 0.0
                 continue
-            if not state.valid[joint_idx] or not np.all(np.isfinite(predicted[joint_idx])):
+            if not state_valid[joint_idx] or not np.all(np.isfinite(predicted[joint_idx])):
                 velocity[joint_idx] = 0.0
                 continue
 
@@ -161,6 +173,7 @@ class TemporalPose2DFilter:
             velocity=velocity,
             scores=filtered_scores.copy(),
             valid=filtered_valid.copy(),
+            swap_started=swap_started,
         )
         return PersonPose2D(
             camera_id=pose.camera_id,
@@ -185,6 +198,7 @@ class TemporalPose2DFilter:
             velocity=np.zeros((COCO_WHOLEBODY_KEYPOINTS, 2), dtype=float),
             scores=scores.copy(),
             valid=valid.copy(),
+            swap_started=np.full(len(BODY_LEFT_RIGHT_PAIRS), -1, dtype=int),
         )
         return PersonPose2D(
             camera_id=pose.camera_id,
@@ -212,13 +226,32 @@ def _stabilize_body_left_right(
     predicted_valid: np.ndarray,
     scale: float,
     swap_cost_ratio: float,
+    swap_started: np.ndarray,
+    frame_idx: int,
+    max_swap_frames: int,
 ) -> None:
-    for left, right in BODY_LEFT_RIGHT_PAIRS:
+    """Undo short left/right label flickers in place.
+
+    A fast turn moves both joints of a pair across each other, and the constant
+    velocity prediction can then favour the wrong order.  Every later correct
+    reading looks swapped against that memory, so the correction is only trusted
+    for ``max_swap_frames``.  After that the model's order is accepted and the
+    pair's memory is dropped by clearing ``predicted_valid``.
+    """
+
+    for pair_idx, (left, right) in enumerate(BODY_LEFT_RIGHT_PAIRS):
         if not (valid[left] and valid[right] and predicted_valid[left] and predicted_valid[right]):
             continue
         direct_cost = float(np.linalg.norm(xy[left] - predicted[left]) + np.linalg.norm(xy[right] - predicted[right]))
         swapped_cost = float(np.linalg.norm(xy[right] - predicted[left]) + np.linalg.norm(xy[left] - predicted[right]))
         if direct_cost < 0.12 * scale or swapped_cost >= swap_cost_ratio * direct_cost:
+            swap_started[pair_idx] = -1
+            continue
+        if swap_started[pair_idx] < 0:
+            swap_started[pair_idx] = frame_idx
+        if frame_idx - swap_started[pair_idx] >= max_swap_frames:
+            swap_started[pair_idx] = -1
+            predicted_valid[[left, right]] = False
             continue
         xy[[left, right]] = xy[[right, left]]
         scores[[left, right]] = scores[[right, left]]

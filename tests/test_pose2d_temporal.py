@@ -80,6 +80,35 @@ def test_temporal_filter_corrects_left_right_identity_flip() -> None:
     np.testing.assert_allclose(filtered.keypoints_xy[6], [200.0, 100.0])
 
 
+def _turning_pose(frame_idx: int, angle: float) -> PersonPose2D:
+    pose = _pose(frame_idx)
+    body = pose.valid_mask
+    pose.keypoints_xy[body, 0] = 150.0 + (pose.keypoints_xy[body, 0] - 150.0) * np.cos(angle)
+    return pose
+
+
+def test_left_right_correction_does_not_lock_after_a_fast_turn() -> None:
+    # The model labels every frame correctly; only the filter's memory is wrong.
+    pose_filter = TemporalPose2DFilter(TemporalPose2DConfig(stabilize_left_right=True))
+    angles = [0.0] * 5 + list(np.linspace(0.0, np.pi, 4)) + [np.pi] * 30
+    results = [pose_filter.filter(_turning_pose(i, angle)) for i, angle in enumerate(angles)]
+
+    truth = _turning_pose(0, np.pi).keypoints_xy
+    for result in results[-24:]:
+        np.testing.assert_allclose(result.keypoints_xy[5:17], truth[5:17], atol=5.0)
+
+
+def test_left_right_correction_still_undoes_a_single_frame_flicker() -> None:
+    pose_filter = TemporalPose2DFilter(TemporalPose2DConfig(stabilize_left_right=True))
+    for frame_idx in range(12):
+        pose = _pose(frame_idx)
+        if frame_idx in (5, 8):
+            pose.keypoints_xy[[9, 10]] = pose.keypoints_xy[[10, 9]]
+        filtered = pose_filter.filter(pose)
+        np.testing.assert_allclose(filtered.keypoints_xy[9], [60.0, 200.0], atol=1e-6)
+        np.testing.assert_allclose(filtered.keypoints_xy[10], [240.0, 200.0], atol=1e-6)
+
+
 def test_temporal_filter_resets_when_tracked_person_changes() -> None:
     pose_filter = TemporalPose2DFilter(TemporalPose2DConfig(stationary_alpha=0.1, motion_alpha=0.2))
     first = _pose(0)
