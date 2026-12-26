@@ -43,6 +43,7 @@ def main() -> None:
     calibrations = []
     errors = []
     calibration_mode = "multiview_common_reference"
+    position_report: dict = {}
     try:
         camera_videos = {
             camera.camera_id: camera.calibration_video_path
@@ -64,6 +65,7 @@ def main() -> None:
             calibration_flags=calibration_flags,
             time_offsets_sec={camera.camera_id: camera.time_offset_sec for camera in session.cameras},
             sync_tolerance_sec=checker.get("sync_tolerance_sec"),
+            diagnostics=position_report,
         )
     except Exception as exc:
         calibration_mode = "intrinsics_only_fallback"
@@ -132,6 +134,11 @@ def main() -> None:
         if calibration.reprojection_error_px is not None
         and calibration.reprojection_error_px > report["reprojection_error_warn_px"]
     ]
+    report["camera_positions"] = position_report or None
+    if position_report.get("multiview_rms_px", 0.0) > report["reprojection_error_warn_px"]:
+        report["warnings"].append(
+            f"camera positions: RMS {position_report['multiview_rms_px']:.3f}px exceeds warning threshold"
+        )
     report["errors"] = errors
     with report_path.open("w", encoding="utf-8") as file:
         json.dump(report, file, indent=2)

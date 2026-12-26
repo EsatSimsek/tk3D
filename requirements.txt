@@ -1,6 +1,6 @@
 # Tier 1 Windows development/test aggregate. Package minimums live in pyproject.toml.
 numpy>=1.26
-opencv-python>=4.9
+opencv-python>=5.0
 imageio-ffmpeg==0.6.0
 PyYAML>=6.0
 pandas>=2.2

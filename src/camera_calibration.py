@@ -23,6 +23,15 @@ PRODUCTION_CALIBRATION_MODES = {
     "zed_fusion_multiview_keypoint_refined",
 }
 
+# Wide enough for the squares of a board several metres away; 4K adds only time.
+_SEARCH_WIDTH_PX = 1920
+# A shared board view is dropped when it disagrees with the other views of the same two
+# cameras by this many times their median disagreement, and by at least the pixel floor.
+_OUTLIER_FACTOR = 5.0
+_OUTLIER_FLOOR_PX = 2.0
+# Camera positions that leave a larger error than this are refused, not saved.
+_MAX_MULTIVIEW_RMS_PX = 5.0
+
 
 @dataclass(frozen=True, slots=True)
 class CalibrationBundle:
@@ -36,6 +45,53 @@ def checkerboard_object_points(pattern_size: tuple[int, int], square_size_m: flo
     points *= float(square_size_m)
     return points
 
+
+def detect_checkerboard(gray: np.ndarray, pattern_size: tuple[int, int]) -> np.ndarray | None:
+    """Inner corners of the board in one image, or None when it is not fully visible.
+
+    The board is searched in at most ``_SEARCH_WIDTH_PX`` columns and refined in the
+    full image. The refinement window follows the size of the squares in this image:
+    a window larger than a square, as a fixed one is for a distant board, pulls
+    corners onto their neighbours and spoils the lens estimate.
+    """
+    scale = min(1.0, _SEARCH_WIDTH_PX / gray.shape[1])
+    search = gray if scale == 1.0 else cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    found, corners = cv2.findChessboardCornersSB(search, pattern_size)
+    if not found:
+        return None
+    corners = np.asarray((corners + 0.5) / scale - 0.5, dtype=np.float32).reshape(-1, 1, 2)
+    cols, rows = pattern_size
+    grid = corners.reshape(rows, cols, 2)
+    spacing = min(
+        float(np.linalg.norm(np.diff(grid, axis=0), axis=2).min()),
+        float(np.linalg.norm(np.diff(grid, axis=1), axis=2).min()),
+    )
+    half_window = int(np.clip(spacing / 2.0 - 1.0, 2, 11))
+    criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.001)
+    refined = cv2.cornerSubPix(gray, corners, (half_window, half_window), (-1, -1), criteria)
+    return _start_at_dark_square(gray, refined, pattern_size)
+
+
+def _start_at_dark_square(gray: np.ndarray, corners: np.ndarray, pattern_size: tuple[int, int]) -> np.ndarray:
+    """Number the corners from the same end of the board in every camera.
+
+    With one odd and one even count the two outermost squares on the board's diagonal
+    have different colours, so a board held upside down can be told apart. Boards
+    without that difference are returned unchanged.
+    """
+    cols, rows = pattern_size
+    if (cols + rows) % 2 == 0:
+        return corners
+    grid = corners.reshape(rows, cols, 2)
+    outer_squares = np.stack(
+        [grid[0, 0] - (grid[1, 1] - grid[0, 0]) / 2.0, grid[-1, -1] + (grid[-1, -1] - grid[-2, -2]) / 2.0]
+    )
+    first, last = cv2.remap(
+        gray, outer_squares[None].astype(np.float32), None, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE
+    )[0]
+    return corners if first <= last else corners[::-1].copy()
+
+
 def collect_checkerboard_points(
     video_path: str | Path,
     pattern_size: tuple[int, int],
@@ -47,14 +103,12 @@ def collect_checkerboard_points(
     image_points: list[np.ndarray] = []
     image_size: tuple[int, int] | None = None
 
-    criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.001)
     for _, _, frame in iter_video_frames(video_path, stride=frame_stride):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         image_size = (gray.shape[1], gray.shape[0])
-        found, corners = cv2.findChessboardCorners(gray, pattern_size, None)
-        if not found:
+        refined = detect_checkerboard(gray, pattern_size)
+        if refined is None:
             continue
-        refined = cv2.cornerSubPix(gray, corners, (11, 11), (-1, -1), criteria)
         object_points.append(object_template.copy())
         image_points.append(refined)
 
@@ -66,34 +120,35 @@ def collect_checkerboard_points(
 def collect_checkerboard_detections(
     video_path: str | Path,
     pattern_size: tuple[int, int],
-    square_size_m: float,
-    frame_stride: int,
-    frame_offset: int = 0,
-    time_offset_sec: float = 0.0,
-) -> tuple[list[np.ndarray], list[np.ndarray], tuple[int, int], dict[float, np.ndarray], float]:
-    object_template = checkerboard_object_points(pattern_size, square_size_m)
-    object_points: list[np.ndarray] = []
-    image_points: list[np.ndarray] = []
-    detections_by_global_time: dict[float, np.ndarray] = {}
+    sample_interval_sec: float,
+    start_sec: float = 0.0,
+) -> tuple[dict[int, tuple[float, np.ndarray]], tuple[int, int]]:
+    """Board corners at common instants: {instant number: (common time, corners)}.
+
+    Every camera is read at the frame nearest to the same instants (0, 1, 2, ...
+    times the interval), so recordings that start at different moments or run at
+    different frame rates still describe the same board positions. ``start_sec`` is
+    the common time of this video's first frame.
+    """
+    if not np.isfinite(sample_interval_sec) or sample_interval_sec <= 0.0:
+        raise ValueError("Checkerboard sample interval must be positive")
+    half_frame_sec = 0.5 / _video_fps(video_path)
+    detections: dict[int, tuple[float, np.ndarray]] = {}
     image_size: tuple[int, int] | None = None
-    fps = _video_fps(video_path)
-
-    criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.001)
-    for _, local_timestamp_sec, frame in iter_video_frames(video_path, stride=frame_stride):
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        image_size = (gray.shape[1], gray.shape[0])
-        found, corners = cv2.findChessboardCorners(gray, pattern_size, None)
-        if not found:
+    last_instant: int | None = None
+    for _, local_sec, frame in iter_video_frames(video_path):
+        image_size = (frame.shape[1], frame.shape[0])
+        common_sec = local_sec + start_sec
+        instant = int(round(common_sec / sample_interval_sec))
+        if instant == last_instant or abs(common_sec - instant * sample_interval_sec) > half_frame_sec + 1e-9:
             continue
-        refined = cv2.cornerSubPix(gray, corners, (11, 11), (-1, -1), criteria)
-        object_points.append(object_template.copy())
-        image_points.append(refined)
-        global_timestamp = local_timestamp_sec + int(frame_offset) / fps + float(time_offset_sec)
-        detections_by_global_time[global_timestamp] = refined
-
+        last_instant = instant
+        corners = detect_checkerboard(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), pattern_size)
+        if corners is not None:
+            detections[instant] = (common_sec, corners)
     if image_size is None:
         raise FileNotFoundError(f"No frames found in calibration video: {video_path}")
-    return object_points, image_points, image_size, detections_by_global_time, fps
+    return detections, image_size
 
 
 def calibrate_multiview_cameras(
@@ -108,135 +163,247 @@ def calibrate_multiview_cameras(
     calibration_flags: int = 0,
     time_offsets_sec: dict[str, float] | None = None,
     sync_tolerance_sec: float | None = None,
+    diagnostics: dict[str, Any] | None = None,
 ) -> list[CameraCalibration]:
+    """Calibrate every lens, then place all cameras in the reference camera's axes.
+
+    Each lens is estimated from all board views of its own video, so close-up views
+    that no other camera sees count too. Positions come from OpenCV's multiview
+    calibration with those lenses held fixed. The cameras do not all have to see the
+    board together: it is enough that shared views link them, for example 1-2, 2-3
+    and 3-4. ``diagnostics`` receives what the positions rest on.
+    """
     if len(camera_videos) < 2:
         raise ValueError("Multi-view calibration requires at least two cameras.")
-    object_template = checkerboard_object_points(pattern_size, square_size_m)
-    intrinsics: dict[str, np.ndarray] = {}
-    distortions: dict[str, np.ndarray] = {}
-    image_sizes: dict[str, tuple[int, int]] = {}
-    rms_errors: dict[str, float] = {}
-    detections: dict[str, dict[float, np.ndarray]] = {}
-    fps_by_camera: dict[str, float] = {}
-    seconds = time_offsets_sec or {}
-
-    for camera_id, video_path in camera_videos.items():
-        object_points, image_points, image_size, detections_by_time, fps = collect_checkerboard_detections(
-            video_path=video_path,
-            pattern_size=pattern_size,
-            square_size_m=square_size_m,
-            frame_stride=frame_stride,
-            frame_offset=int(frame_offsets.get(camera_id, 0)),
-            time_offset_sec=float(seconds.get(camera_id, 0.0)),
-        )
-        if len(object_points) < min_valid_frames:
-            raise ValueError(
-                f"{camera_id}: need at least {min_valid_frames} checkerboard detections, got {len(object_points)}"
-            )
-        rms, intrinsic, distortion, _, _ = cv2.calibrateCamera(
-            object_points, image_points, image_size, None, None, flags=int(calibration_flags)
-        )
-        intrinsics[camera_id] = intrinsic
-        distortions[camera_id] = distortion
-        image_sizes[camera_id] = image_size
-        rms_errors[camera_id] = float(rms)
-        detections[camera_id] = detections_by_time
-        fps_by_camera[camera_id] = fps
-
     reference_id = reference_camera_id or next(iter(camera_videos))
     if reference_id not in camera_videos:
         raise ValueError(f"Reference camera is not part of calibration set: {reference_id}")
-    tolerance = float(0.5 / min(fps_by_camera.values()) if sync_tolerance_sec is None else sync_tolerance_sec)
-    synchronized = match_synchronized_detections(detections, reference_id, tolerance)
-    if len(synchronized) < min_common_frames:
-        raise ValueError(
-            f"Need at least {min_common_frames} synchronized checkerboard detections across all cameras, "
-            f"got {len(synchronized)} within {tolerance:.6f}s tolerance"
+    # OpenCV expresses every pose relative to the first camera.
+    camera_ids = [reference_id, *(camera_id for camera_id in camera_videos if camera_id != reference_id)]
+    object_template = checkerboard_object_points(pattern_size, square_size_m)
+    seconds = time_offsets_sec or {}
+    fps_by_camera = {camera_id: _video_fps(camera_videos[camera_id]) for camera_id in camera_ids}
+    sample_interval_sec = frame_stride / min(fps_by_camera.values())
+
+    detections: dict[str, dict[int, tuple[float, np.ndarray]]] = {}
+    image_sizes: dict[str, tuple[int, int]] = {}
+    intrinsics: dict[str, np.ndarray] = {}
+    distortions: dict[str, np.ndarray] = {}
+    rms_errors: dict[str, float] = {}
+    for camera_id in camera_ids:
+        found, image_size = collect_checkerboard_detections(
+            video_path=camera_videos[camera_id],
+            pattern_size=pattern_size,
+            sample_interval_sec=sample_interval_sec,
+            start_sec=int(frame_offsets.get(camera_id, 0)) / fps_by_camera[camera_id]
+            + float(seconds.get(camera_id, 0.0)),
         )
+        if len(found) < min_valid_frames:
+            raise ValueError(f"{camera_id}: need at least {min_valid_frames} checkerboard detections, got {len(found)}")
+        rms, intrinsic, distortion, _, _ = cv2.calibrateCamera(
+            [object_template] * len(found),
+            [corners for _, corners in found.values()],
+            image_size,
+            None,
+            None,
+            flags=int(calibration_flags),
+        )
+        detections[camera_id] = found
+        image_sizes[camera_id] = image_size
+        intrinsics[camera_id] = intrinsic
+        distortions[camera_id] = distortion
+        rms_errors[camera_id] = float(rms)
 
-    relative_poses: dict[str, list[tuple[np.ndarray, np.ndarray]]] = {camera_id: [] for camera_id in camera_videos}
-    for synchronized_detection in synchronized:
-        board_to_camera: dict[str, tuple[np.ndarray, np.ndarray]] = {}
-        for camera_id in camera_videos:
-            ok, rvec, tvec = cv2.solvePnP(
-                object_template,
-                synchronized_detection[camera_id],
-                intrinsics[camera_id],
-                distortions[camera_id],
-                flags=cv2.SOLVEPNP_ITERATIVE,
-            )
-            if not ok:
-                break
-            rotation, _ = cv2.Rodrigues(rvec)
-            board_to_camera[camera_id] = (rotation, tvec.reshape(3))
-        if len(board_to_camera) != len(camera_videos):
-            continue
-
-        ref_rotation, ref_translation = board_to_camera[reference_id]
-        for camera_id, (rotation, translation) in board_to_camera.items():
-            if camera_id == reference_id:
-                relative_poses[camera_id].append((np.eye(3, dtype=float), np.zeros(3, dtype=float)))
-                continue
-            relative_rotation = rotation @ ref_rotation.T
-            relative_translation = translation - relative_rotation @ ref_translation
-            relative_poses[camera_id].append((relative_rotation, relative_translation))
-
-    if any(len(poses) < min_common_frames for poses in relative_poses.values()):
-        raise ValueError("Not enough valid solvePnP poses after synchronized checkerboard matching.")
+    instants = shared_board_instants(detections, sync_tolerance_sec)
+    rotations, translations, position_report = _solve_camera_positions(
+        camera_ids, detections, instants, object_template, image_sizes, intrinsics, distortions, min_common_frames
+    )
+    if diagnostics is not None:
+        diagnostics.update(position_report)
 
     calibrations: list[CameraCalibration] = []
-    for camera_id in camera_videos:
-        rotation = _average_rotation([pose[0] for pose in relative_poses[camera_id]])
-        translation = np.median(np.asarray([pose[1] for pose in relative_poses[camera_id]], dtype=float), axis=0)
-        projection = intrinsics[camera_id] @ np.hstack([rotation, translation.reshape(3, 1)])
-        rotation_vector, _ = cv2.Rodrigues(rotation)
+    for camera_id, rotation, translation in zip(camera_ids, rotations, translations, strict=True):
         calibrations.append(
             CameraCalibration(
                 camera_id=camera_id,
                 image_size=image_sizes[camera_id],
                 intrinsic_matrix=intrinsics[camera_id],
                 distortion_coefficients=distortions[camera_id],
-                rotation_vector=rotation_vector.reshape(-1),
-                translation_vector=translation.reshape(-1),
-                projection_matrix=projection,
+                rotation_vector=cv2.Rodrigues(rotation)[0].reshape(-1),
+                translation_vector=translation,
+                projection_matrix=intrinsics[camera_id] @ np.hstack([rotation, translation.reshape(3, 1)]),
                 reprojection_error_px=rms_errors[camera_id],
             )
         )
-    return calibrations
+    order = {camera_id: index for index, camera_id in enumerate(camera_videos)}
+    return sorted(calibrations, key=lambda calibration: order[calibration.camera_id])
 
 
-def match_synchronized_detections(
-    detections: dict[str, dict[float, np.ndarray]],
-    reference_camera_id: str,
-    tolerance_sec: float,
-) -> list[dict[str, np.ndarray]]:
-    """Match each reference detection to the nearest unused detection per camera."""
-    if reference_camera_id not in detections:
-        raise ValueError(f"Reference camera has no detections: {reference_camera_id}")
-    if tolerance_sec <= 0.0:
+def shared_board_instants(
+    detections: dict[str, dict[int, tuple[float, np.ndarray]]],
+    sync_tolerance_sec: float | None = None,
+) -> list[int]:
+    """Instants at which at least two cameras saw the board, close enough in time."""
+    if sync_tolerance_sec is not None and sync_tolerance_sec <= 0.0:
         raise ValueError("Synchronization tolerance must be positive")
-    used: dict[str, set[float]] = {camera_id: set() for camera_id in detections}
-    matches: list[dict[str, np.ndarray]] = []
-    for reference_time, reference_points in sorted(detections[reference_camera_id].items()):
-        match = {reference_camera_id: reference_points}
-        selected_times = {reference_camera_id: reference_time}
-        for camera_id, camera_detections in detections.items():
-            if camera_id == reference_camera_id:
-                continue
-            candidates = [time for time in camera_detections if time not in used[camera_id]]
-            if not candidates:
-                break
-            nearest = min(candidates, key=lambda time: abs(time - reference_time))
-            if abs(nearest - reference_time) > tolerance_sec + 1e-12:
-                break
-            match[camera_id] = camera_detections[nearest]
-            selected_times[camera_id] = nearest
-        if len(match) != len(detections):
+    shared: list[int] = []
+    for instant in sorted(set().union(*detections.values())):
+        times = [found[instant][0] for found in detections.values() if instant in found]
+        if len(times) < 2:
             continue
-        matches.append(match)
-        for camera_id, time in selected_times.items():
-            used[camera_id].add(time)
-    return matches
+        if sync_tolerance_sec is not None and max(times) - min(times) > sync_tolerance_sec + 1e-12:
+            continue
+        shared.append(instant)
+    return shared
+
+
+def _shared_view_counts(camera_ids: list[str], seen: np.ndarray) -> dict[tuple[str, str], int]:
+    return {
+        (camera_ids[first], camera_ids[second]): int(np.sum(seen[first] & seen[second]))
+        for first in range(len(camera_ids))
+        for second in range(first + 1, len(camera_ids))
+    }
+
+
+def _unlinked_cameras(camera_ids: list[str], counts: dict[tuple[str, str], int], minimum: int) -> list[str]:
+    linked = {camera_ids[0]}
+    while True:
+        reached = {
+            camera_id
+            for pair, count in counts.items()
+            if count >= minimum and linked & set(pair)
+            for camera_id in pair
+        }
+        if reached <= linked:
+            return [camera_id for camera_id in camera_ids if camera_id not in linked]
+        linked |= reached
+
+
+def _inconsistent_instants(
+    camera_ids: list[str],
+    detections: dict[str, dict[int, tuple[float, np.ndarray]]],
+    instants: list[int],
+    object_template: np.ndarray,
+    intrinsics: dict[str, np.ndarray],
+    distortions: dict[str, np.ndarray],
+    min_common_frames: int,
+) -> set[int]:
+    """Shared views that contradict the other views of the same two cameras.
+
+    The cameras stand still, so every view of a pair must give the same relative
+    position. A board caught while it is being carried does not, and OpenCV's solve
+    has no protection against even a few of those.
+    """
+    poses: dict[str, dict[int, np.ndarray]] = {}
+    for camera_id in camera_ids:
+        poses[camera_id] = {}
+        for instant in instants:
+            if instant not in detections[camera_id]:
+                continue
+            _, rotation_vector, translation = cv2.solvePnP(
+                object_template, detections[camera_id][instant][1], intrinsics[camera_id], distortions[camera_id]
+            )
+            pose = np.eye(4)
+            pose[:3, :3] = cv2.Rodrigues(rotation_vector)[0]
+            pose[:3, 3] = translation.reshape(3)
+            poses[camera_id][instant] = pose
+
+    rejected: set[int] = set()
+    for index, first in enumerate(camera_ids):
+        for second in camera_ids[index + 1 :]:
+            shared = [instant for instant in instants if instant in poses[first] and instant in poses[second]]
+            if len(shared) < min_common_frames:
+                continue
+            errors = np.empty((len(shared), len(shared)))
+            for row, source in enumerate(shared):
+                first_to_second = poses[second][source] @ np.linalg.inv(poses[first][source])
+                for column, target in enumerate(shared):
+                    pose = first_to_second @ poses[first][target]
+                    # A wrong pose can put the board beside or behind the camera.
+                    with np.errstate(over="ignore", invalid="ignore"):
+                        errors[row, column] = _view_reprojection_error(
+                            object_template,
+                            detections[second][target][1],
+                            intrinsics[second],
+                            distortions[second],
+                            cv2.Rodrigues(pose[:3, :3])[0],
+                            pose[:3, 3],
+                        )
+            errors = np.nan_to_num(errors, nan=np.inf)
+            best = errors[int(np.argmin(np.median(errors, axis=1)))]
+            limit = max(_OUTLIER_FACTOR * float(np.median(best)), _OUTLIER_FLOOR_PX)
+            rejected.update(instant for instant, error in zip(shared, best, strict=True) if error > limit)
+    return rejected
+
+
+def _solve_camera_positions(
+    camera_ids: list[str],
+    detections: dict[str, dict[int, tuple[float, np.ndarray]]],
+    instants: list[int],
+    object_template: np.ndarray,
+    image_sizes: dict[str, tuple[int, int]],
+    intrinsics: dict[str, np.ndarray],
+    distortions: dict[str, np.ndarray],
+    min_common_frames: int,
+) -> tuple[list[np.ndarray], list[np.ndarray], dict[str, Any]]:
+    rejected = _inconsistent_instants(
+        camera_ids, detections, instants, object_template, intrinsics, distortions, min_common_frames
+    )
+    instants = [instant for instant in instants if instant not in rejected]
+    seen = np.array([[instant in detections[camera_id] for instant in instants] for camera_id in camera_ids], dtype=bool)
+    counts = _shared_view_counts(camera_ids, seen)
+    unlinked = _unlinked_cameras(camera_ids, counts, min_common_frames)
+    if unlinked:
+        listing = ", ".join(f"{first}-{second}: {count}" for (first, second), count in counts.items())
+        raise ValueError(
+            f"Not linked to {camera_ids[0]} by at least {min_common_frames} shared checkerboard views: "
+            f"{', '.join(unlinked)}. Usable shared views per pair: {listing}"
+        )
+    unseen = np.full((len(object_template), 2), -1.0, dtype=np.float32)
+    image_points = [
+        [
+            np.asarray(detections[camera_id][instant][1], dtype=np.float32).reshape(-1, 2) if visible else unseen
+            for instant, visible in zip(instants, seen[index], strict=True)
+        ]
+        for index, camera_id in enumerate(camera_ids)
+    ]
+    # With a given lens OpenCV leaves it unchanged here and solves the positions only.
+    try:
+        rms, _, _, rotations, translations, _, _, _, frame_errors = cv2.calibrateMultiviewExtended(
+            [object_template] * len(instants),
+            image_points,
+            [image_sizes[camera_id] for camera_id in camera_ids],
+            seen.astype(np.uint8),
+            np.full(len(camera_ids), cv2.CALIB_MODEL_PINHOLE, dtype=np.uint8),
+            [intrinsics[camera_id].copy() for camera_id in camera_ids],
+            [distortions[camera_id].copy() for camera_id in camera_ids],
+            None,
+            None,
+            flagsForIntrinsics=np.full(len(camera_ids), cv2.CALIB_USE_INTRINSIC_GUESS, dtype=np.int32),
+            flags=cv2.CALIB_USE_INTRINSIC_GUESS,
+        )
+    except cv2.error as exc:
+        raise ValueError("Camera positions could not be solved from the shared checkerboard views.") from exc
+    matrices = [
+        cv2.Rodrigues(np.asarray(rotation, dtype=float))[0] if np.size(rotation) == 3 else np.asarray(rotation, dtype=float)
+        for rotation in rotations
+    ]
+    vectors = [np.asarray(translation, dtype=float).reshape(3) for translation in translations]
+    if not np.isfinite(rms) or not all(np.all(np.isfinite(value)) for value in (*matrices, *vectors)):
+        raise ValueError("Multiview calibration did not produce finite camera positions.")
+    if rms > _MAX_MULTIVIEW_RMS_PX:
+        raise ValueError(
+            f"Camera positions disagree with the shared checkerboard views ({rms:.1f} px, limit "
+            f"{_MAX_MULTIVIEW_RMS_PX:.1f} px). Hold the board still at every place and check the time offsets."
+        )
+    errors = np.asarray(frame_errors, dtype=float).reshape(seen.shape)[seen]
+    return matrices, vectors, {
+        "multiview_rms_px": float(rms),
+        "multiview_median_error_px": float(np.median(errors)),
+        "shared_board_views": len(instants),
+        "rejected_board_views": len(rejected),
+        "shared_views_by_pair": {f"{first}-{second}": count for (first, second), count in counts.items()},
+    }
 
 
 def _video_fps(video_path: str | Path) -> float:
@@ -345,17 +512,6 @@ def _camera_center_world(rvec: np.ndarray, tvec: np.ndarray) -> np.ndarray:
     rotation, _ = cv2.Rodrigues(rvec)
     return (-rotation.T @ np.asarray(tvec, dtype=float).reshape(3, 1)).reshape(3)
 
-
-def _average_rotation(rotations: list[np.ndarray]) -> np.ndarray:
-    if not rotations:
-        raise ValueError("Cannot average an empty rotation set.")
-    accumulator = np.sum(np.asarray(rotations, dtype=float), axis=0)
-    u, _, vt = np.linalg.svd(accumulator)
-    rotation = u @ vt
-    if np.linalg.det(rotation) < 0:
-        u[:, -1] *= -1.0
-        rotation = u @ vt
-    return rotation
 
 def save_calibrations(
     calibrations: list[CameraCalibration],

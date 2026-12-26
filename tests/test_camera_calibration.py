@@ -1,0 +1,196 @@
+from __future__ import annotations
+
+import cv2
+import numpy as np
+import pytest
+
+from src import camera_calibration as cc
+
+PATTERN = (9, 6)
+SQUARE_M = 0.08
+# Four different phones: image size, focal length in pixels, lens distortion, frame rate, start in seconds.
+PHONES = {
+    "p1": ((1920, 1080), 1450.0, (0.10, -0.22, 0.0005, -0.0004, 0.0), 60.0, 0.0),
+    "p2": ((1920, 1080), 1620.0, (0.05, -0.10, 0.0, 0.0008, 0.0), 59.94, 0.313),
+    "p3": ((1280, 720), 1010.0, (-0.06, 0.05, -0.0006, 0.0, 0.0), 60.0, 0.847),
+    "p4": ((3840, 2160), 3050.0, (0.14, -0.35, 0.0003, 0.0003, 0.1), 30.0, 1.206),
+}
+BOARD = cc.checkerboard_object_points(PATTERN, SQUARE_M)
+BOARD_CENTRE = BOARD.mean(axis=0)
+
+
+def _intrinsic(name: str) -> np.ndarray:
+    (width, height), focal, _, _, _ = PHONES[name]
+    return np.array([[focal, 0.0, width / 2.0], [0.0, focal, height / 2.0], [0.0, 0.0, 1.0]])
+
+
+def _standing_at(angle_deg: float) -> tuple[np.ndarray, np.ndarray]:
+    """World to camera for a phone 5 m from the athlete's place, looking at it."""
+    angle = np.radians(angle_deg)
+    centre = np.array([5.0 * np.sin(angle), -1.3, -5.0 * np.cos(angle)])
+    forward = np.array([0.0, -1.0, 0.0]) - centre
+    forward /= np.linalg.norm(forward)
+    right = np.cross([0.0, 1.0, 0.0], forward)
+    right /= np.linalg.norm(right)
+    rotation = np.stack([right, np.cross(forward, right), forward])
+    return rotation, -rotation @ centre
+
+
+def _project(name: str, rotation: np.ndarray, translation: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    points, _ = cv2.projectPoints(
+        BOARD, cv2.Rodrigues(rotation)[0], translation, _intrinsic(name), np.array(PHONES[name][2])
+    )
+    return (points + rng.normal(0.0, 0.1, points.shape)).astype(np.float32)
+
+
+def _recorded_views(
+    angles: dict[str, float], groups: list[tuple[str, ...]], carried: set[int] = frozenset(), views_per_group: int = 6
+) -> dict[str, dict[int, tuple[float, np.ndarray]]]:
+    """Close views of every phone alone, then boards that only the phones of one group see."""
+    rng = np.random.default_rng(7)
+    views: dict[str, dict[int, tuple[float, np.ndarray]]] = {name: {} for name in angles}
+    instant = 0
+    for name in angles:
+        (width, _), focal, _, _, _ = PHONES[name]
+        for _ in range(12):
+            depth = 0.8 * focal / (0.6 * width)
+            tilt = cv2.Rodrigues(np.radians(rng.uniform(-30.0, 30.0, 3)))[0]
+            middle = np.array([rng.uniform(-0.12, 0.12), rng.uniform(-0.05, 0.05), depth])
+            views[name][instant] = (instant / 6.0, _project(name, tilt, middle - tilt @ BOARD_CENTRE, rng))
+            instant += 1
+    shared_index = 0
+    for _ in range(views_per_group):
+        for group in groups:
+            facing = np.degrees(np.angle(sum(np.exp(1j * np.radians(angles[name])) for name in group)))
+            turn = cv2.Rodrigues(np.array([0.0, np.radians(-facing + rng.uniform(-10.0, 10.0)), 0.0]))[0]
+            tilt = cv2.Rodrigues(np.radians([rng.uniform(-20.0, 20.0), 0.0, rng.uniform(-15.0, 15.0)]))[0]
+            place = np.array([rng.uniform(-0.9, 0.9), rng.uniform(-1.5, -0.8), rng.uniform(-0.9, 0.9)])
+            for name in group:
+                moved = place + (rng.normal(0.0, 0.15, 3) if shared_index in carried else 0.0)
+                rotation, translation = _standing_at(angles[name])
+                board = rotation @ turn @ tilt
+                shift = rotation @ (moved - turn @ tilt @ BOARD_CENTRE) + translation
+                views[name][instant] = (instant / 6.0, _project(name, board, shift, rng))
+            shared_index += 1
+            instant += 1
+    return views
+
+
+def _calibrate(monkeypatch: pytest.MonkeyPatch, views: dict, **kwargs) -> list:
+    monkeypatch.setattr(cc, "_video_fps", lambda name: PHONES[name][3])
+    monkeypatch.setattr(
+        cc, "collect_checkerboard_detections", lambda video_path, **_: (views[video_path], PHONES[video_path][0])
+    )
+    return cc.calibrate_multiview_cameras({name: name for name in views}, {}, PATTERN, SQUARE_M, **kwargs)
+
+
+def _position_errors_mm(calibrations: list, angles: dict[str, float], reference: str) -> list[float]:
+    first_rotation, first_translation = _standing_at(angles[reference])
+    errors = []
+    for calibration in calibrations:
+        rotation, translation = _standing_at(angles[calibration.camera_id])
+        true_centre = first_rotation @ (-rotation.T @ translation) + first_translation
+        centre = cc._camera_center_world(calibration.rotation_vector, calibration.translation_vector)
+        errors.append(float(np.linalg.norm(centre - true_centre) * 1000.0))
+    return errors
+
+
+AROUND = {"p1": -135.0, "p2": -45.0, "p3": 45.0, "p4": 135.0}
+
+
+def test_phones_around_the_athlete_are_linked_by_boards_only_two_of_them_see(monkeypatch) -> None:
+    views = _recorded_views(AROUND, [("p1", "p2"), ("p2", "p3"), ("p3", "p4")])
+    report: dict = {}
+
+    calibrations = _calibrate(monkeypatch, views, reference_camera_id="p2", diagnostics=report)
+
+    assert [calibration.camera_id for calibration in calibrations] == list(views)
+    assert [calibration.image_size for calibration in calibrations] == [PHONES[name][0] for name in views]
+    assert np.allclose(calibrations[1].translation_vector, 0.0)
+    assert max(_position_errors_mm(calibrations, AROUND, "p2")) < 15.0
+    for calibration in calibrations:
+        assert calibration.intrinsic_matrix[0, 0] == pytest.approx(PHONES[calibration.camera_id][1], rel=0.005)
+    assert report["shared_views_by_pair"]["p2-p1"] == 6
+    assert report["shared_views_by_pair"]["p1-p4"] == 0
+
+
+def test_boards_caught_while_carried_do_not_move_the_cameras(monkeypatch) -> None:
+    pairs = [("p1", "p2"), ("p2", "p3"), ("p3", "p4"), ("p4", "p1")]
+    views = _recorded_views(AROUND, pairs, carried={1, 6, 11, 16}, views_per_group=6)
+    report: dict = {}
+
+    calibrations = _calibrate(monkeypatch, views, diagnostics=report)
+
+    assert report["rejected_board_views"] >= 4
+    assert max(_position_errors_mm(calibrations, AROUND, "p1")) < 15.0
+
+
+def test_a_phone_that_shares_no_board_is_named(monkeypatch) -> None:
+    views = _recorded_views(AROUND, [("p1", "p2"), ("p2", "p3")])
+
+    with pytest.raises(ValueError, match="Not linked to p1 .*: p4"):
+        _calibrate(monkeypatch, views)
+
+
+def test_contradictory_positions_are_refused(monkeypatch) -> None:
+    views = _recorded_views(AROUND, [("p1", "p2"), ("p2", "p3"), ("p3", "p4")], carried=set(range(18)))
+    monkeypatch.setattr(cc, "_inconsistent_instants", lambda *_: set())
+
+    with pytest.raises(ValueError, match="disagree|could not be solved"):
+        _calibrate(monkeypatch, views)
+
+
+def _board_image(square_px: int, quarter_turns: int = 0) -> np.ndarray:
+    cols, rows = PATTERN[0] + 1, PATTERN[1] + 1
+    image = np.full(((rows + 2) * 24, (cols + 2) * 24), 235, np.uint8)
+    for row in range(rows):
+        for col in range(cols):
+            if (row + col) % 2 == 0:
+                image[(row + 1) * 24 : (row + 2) * 24, (col + 1) * 24 : (col + 2) * 24] = 25
+    size = (image.shape[1] * square_px // 24, image.shape[0] * square_px // 24)
+    small = np.rot90(cv2.resize(image, size, interpolation=cv2.INTER_AREA), quarter_turns)
+    canvas = np.full((480, 640), 120, np.uint8)
+    canvas[100 : 100 + small.shape[0], 150 : 150 + small.shape[1]] = small
+    return canvas
+
+
+def test_small_distant_squares_keep_their_own_corners() -> None:
+    corners = cc.detect_checkerboard(_board_image(10), PATTERN).reshape(6, 9, 2)
+
+    expected = np.stack(np.meshgrid(np.arange(9), np.arange(6)), axis=-1) * 10.0 + [150 + 19.5, 100 + 19.5]
+    assert np.abs(corners - expected).max() < 0.5
+
+
+def test_upside_down_board_is_numbered_from_the_same_square() -> None:
+    upright = cc.detect_checkerboard(_board_image(16), PATTERN).reshape(-1, 2)
+    upside_down = cc.detect_checkerboard(_board_image(16, quarter_turns=2), PATTERN).reshape(-1, 2)
+
+    assert upright[0, 0] < upright[-1, 0]
+    assert upside_down[0, 0] > upside_down[-1, 0]
+
+
+def test_every_phone_is_read_at_the_same_instants(monkeypatch) -> None:
+    def frames(name: str, stride: int = 1):
+        _, _, _, fps, _ = PHONES[name]
+        for index in range(int(4 * fps)):
+            yield index, index / fps, np.zeros((4, 4, 3), np.uint8)
+
+    monkeypatch.setattr(cc, "iter_video_frames", frames)
+    monkeypatch.setattr(cc, "_video_fps", lambda name: PHONES[name][3])
+    monkeypatch.setattr(cc, "detect_checkerboard", lambda gray, pattern: np.zeros((54, 1, 2), np.float32))
+    interval = 10 / 30.0
+
+    views = {
+        name: cc.collect_checkerboard_detections(name, PATTERN, interval, start_sec=phone[4])[0]
+        for name, phone in PHONES.items()
+    }
+
+    shared = set.intersection(*(set(found) for found in views.values()))
+    assert len(shared) >= 7
+    for name, found in views.items():
+        for instant, (seconds, _) in found.items():
+            assert abs(seconds - instant * interval) <= 0.5 / PHONES[name][3] + 1e-9
+    assert cc.shared_board_instants(views) == sorted(
+        instant for instant in set().union(*views.values()) if sum(instant in found for found in views.values()) >= 2
+    )
+    assert len(cc.shared_board_instants(views, sync_tolerance_sec=1e-6)) < len(cc.shared_board_instants(views))

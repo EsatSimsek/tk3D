@@ -279,6 +279,28 @@ Video, bildirdiği sondan 0,1 saniyeden daha önce okunamaz hâle gelirse analiz
 kareyi yazar, koşu başarısız işaretlenir. Kayıt bozuk ya da yarıda kesilmiştir, yeniden hazırlanmalıdır.
 Profildeki kameralar oturumdaki kameralarla ve videolarla aynı olmalıdır; karışık kamera reddedilir.
 
+### 6.2 Farklı telefon veya kameralarla kalibrasyon
+
+`scripts/calibrate_cameras.py` lensi, çözünürlüğü, kare hızı ve başlama anı farklı kameraları dama tahtası videosundan kalibre eder. Tahtayı
+bütün kameraların birlikte görmesi gerekmez; 1-2, 2-3, 3-4 gibi ikili görüşler zinciri kurmaya yeter (OpenCV `calibrateMultiview`).
+
+- Tahta 10 × 7 kare (9 × 6 iç köşe), düz, mat ve çevresi beyaz boşluklu olmalıdır. 5 metre için kare kenarı 5-8 cm önerilir; gerçek ölçü
+  `square_size_m` alanına, kendi kameranızın adı `world_origin_camera` alanına yazılır.
+- Her kameraya tahtayı ayrıca yakından, 15-20 farklı eğimde gösterin. Lens bu görüntülerden bulunur.
+- Sonra tahtayı hareket alanında gezdirin; her yerde yaklaşık 2 saniye sabit tutun. Her komşu çift için 8-10 farklı yer hedefleyin.
+- Kameralar arası başlama farkı oturum dosyasında `sync.offsets_sec` ile verilir.
+- `frame_stride`, en yavaş kameranın kare sayısıyla ölçülen ortak okuma aralığıdır.
+
+```powershell
+Set-Location "$env:USERPROFILE\Desktop\tk3D"
+.\.venv312\Scripts\python.exe scripts\calibrate_cameras.py --session "<oturum.yaml>" --config "<kalibrasyon_ayari.yaml>"
+```
+
+Çıktı `outputs\<session_id>\calibration\` altındadır. `calibration_report.json` içindeki `camera_positions` her çiftin kaç ortak görüntüye
+dayandığını ve kaç görüntünün tutarsız olduğu için atıldığını yazar. Zincire bağlanamayan kamera adıyla bildirilir; kamera yerleri ortak
+görüntülerle 5 pikselden fazla çelişirse `cameras.json` yazılmaz. Eksenler referans kameraya göredir; yerin yönü ayrıca ölçülmez.
+Yöntem benzetimle sınandı, gerçek telefon kaydıyla henüz denenmedi.
+
 ## 7. Mevcut doğrulanmış pose ile Poomsae analizi
 
 Bu komut paketle gelen referans pose'u kullanır; ViTPose inference'ı yeniden
