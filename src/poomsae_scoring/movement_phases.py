@@ -570,6 +570,9 @@ LEVEL_BANDS = (("low", -np.inf, 0.35), ("middle", 0.45, 1.15), ("high", 1.35, np
 # A front kick raises the ankle; a step does not come near this share of the leg length.
 KICK_RAISE_LEG_SHARE = 0.45
 KICK_SCORE = (1.0, -3.0)
+# A walking or front stance ends with both feet down. A part that ends with a foot still
+# at kicking height is the middle of a kick, whatever else it looks like.
+FOOT_IN_AIR_PENALTY = 14.0
 LEAD_FOOT_MARGIN_M = 0.08
 ACTIVE_HAND_MARGIN_M = 0.08
 SPLIT_VALLEY_RATIO = 0.6
@@ -784,7 +787,8 @@ def align_sequence(cues: list[dict[str, Any]], movements: list[dict[str, Any]]) 
     keeps it by ``PERFORMED_MARGIN``; the boundaries then come from the reading
     without it. Otherwise the boundaries are those of the plain alignment and a close
     call is reported as ``unclear``. ``movement_indices`` names the movement of each
-    group.
+    group. Where the two readings end a movement at different atoms, the boundaries stay
+    those of the plain alignment and ``unclear_boundary_indices`` names the movement.
 
     The recording may also start in the middle of the form. The athlete then first
     stands in the ready stance, or still faces the way of the movement before. That
@@ -808,6 +812,8 @@ def align_sequence(cues: list[dict[str, Any]], movements: list[dict[str, Any]]) 
                 known = [peak for peak in peaks if peak is not None]
                 if known and (peaks[-1] is None or peaks[-1] < STRIKE_SHARE * max(known)):
                     value -= STRIKE_PENALTY
+            if cues[high].get("foot_in_air") and expected[position]["lead_foot"] is not None:
+                value -= FOOT_IN_AIR_PENALTY
             if presence:
                 cue, wanted = cues[high], expected[position]
                 height = None if wanted["level"] is None or cue.get("level") is None else cue["level"] == wanted["level"]
@@ -882,6 +888,10 @@ def align_sequence(cues: list[dict[str, Any]], movements: list[dict[str, Any]]) 
 
     rival = next((row for row in endings[1:] if reading(row) != reading(best)), None)
     margin = None if rival is None else round(best[0] - rival[0], 3)
+    # The two readings weigh different evidence. A movement they end at different atoms may
+    # sit on its neighbour's motion: that is said, not settled.
+    careful_ends = {index: group[1] for index, group in zip(presence_best[2], presence_best[3], strict=True)}
+    unclear_boundaries = [index for index, group in zip(best[2], best[3], strict=True) if careful_ends.get(index) != group[1]]
     mismatches = sum(check[key]["status"] == "mismatch" for check in best[4] for key in ("heading", "lead_foot", "active_hand"))
     status = ("ambiguous_alignment" if margin is not None and margin < AMBIGUITY_MARGIN
               else "cue_consistent_sequence" if mismatches == 0 else "sequence_with_cue_mismatch")
@@ -899,13 +909,14 @@ def align_sequence(cues: list[dict[str, Any]], movements: list[dict[str, Any]]) 
         "movement_indices": list(best[2]),
         "omitted_movement_indices": sorted(index for index in omitted if index < best[2][-1]),
         "movement_presence": [row for row in presence if row["movement_index"] <= best[2][-1]],
+        "unclear_boundary_indices": unclear_boundaries,
         "typical_motion_run_frames": typical_run,
         "atom_groups": [list(group) for group in best[3]],
         "cue_mismatches": mismatches,
         "cue_checks": best[4],
         "weights": {"heading": HEADING_SCORE, "cue": CUE_SCORE, "assign_bonus": ASSIGN_BONUS,
                     "skip_penalty": SKIP_PENALTY, "merge_penalty": MERGE_PENALTY, "omit_penalty": OMIT_PENALTY, "late_start_penalty": LATE_START_PENALTY,
-                    "chamber_penalty": CHAMBER_PENALTY, "kick": KICK_SCORE},
+                    "chamber_penalty": CHAMBER_PENALTY, "kick": KICK_SCORE, "foot_in_air_penalty": FOOT_IN_AIR_PENALTY},
     }
 
 

@@ -113,6 +113,7 @@ def build_automatic_segmentation_diagnostics(
                 s["movement_id"] for s in detection["segments"] if s["end_moment"].get("range", {}).get("timing") == "uncertain"],
             "not_found_movement_ids": [key for key, row in detection["movement_presence"].items() if row["status"] == "not_found"],
             "unclear_movement_ids": [key for key, row in detection["movement_presence"].items() if row["status"] == "unclear"],
+            "unclear_boundary_ids": [s["movement_id"] for s in detection["segments"] if s["boundary_status"] == "unclear"],
             "start_boundary_mae_frames": comparison["summary"]["start_boundary_mae_frames"],
             "end_boundary_mae_frames": comparison["summary"]["end_boundary_mae_frames"],
             "phase_anchor_mae_frames": comparison["summary"]["phase_anchor_mae_frames"],
@@ -244,6 +245,7 @@ def detect_automatic_segments(
         cue["hold_observed"] = evidence["status"] == "hold_observed"
         cue["raised_foot"] = raised_foot(
             observed, int(cues[-1]["completion_frame"]) if cues else 0, int(completion_frame))
+        cue["foot_in_air"] = raised_foot(observed, int(completion_frame), int(completion_frame)) is not None
         cues.append(cue)
     if not episode_rows:
         groups, selection = [], {"status": "no_motion_episode"}
@@ -262,6 +264,7 @@ def detect_automatic_segments(
         movements[row["movement_index"]]["movement_id"]: {key: row[key] for key in ("status", "margin_to_opposite")}
         for row in selection.get("movement_presence", [])
     }
+    unclear_boundaries = {movements[index]["movement_id"] for index in selection.get("unclear_boundary_indices", [])}
     selection["selected_candidate_episode_ids"] = [index for low, high in groups for index in range(low, high + 1)]
 
     # Movement starts: the onset of the rise out of the stillest frame after the
@@ -328,6 +331,7 @@ def detect_automatic_segments(
                 "phase_evidence": phase_evidence,
                 "identity_checks": checks,
                 "presence": presence.get(movement["movement_id"]),
+                "boundary_status": "unclear" if movement["movement_id"] in unclear_boundaries else "readings_agree",
                 "direction_check": None if checks is None else checks["heading"],
                 "alignment_status": selection["status"],
                 "confidence": confidence,
@@ -686,7 +690,7 @@ def build_segmentation_timeline(
     """MovementTimeline from the stand-alone detector, for the rules to read.
 
     Labels are ``automatic`` and every segment is ``provisional`` (``ambiguous`` when
-    its heading contradicts the spec), so the timeline stays unreviewed: rule results
+    its heading contradicts the spec or its place is unclear), so the timeline stays unreviewed: rule results
     remain review candidates and no deduction is authorised.
     """
     spec = validate_poomsae_spec(poomsae_spec)
@@ -718,6 +722,7 @@ def build_segmentation_timeline(
     for segment in detected:
         check = (segment.get("direction_check") or {}).get("status")
         unclear = (segment.get("presence") or {}).get("status") == "unclear"
+        misplaced = segment.get("boundary_status") == "unclear"
         not_seen = (segment.get("end_moment") or {}).get("status") == "not_seen"
         segments.append({
             "sequence_index": int(segment["sequence_index"]),
@@ -726,7 +731,7 @@ def build_segmentation_timeline(
             "end_frame": int(segment["end_frame"]),
             "anchors": {phase: int(frame) for phase, frame in segment["anchors"].items() if frame is not None},
             "confidence": float(segment["confidence"]),
-            "label_status": "ambiguous" if check == "mismatch" or unclear or not_seen or recording_start == "unclear" else "provisional",
+            "label_status": "ambiguous" if check == "mismatch" or unclear or misplaced or not_seen or recording_start == "unclear" else "provisional",
             **({"end_moment": "not_seen"} if not_seen else {}),
         })
     timeline = {

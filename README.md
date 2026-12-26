@@ -387,6 +387,9 @@ kaçabilir; program bunu elin bittiği yükseklikten (alt blok, yumruk, yüz blo
 söyler; hazır duruşu ve yön kuralları ölçülmez. Yalnız birkaç hareket varsa "başlangıç
 belirsiz" yazabilir: adları videoda kontrol edin. En iyisi kaydı hazır duruşundan başlatmaktır.
 
+Bir hareketin yerini iki ayrı okuma farklı bulursa "yeri şüpheli" yazılır: hareket komşusuyla karışmış olabilir,
+videoda kontrol edin. Uyarı her hatayı yakalamaz.
+
 Tekniğin bittiği anda el birkaç kare görünmezse o hareket "bitiş anı görülemedi" diye
 yazılır ve tekme dışındaki kuralları ölçülmez; yanlış anda okunan kural yanlış hata verirdi.
 

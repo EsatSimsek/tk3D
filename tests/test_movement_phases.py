@@ -162,6 +162,47 @@ def test_alignment_reports_a_cue_contradiction() -> None:
     assert info["cue_checks"][0]["lead_foot"]["status"] == "mismatch"
 
 
+def _kick_and_block(foot_in_air: bool):
+    """A kick, the punch after it, the chamber of the next block and that block."""
+    movements = [
+        {"movement_id": "M01", "direction": "initial_left", "stance": "right_ap_seogi",
+         "techniques": [{"technique_id": "ap_chagi", "side": "right"}, {"technique_id": "momtong_jireugi", "side": "right"}]},
+        {"movement_id": "M02", "direction": "initial_left", "stance": "right_ap_seogi",
+         "techniques": [{"technique_id": "eolgul_makki", "side": "right"}]},
+    ]
+    cues = [
+        {**_cue(90.0, 0.0, "right", None), "foot_in_air": foot_in_air},  # the kick: its foot is in front
+        _cue(90.0, 90.0, None, "right"),                                 # the punch, front foot not read
+        _cue(90.0, 90.0, "right", "right"),                              # the block
+    ]
+    return cues, movements
+
+
+def test_a_movement_does_not_end_while_its_kicking_foot_is_in_the_air() -> None:
+    # Without the foot the punch is handed to the next movement.
+    groups, _info = align_sequence(*_kick_and_block(False))
+    assert groups[0] == (0, 0)
+    groups, info = align_sequence(*_kick_and_block(True))
+    assert groups == [(0, 1), (2, 2)]
+    assert info["unclear_boundary_indices"] == []
+
+
+def test_a_movement_the_two_readings_end_at_different_parts_is_named() -> None:
+    movements = [{"movement_id": f"M0{index}", "direction": "initial_left", "stance": "left_ap_seogi",
+                  "techniques": [{"technique_id": technique, "side": "left"}]}
+                 for index, technique in ((1, "momtong_jireugi"), (2, "arae_makki"))]
+    # The second part ends at punch height and runs on: it is the chamber of the low block,
+    # and only the careful reading sees that.
+    cues = [
+        {**_cue(90.0, 0.0, None, "left"), "level": "middle"},
+        {**_cue(90.0, 90.0, "left", "left"), "level": "low", "continues_into_next": True},
+        {**_cue(90.0, 90.0, "left", "left"), "level": "low"},
+    ]
+    groups, info = align_sequence(cues, movements)
+    assert groups[0] == (0, 1)
+    assert info["unclear_boundary_indices"] == [0]
+
+
 def test_heading_reads_shoulders_then_hips() -> None:
     pose = np.repeat(_base_pose()[None], 10, axis=0)
     assert abs(heading_deg(pose, 5)) < 1e-6
@@ -267,6 +308,7 @@ def test_automatic_timeline_names_a_movement_that_was_not_found() -> None:
     binding = {"session_id": "s1", "run_id": "r1", "pose_file": "pose.json", "pose_file_sha256": "0" * 64}
     report = _gap_report()
     report["segments"][2]["presence"] = {"status": "unclear", "margin_to_opposite": 1.0}
+    report["segments"][1]["boundary_status"] = "unclear"
     timeline = build_segmentation_timeline(report, spec, source_binding=binding, timeline_id="auto-gap")
     coverage = timeline["coverage"]
     assert coverage["not_found_movement_ids"] == ["M03"]
@@ -276,6 +318,8 @@ def test_automatic_timeline_names_a_movement_that_was_not_found() -> None:
     assert [segment["sequence_index"] for segment in timeline["segments"]] == [1, 2, 4]
     # A movement whose presence is a close call is never a plain proposal.
     assert timeline["segments"][2]["label_status"] == "ambiguous"
+    # Neither is one that may sit on its neighbour's motion.
+    assert [segment["label_status"] for segment in timeline["segments"][:2]] == ["provisional", "ambiguous"]
     # A gap must be named; a cut-off end must not be.
     unnamed = {**timeline, "coverage": {key: value for key, value in coverage.items() if key != "not_found_movement_ids"}}
     with pytest.raises(ScoringContractError, match="not_found_movement_ids"):
@@ -356,8 +400,10 @@ def test_review_page_lists_a_not_found_and_an_unclear_movement() -> None:
               "reference_comparison": {"movements": []},
               "movement_presence": {"M01": {"status": "performed"}, "M02": {"status": "unclear"},
                                     "M03": {"status": "not_found"}, "M04": {"status": "performed"}}}
+    report["segments"][0]["boundary_status"] = "unclear"
     _stat, section = _automatic_segmentation_html(report, 60.0)
     assert "M02 · yapılıp yapılmadığı belirsiz" in section
+    assert "M01 · yeri şüpheli" in section and "M04 · yeri" not in section
     assert section.index("<code>M02") < section.index("<code>M03") < section.index("<code>M04")
     assert "Bulunamadı: yapılmamış olabilir" in section
 

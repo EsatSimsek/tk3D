@@ -844,6 +844,7 @@ def _build_summary(
             "end_moment_not_seen_ids": automatic_summary.get("end_moment_not_seen_ids", []),
             "end_moment_uncertain_ids": automatic_summary.get("end_moment_uncertain_ids", []),
             "unclear_movement_ids": automatic_summary.get("unclear_movement_ids", []),
+            "unclear_boundary_ids": automatic_summary.get("unclear_boundary_ids", []),
         },
         "results": {
             "result_kind": "technique_rule_review_candidates",

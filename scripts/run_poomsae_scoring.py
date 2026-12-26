@@ -121,6 +121,11 @@ def _print_summary(summary: dict[str, Any], summary_path: Path) -> None:
             "Yapılıp yapılmadığından emin olunamayan hareket (videoda kontrol edin): "
             + ", ".join(coverage["unclear_movement_ids"])
         )
+    if coverage.get("unclear_boundary_ids"):
+        print(
+            "Yeri şüpheli hareket (komşu hareketle karışmış olabilir, videoda kontrol edin): "
+            + ", ".join(coverage["unclear_boundary_ids"])
+        )
     print(
         "WholeBody ölçüm kapsamı: "
         f"{results['wholebody_measurable_metric_count']}/{results['wholebody_thresholded_metric_count']}"
