@@ -3,7 +3,9 @@
 The analysed run's raw ViTPose 2D keypoints are perturbed with noise measured
 from the same recording (size per score band, temporal and spatial correlation),
 and its 3D stage and the rule run's chain are replayed. The unperturbed replay
-must reproduce both runs exactly before any replicate is drawn.
+must reproduce both runs exactly before any replicate is drawn. Without
+``--rules-run`` the newest completed rule run of the pose that used the current
+rule catalogue is replayed; a run with other rules is replayed only when named.
 
 With ``--reframed`` the replicates are not drawn: the pose model reads the same video
 again with the crop around the athlete moved, resized or turned a little, and every
@@ -39,25 +41,28 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src.artifact_contracts import load_run_bound_main_3d_artifact  # noqa: E402
+from src.poomsae_scoring.technique_rules import load_technique_rules  # noqa: E402
 from src.reframed_pose2d import FRAMINGS, build_estimator, load_reframed, read_reframed, run_videos  # noqa: E402
 from src.rule_stability import (  # noqa: E402
     GROUPS,
     DepthPatchCache,
     build_depth_patch_cache,
     estimate_noise_model,
+    latest_rule_run,
     load_raw_pose2d,
     load_replay_context,
     load_rule_chain,
     perturb_raw_pose2d,
     replay_3d,
     run_rule_chain,
+    same_rules,
     summarize_allowances,
     summarize_replicates,
 )
 from src.run_outputs import initialize_run_state, mark_run_completed, mark_run_failed, mark_run_running  # noqa: E402
 
 DEFAULT_POSE_RUN = "outputs/poomsae_1_zed2i_20260731_trimmed/runs/restore-refined-calibration-20261113-01"
-DEFAULT_RULES_RUN = "outputs/poomsae_1_zed2i_20260731_trimmed/runs/complete-rules-20261201-02"
+CATALOGUE = "config/scoring/technique_rules/taegeuk_1_technique_rules_v1.yaml"
 SUMMARY_FIELDS = (
     "mode", "movement_id", "rule_id", "baseline_state", "baseline_value", "replicates", "same_state_fraction",
     "state_counts", "value_p05", "value_median", "value_p95",
@@ -70,7 +75,7 @@ _WORKER: dict[str, Any] = {}
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--pose-run", default=DEFAULT_POSE_RUN, help="Run whose 3D stage is replayed.")
-    parser.add_argument("--rules-run", default=DEFAULT_RULES_RUN, help="Run whose rule chain is replayed.")
+    parser.add_argument("--rules-run", help="Run whose rule chain is replayed (default: the newest one with the current catalogue).")
     parser.add_argument("--run-id", required=True, help="New, unique output run id.")
     parser.add_argument("--replicates", type=int, default=100)
     parser.add_argument("--workers", type=int, default=4)
@@ -89,9 +94,9 @@ def main() -> None:
     _below_normal_priority()
 
     pose_run = _resolve(args.pose_run)
-    rules_run = _resolve(args.rules_run)
     pose_path = pose_run / "json" / "vitpose_session_3d.json"
     pose, _ = load_run_bound_main_3d_artifact(pose_path)
+    rules_run, args.rules_run_catalogue = _select_rules_run(args.rules_run, pose["session_id"], _sha256(pose_path))
     rules_report = json.loads((rules_run / "json" / "technique_rules_report.json").read_text(encoding="utf-8"))
     if rules_report["bindings"]["pose"]["sha256"] != _sha256(pose_path):
         raise SystemExit("The rule run was not computed from this pose run's 3D artifact.")
@@ -110,6 +115,28 @@ def main() -> None:
         raise
     mark_run_completed(output, session_id, args.run_id)
     print(output)
+
+
+def _select_rules_run(requested: str | None, session_id: str, pose_sha256: str) -> tuple[Path, dict[str, Any]]:
+    """The rule run to replay and how its catalogue compares with the current one."""
+    current = load_technique_rules(_resolve(CATALOGUE))
+    if requested:
+        run = _resolve(requested)
+    else:
+        run = latest_rule_run(ROOT / "outputs" / session_id / "runs", pose_sha256, current)
+        if run is None:
+            raise SystemExit(
+                f"No completed rule run of this pose uses the current rule catalogue ({current['version']}). "
+                "Run tk3d-poomsae on it first, or name an older run with --rules-run."
+            )
+    used = load_technique_rules(run / "config" / "technique_rule_catalogue.yaml")
+    comparison = {"rules_run": run.name, "version": used["version"], "current_version": current["version"],
+                  "same_rules_as_current": same_rules(used, current)}
+    print(f"Rule run: {run.name} (catalogue {used['version']})", flush=True)
+    if not comparison["same_rules_as_current"]:
+        print(f"WARNING: this run used other rules than the current catalogue ({current['version']}); "
+              "the results describe those older rules.", flush=True)
+    return run, comparison
 
 
 def _run(args: argparse.Namespace, pose_run: Path, rules_run: Path, pose: dict[str, Any], output: Path) -> None:
@@ -352,6 +379,7 @@ def _summarize(
         "seed": args.seed,
         "noise_scale": args.noise_scale,
         "seconds": seconds,
+        "rule_catalogue": args.rules_run_catalogue,
         "replay_verification": {key: verification[key] for key in ("passed", "keypoint_max_abs_difference_m")},
         "noise_model": "json/noise_model.json",
         "pipeline_diagnostics": _diagnostic_summary(replicates),

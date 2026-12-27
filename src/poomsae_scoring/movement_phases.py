@@ -7,8 +7,10 @@ quality-gated speed signals of ``prepare_fixation_signals``:
   two techniques (first frame of the final rise to the movement's motion peak);
 * turn: the pelvis yaw rotation burst begins;
 * step: the speed burst of the foot that changes position begins;
-* weight transfer: the hip-midpoint translation burst after the turn has ended begins
-  (the midpoint does not move when the pelvis only rotates);
+* weight transfer: the stepping foot has landed and the turn has ended; without a
+  measured landing, the hip-midpoint translation burst after the turn begins (the
+  midpoint does not move when the pelvis only rotates);
+* kick, its highest point, rechamber and landing: read from the kicking ankle's height;
 * execution: the active hand's final strike/block is at its fastest (pelvis-relative
   speed peak of its final acceleration). The rules read the technique here, while it
   is being executed; the start of that acceleration is kept as evidence;
@@ -22,11 +24,13 @@ flows into a large one therefore starts the phase, instead of the moment the
 large motion becomes dominant. Both fractions are engineering defaults fixed
 before comparing with any label; they are not fitted to the reference timeline.
 
-The movement identity is checked without labels: the heading at each technique
-completion, relative to the ready stance before the first movement, must match the
-PoomsaeSpec direction. Relative to the ready stance, not to the previous movement:
-blocks and punches twist the torso in opposite directions (about 15-30 degrees),
-which a movement-to-movement change would add up.
+The movement identity is found without labels: ``align_sequence`` maps the motion parts
+onto the PoomsaeSpec in order, by three cues at each technique completion: the heading,
+the front foot and the finishing hand. Whether a movement was performed at all also reads
+kicks, the hand's final height and the pace of the motion. The heading is relative to the
+ready stance before the first movement, not to the previous movement: blocks and punches
+twist the torso in opposite directions (about 15-30 degrees), which a
+movement-to-movement change would add up.
 """
 
 from __future__ import annotations

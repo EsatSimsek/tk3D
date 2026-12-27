@@ -1,20 +1,26 @@
 from __future__ import annotations
 
+import json
+from copy import deepcopy
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 import yaml
 
+import scripts.analyze_rule_stability as stability_script
 import src.rule_stability as stability
 import src.zed_depth_fusion as fusion
 from src.data_structures import COCO_WHOLEBODY_KEYPOINTS, CameraCalibration, PersonPose2D
+from src.poomsae_scoring.technique_rules import load_technique_rules
 from src.rule_stability import (
     CLUSTERS,
     GROUPS,
     SCORE_BANDS,
     DepthPatchCache,
     build_depth_patch_cache,
+    latest_rule_run,
     perturb_raw_pose2d,
     summarize_replicates,
 )
@@ -252,3 +258,60 @@ def test_summary_reports_how_often_the_unperturbed_result_survives() -> None:
     assert events["M01:as_01"]["fraction"] == 0.75 and events["M01:as_01"]["in_baseline"]
     assert events["M01:g_03"]["fraction"] == 0.25 and not events["M01:g_03"]["in_baseline"]
     assert summary["fixations"]["M01"]["unchanged_fraction"] == 0.5
+
+
+CATALOGUE_PATH = Path(__file__).resolve().parents[1] / "config/scoring/technique_rules/taegeuk_1_technique_rules_v1.yaml"
+
+
+def _rule_run(runs: Path, name: str, updated_at: str, catalogue: dict, *, pose="pose-a", status="completed", label="automatic") -> Path:
+    root = runs / name
+    (root / "json").mkdir(parents=True)
+    (root / "config").mkdir()
+    (root / "json" / "technique_rules_report.json").write_text(
+        json.dumps({"bindings": {"pose": {"sha256": pose}}}), encoding="utf-8")
+    (root / "run_state.json").write_text(json.dumps({"status": status, "updated_at": updated_at}), encoding="utf-8")
+    (root / "config" / "movement_timeline.yaml").write_text(yaml.safe_dump({"label_source": label}), encoding="utf-8")
+    (root / "config" / "technique_rule_catalogue.yaml").write_text(yaml.safe_dump(catalogue, allow_unicode=True), encoding="utf-8")
+    return root
+
+
+def _with_other_limit(catalogue: dict) -> dict:
+    changed = deepcopy(catalogue)
+    next(rule for rule in changed["rules"] if rule["id"] == "AS-03")["check"]["limits"] = [35.0]
+    return changed
+
+
+def test_the_newest_rule_run_with_the_current_rules_is_found(tmp_path) -> None:
+    raw = yaml.safe_load(CATALOGUE_PATH.read_text(encoding="utf-8"))
+    current = load_technique_rules(CATALOGUE_PATH)
+    reworded = {**deepcopy(raw), "version": "1.0.0"}
+    reworded["rules"][0]["correct"] = "Başka bir anlatım."
+    _rule_run(tmp_path, "older", "2026-12-01", raw)
+    expected = _rule_run(tmp_path, "reworded", "2026-12-02", reworded)
+    # Each of these is newer, but cannot stand for the current rules of this pose.
+    _rule_run(tmp_path, "other-limit", "2026-12-03", _with_other_limit(raw))
+    _rule_run(tmp_path, "other-pose", "2026-12-04", raw, pose="pose-b")
+    _rule_run(tmp_path, "failed", "2026-12-05", raw, status="failed")
+    _rule_run(tmp_path, "hand-labelled", "2026-12-06", raw, label="manual")
+    _rule_run(tmp_path, "unreadable", "2026-12-07", {"rules": []})
+    assert latest_rule_run(tmp_path, "pose-a", current) == expected
+    assert latest_rule_run(tmp_path, "pose-c", current) is None
+
+
+def test_a_named_run_with_other_rules_is_said_and_a_missing_default_stops(tmp_path, monkeypatch, capsys) -> None:
+    raw = yaml.safe_load(CATALOGUE_PATH.read_text(encoding="utf-8"))
+    runs = tmp_path / "outputs" / "session" / "runs"
+    older = _rule_run(runs, "older", "2026-12-01", _with_other_limit(raw))
+    monkeypatch.setattr(stability_script, "ROOT", tmp_path)
+    monkeypatch.setattr(stability_script, "CATALOGUE", str(CATALOGUE_PATH))
+    with pytest.raises(SystemExit, match="No completed rule run"):
+        stability_script._select_rules_run(None, "session", "pose-a")
+
+    run, comparison = stability_script._select_rules_run(str(older), "session", "pose-a")
+    assert run == older and comparison["same_rules_as_current"] is False
+    assert "WARNING" in capsys.readouterr().out
+
+    newest = _rule_run(runs, "newest", "2026-12-02", raw)
+    run, comparison = stability_script._select_rules_run(None, "session", "pose-a")
+    assert run == newest and comparison["same_rules_as_current"] is True
+    assert "WARNING" not in capsys.readouterr().out

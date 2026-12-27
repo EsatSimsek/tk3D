@@ -916,6 +916,47 @@ class RuleChain:
     camera_centres: np.ndarray | None = None
 
 
+def same_rules(first: dict[str, Any], second: dict[str, Any]) -> bool:
+    """Whether two catalogues give the same results; texts and source notes may differ."""
+    def deciding(catalogue: dict[str, Any]) -> tuple[Any, ...]:
+        return (
+            catalogue["quality_gates"],
+            {key: movement["direction"] for key, movement in catalogue["movements"].items()},
+            {rule["id"]: (rule["applies_to"], rule["error_group"], rule["check"]) for rule in catalogue["rules"]},
+        )
+
+    return deciding(first) == deciding(second)
+
+
+def latest_rule_run(runs_root: str | Path, pose_sha256: str, catalogue: dict[str, Any]) -> Path | None:
+    """The newest completed rule run of this pose that used the rules of ``catalogue``.
+
+    Only runs with an automatic timeline count, because the replay segments the pose again.
+    """
+    from src.poomsae_scoring.contracts import ScoringContractError, load_yaml_mapping
+    from src.poomsae_scoring.technique_rules import load_technique_rules
+
+    completed = []
+    for report in Path(runs_root).glob("*/json/technique_rules_report.json"):
+        root = report.parents[1]
+        state_path = root / "run_state.json"
+        state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.is_file() else {}
+        if state.get("status") == "completed":
+            completed.append((str(state.get("updated_at")), root))
+    for _, root in sorted(completed, reverse=True):
+        report = json.loads((root / "json" / "technique_rules_report.json").read_text(encoding="utf-8"))
+        if report["bindings"]["pose"]["sha256"] != pose_sha256:
+            continue
+        timeline = load_yaml_mapping(root / "config" / "movement_timeline.yaml", label="movement timeline")
+        try:
+            rules = load_technique_rules(root / "config" / "technique_rule_catalogue.yaml")
+        except ScoringContractError:
+            continue  # an old catalogue the loader no longer accepts
+        if timeline.get("label_source") == "automatic" and same_rules(rules, catalogue):
+            return root
+    return None
+
+
 def load_rule_chain(rules_run_root: str | Path) -> RuleChain:
     from src.poomsae_scoring import load_movement_timeline, load_poomsae_spec
     from src.poomsae_scoring.direction_reference import DEFAULT_CONFIG_PATH, load_direction_reference_config

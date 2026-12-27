@@ -9,7 +9,7 @@ olan video, SVO2 ve model dosyaları GitHub'a konmaz. Projeyi paylaşan kişiden
 ayrıca `TK3D_PAYLASIM_PAKETI` klasörünü almanız gerekir.
 
 > TK3D resmî veya hakem-kalibre edilmiş bir poomsae puanı üretmez. Mevcut
-> çıktı; ölçüm, teknik teşhis ve insan inceleme desteğidir. Faz onayı olmayan
+> çıktı; ölçüm, kural sonucu ve insan inceleme desteğidir. Faz onayı olmayan
 > ölçümler kesintiye dönüştürülmez ve toplam puan `null` kalır.
 
 ## 1. Doğrulanmış çalışma ortamı
@@ -498,7 +498,7 @@ videoda kontrol edin. Uyarı her hatayı yakalamaz.
 Tekniğin bittiği anda el birkaç kare görünmezse o hareket "bitiş anı görülemedi" diye
 yazılır ve tekme dışındaki kuralları ölçülmez; yanlış anda okunan kural yanlış hata verirdi.
 
-Poomsae workflow'u ölçümler, otomatik segmentasyon önerileri, teknik teşhisler,
+Poomsae workflow'u ölçümler, otomatik segmentasyon önerileri, kural sonuçları,
 işaretli video ve HTML inceleme ekranı üretir. Bunlar resmî hakem puanı değildir.
 
 İnceleme ekranındaki **Otomatik sabitleme incelemesi** bölümünde bütün hareket
@@ -846,8 +846,9 @@ Write-Host "Rapor: $((Resolve-Path "outputs\picture_second_reading\$stamp\karsil
 ### Otomatik bölütleme tezgahı
 
 Poomsae tanımındaki tüm hareketleri, olay kareleri yapı gereği bilinen sentetik bir
-sporcuyla 8 zorluk senaryosunda (gürültü, veri kaybı, kayıt başında rastgele
-hareket, uzun duraklama, duraklamasız akış, tempo değişimi, yarıda kesilen kayıt)
+sporcuyla 10 senaryoda (temiz form, gürültü, veri kaybı, kayıt başında rastgele
+hareket, uzun duraklama, duraklamasız akış, tempo değişimi, yarıda kesilen kayıt, atlanan
+M05, atlanan M13)
 çalıştırıp otomatik sınırları gerçek karelerle karşılaştırır. Sentetik veridir;
 gerçek kayıt doğruluğu iddiası değildir.
 
@@ -928,8 +929,10 @@ Write-Host "Çıktı: $((Resolve-Path 'outputs\poomsae_1_zed2i_20260731_trimmed\
 ```
 
 `--depth-cache` verilmezse önbellek bu koşunun `depth_cache\` klasörüne yazılır
-(yaklaşık 630 MB). Varsayılan girdiler `restore-refined-calibration-20261113-01` 3B
-koşusu ve `complete-rules-20261201-02` kural koşusudur. Çıktılar şunlardır:
+(yaklaşık 630 MB). Varsayılan 3B koşusu `restore-refined-calibration-20261113-01`dir. Kural
+koşusu verilmezse aynı pozdan üretilmiş, güncel kural kataloğunu kullanan en yeni tamamlanmış koşu
+kendiliğinden seçilir ve adı yazılır; böyle bir koşu yoksa betik durur. `--rules-run` ile kuralları farklı,
+eski bir koşu verilirse betik uyarır ve bunu özet dosyadaki `rule_catalogue` alanına yazar. Çıktılar şunlardır:
 
 - `json\replay_verification.json`
 - `json\noise_model.json`

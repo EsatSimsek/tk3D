@@ -4,8 +4,8 @@
 # Rules, limits, decision states and directions are NOT repeated here: they come from
 # the rule catalogue and the PoomsaeSpec, so the documents cannot drift from the code.
 schema_version: 1
-edition: 10
-date: 13 Aralık 2026
+edition: 11
+date: 27 Aralık 2026
 form: {edition: 4, date: 10 Aralık 2026}
 poomsae_title: Taegeuk 1 (Taegeuk Il Jang)
 
@@ -61,6 +61,8 @@ presentation:
     - Cansız hareket; küçük ara hareketler; tekdüze ritim; bakış, kihap veya özgüvenin eksik kalması.
 
 changes:
+  - [Okundu (11), "USATKD 2026", "ABD Taekwondo'nun 1 Ağustos 2026 kurallarının aslı okundu; önceki sürümler yalnız arama özeti diyordu. Duruş, açı ya da mesafe için ölçü vermiyor. Hiçbir kural, sınır ya da sonuç değişmedi."]
+  - [Düzeltildi (11), "AG-07", "Metni K-04'e gönderiyordu ama karar listesi boştu; K-04 eklendi. Kural yine ölçülmüyor."]
   - [Düzeltildi (10), "MA-06, EM-03", "Hiçbir zaman hata gösteremeyen iki sınır kaldırıldı. MA-06'da ölçüm payıyla sınır 103° oluyordu; bilek bu kadar bükülmez, kural artık yalnız ölçüyor. EM-03'te bileğin alna çok yakın olması hiç aday olamıyordu; kural artık yalnız fazla uzak bileği denetliyor. 26 resimli hatanın 24'ü denetleniyor. Artık bir test, iki taraflı her sınırın iki tarafını da gerçekçi bir hatayla deniyor."]
   - [Düzeltildi (10), "AM-03, SQ-10, JR-09, AC-03, G-06, HZ-05", "Yalnız yazılar değişti. SQ-10'un hedefi sistemin kullandığı 0,2 sn sınırını da yazıyor. JR-09 ve AC-03'ün yüzdesinin yol uzunluğuna göre olduğu belirtildi. AM-03'ün alçak tarafı yalnız “sınırda” olabiliyor."]
   - [Değişti (9), Uzman formu, "Form 4. sürüm. Sistemin sapma gösterdiği 16 kuralın sınırları (dizler, ön ayak, bilek, avuç, çekilen yumruk, an-makki bitişi, tekmede diz ve gövde, baş eğimi, el–ayak zamanlaması) artık soruluyor; sorularda sistemin sayıları yazmıyor. C bölümünde 19 soru var, soru numaraları değişti. Formun videoları formdaki kamera adıyla ve köşede süre yazılı olarak üretiliyor."]
@@ -90,7 +92,7 @@ changes:
 
 # What the sources say. What the system does now is the catalogue's own decision note.
 findings:
-  K-01: "Güncel WT kuralı küçük hataları ekteki kılavuza bağlıyor; WT'nin POOMSAE, REFEREE ve EDUCATION listelerinde bu ek yok. Aramada bulunan 2017 Norveç ve yaklaşık 2018 Osaka kopyaları, sorgulanan duruş ve blok ölçülerinde 2014 ile aynı."
+  K-01: "Güncel WT kuralı küçük hataları ekteki kılavuza bağlıyor; WT'nin POOMSAE, REFEREE ve EDUCATION listelerinde bu ek yok. Aramada bulunan 2017 Norveç ve yaklaşık 2018 Osaka kopyaları, sorgulanan duruş ve blok ölçülerinde 2014 ile aynı. USATKD'nin 2026 kuralı da küçük hataları ekteki kılavuza bağlıyor, ama yayımlanan 50 sayfada bu ek yok."
   K-02: "Ap-gubi için kılavuz ve 2009 gazete yazısı 30° der. Yumruk için 2025 eğitimi 30° der. 2008 metnindeki “120°”, gövde dönüşünün 30° olduğu yorumuyla uyumlu. Ap-seogi'de kılavuz 45° der. Hiçbiri tolerans vermez."
   K-03: "Kılavuz 30°'den fazlasını hata gösterir; kitap ve 2008 tanımı da en çok 30° der. Ap-gubi'de düz arka ayak da hatadır, ama sayısal alt sınırı yok."
   K-04: "Ağırlık kılavuzda %70, 2008 tanımında ve 2009 yazısında üçte iki önde; kitabın ağırlık anlatımı farklı. Ön diz için 2008 tanımı diz ile ayak ucunu hizalar, kılavuzda yalnız parmak uçları görünür. Kitaptaki 80–90° belirsiz."
@@ -281,8 +283,14 @@ sources:
     date: '2020'
     use: "Yalnız arama özetleri okundu. Maddelerin çoğu çevrim içi çekimle ilgili. Bakış hatasını (−0,3) destekler; özetlerde duruş, bel ya da el-ayak zamanlaması için sınır yok. Hiçbir kuralın dayanağı değildir."
     url: https://www.worldtaekwondo.org/att_file_up/competitions/(Version-2)%20Poomsae%20deduction%20for%20Online%202020%20WT%20Poomsae%20Championships.pdf
+  - id: U
+    title: USA Taekwondo, Poomsae Competition Rules & Interpretation (50 sayfa)
+    date: 1 Ağustos 2026
+    use: "Puanlama bölümleri (madde 10, 15 ve 16) okundu. Ulusal kural; hiçbir kuralın dayanağı değildir. Kesintiler ve 90 saniye sınırı WT 2024 ile aynı. Metindeki farklar: bakış bir sonraki yöne önceden dönmemeli; doğru hareketi atlamak da −0,3; sınır çizgisi iki ayakla geçilirse −0,3. Duruş, açı ya da mesafe ölçüsü yok."
+    url: https://assets.contentstack.io/v3/assets/blteb7d012fc7ebef7f/blt0e262d8210c450cf/6a879b1ba1b20be115870956/USATKD_Poomsae_Rules_08012026.pdf
+    sha256: f93cba4dce427d1247534fec98f3a68d66fca9b1631a5496806ff51183019b6c
   - id: Y
-    title: 'Yardımcı: AAU ve USATKD (arama özetleri), Kumsung ders kitabı siteleri, British Taekwondo 2025, İsviçre hakem el kitabı 2025, Tae Kwon Do Nation web kılavuzu'
+    title: 'Yardımcı: AAU (arama özetleri), Kumsung ders kitabı siteleri, British Taekwondo 2025, İsviçre hakem el kitabı 2025, Tae Kwon Do Nation web kılavuzu'
     date: 2025–2026
     use: Yalnız çelişkileri ve yönleri karşılaştırmak için. Tek başına kural kaynağı değildir.
     url: https://www.taekwondonation.com/tae-kwon-do-white-belt-form-taegeuk-il-jang/
@@ -295,7 +303,7 @@ limits:
   - "WT'nin herkese açık POOMSAE, REFEREE ve EDUCATION listelerinde güncel puanlama kılavuzu bulunamadı (30 Kasım 2026)."
   - WT listesindeki “Changes made to WT Poomsae Competition Rules (September 30, 2024)” belgesi okunmadı.
   - "Türkiye Taekwondo Federasyonu'nun 12 Ocak 2026 tarihli talimatı ve KTA 2026 kurallarının aslı okunmadı. Türkiye'nin eski talimatına yalnız arama özetinden bakıldı."
-  - "Yalnız arama özetine bakıldı: 2017 Norveç ve yaklaşık 2018 Osaka kılavuz kopyaları, AAU, USATKD 2026 ve German Open 2026. AAU için özetler farklı kesintiler (−0,1 ve −0,3) verdiğinden bu kesintiler kullanılmadı."
+  - "Yalnız arama özetine bakıldı: 2017 Norveç ve yaklaşık 2018 Osaka kılavuz kopyaları, AAU ve German Open 2026. AAU için özetler farklı kesintiler (−0,1 ve −0,3) verdiğinden bu kesintiler kullanılmadı."
   - "KoreaScience'taki yumruk çalışmasının tam metni ve Daum'daki ders kitabı alıntısı açılamadı. Kukkiwon'un güncel Poomsae ders kitabı (3. cilt) kullanılmadı."
   - "Gerçek kayıtta yalnız M01–M06 var. M07–M18, tekmeler dahil, yalnız yapay veride denendi."
   - Ölçüm payları mühendislik tahminidir; bağımsız ölçümle doğrulanmadı. Sistemin doğruluğu uzman değerlendirmesiyle henüz karşılaştırılmadı.

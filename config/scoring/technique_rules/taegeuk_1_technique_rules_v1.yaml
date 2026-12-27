@@ -9,7 +9,7 @@
 #       tests/test_rule_error_coverage.py denetler. Elle işaretlemeyle karşılaştırmada bu kayma yaklaşık 0,7 cm çıktı.
 schema_version: 1
 catalogue_id: taegeuk1-technique-rules-v1
-version: 1.7.0
+version: 1.7.1
 status: draft_pending_expert_review
 poomsae_id: taegeuk_1_jang
 policy:
@@ -1151,7 +1151,8 @@ rules:
     - ap_gubi
     techniques: []
     movements: []
-  decisions: []
+  decisions:
+  - K-04
   error_group: ag_07
   check:
     mode: none
