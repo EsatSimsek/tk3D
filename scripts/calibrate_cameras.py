@@ -44,6 +44,7 @@ def main() -> None:
     errors = []
     calibration_mode = "multiview_common_reference"
     position_report: dict = {}
+    source_to_analysis = opencv_reference_to_analysis()
     try:
         camera_videos = {
             camera.camera_id: camera.calibration_video_path
@@ -53,7 +54,7 @@ def main() -> None:
         missing_calibration = [camera.camera_id for camera in session.cameras if camera.calibration_video_path is None]
         if missing_calibration:
             raise FileNotFoundError(f"calibration_video_path is missing for: {', '.join(missing_calibration)}")
-        calibrations = calibrate_multiview_cameras(
+        result = calibrate_multiview_cameras(
             camera_videos=camera_videos,
             frame_offsets={camera.camera_id: camera.frame_offset for camera in session.cameras},
             pattern_size=pattern_size,
@@ -65,8 +66,12 @@ def main() -> None:
             calibration_flags=calibration_flags,
             time_offsets_sec={camera.camera_id: camera.time_offset_sec for camera in session.cameras},
             sync_tolerance_sec=checker.get("sync_tolerance_sec"),
-            diagnostics=position_report,
+            floor_times_sec=config.get("extrinsics", {}).get("floor_board_times_sec") or (),
         )
+        calibrations = result.cameras
+        position_report = result.report
+        if result.source_to_analysis is not None:
+            source_to_analysis = result.source_to_analysis
     except Exception as exc:
         calibration_mode = "intrinsics_only_fallback"
         errors.append(
@@ -121,7 +126,7 @@ def main() -> None:
             "unit": "meter",
             "axes": {"x": "right", "y": "down", "z": "forward"},
         },
-        source_to_analysis=opencv_reference_to_analysis(),
+        source_to_analysis=source_to_analysis,
     )
     save_calibrations(calibrations, cameras_path, metadata=metadata)
     report = calibration_report(calibrations)
@@ -138,6 +143,10 @@ def main() -> None:
     if position_report.get("multiview_rms_px", 0.0) > report["reprojection_error_warn_px"]:
         report["warnings"].append(
             f"camera positions: RMS {position_report['multiview_rms_px']:.3f}px exceeds warning threshold"
+        )
+    if position_report and "floor" not in position_report:
+        report["warnings"].append(
+            "up direction is not measured: no floor_board_times_sec, so the reference camera's tilt stays in the result"
         )
     report["errors"] = errors
     with report_path.open("w", encoding="utf-8") as file:

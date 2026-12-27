@@ -76,7 +76,7 @@ def _recorded_views(
     return views
 
 
-def _calibrate(monkeypatch: pytest.MonkeyPatch, views: dict, **kwargs) -> list:
+def _calibrate(monkeypatch: pytest.MonkeyPatch, views: dict, **kwargs) -> cc.MultiviewCalibration:
     monkeypatch.setattr(cc, "_video_fps", lambda name: PHONES[name][3])
     monkeypatch.setattr(
         cc, "collect_checkerboard_detections", lambda video_path, **_: (views[video_path], PHONES[video_path][0])
@@ -100,9 +100,11 @@ AROUND = {"p1": -135.0, "p2": -45.0, "p3": 45.0, "p4": 135.0}
 
 def test_phones_around_the_athlete_are_linked_by_boards_only_two_of_them_see(monkeypatch) -> None:
     views = _recorded_views(AROUND, [("p1", "p2"), ("p2", "p3"), ("p3", "p4")])
-    report: dict = {}
 
-    calibrations = _calibrate(monkeypatch, views, reference_camera_id="p2", diagnostics=report)
+    result = _calibrate(monkeypatch, views, reference_camera_id="p2")
+
+    calibrations, report = result.cameras, result.report
+    assert result.source_to_analysis is None
 
     assert [calibration.camera_id for calibration in calibrations] == list(views)
     assert [calibration.image_size for calibration in calibrations] == [PHONES[name][0] for name in views]
@@ -117,12 +119,11 @@ def test_phones_around_the_athlete_are_linked_by_boards_only_two_of_them_see(mon
 def test_boards_caught_while_carried_do_not_move_the_cameras(monkeypatch) -> None:
     pairs = [("p1", "p2"), ("p2", "p3"), ("p3", "p4"), ("p4", "p1")]
     views = _recorded_views(AROUND, pairs, carried={1, 6, 11, 16}, views_per_group=6)
-    report: dict = {}
 
-    calibrations = _calibrate(monkeypatch, views, diagnostics=report)
+    result = _calibrate(monkeypatch, views)
 
-    assert report["rejected_board_views"] >= 4
-    assert max(_position_errors_mm(calibrations, AROUND, "p1")) < 15.0
+    assert result.report["rejected_board_views"] >= 4
+    assert max(_position_errors_mm(result.cameras, AROUND, "p1")) < 15.0
 
 
 def test_a_phone_that_shares_no_board_is_named(monkeypatch) -> None:
@@ -138,6 +139,64 @@ def test_contradictory_positions_are_refused(monkeypatch) -> None:
 
     with pytest.raises(ValueError, match="disagree|could not be solved"):
         _calibrate(monkeypatch, views)
+
+
+def _add_floor_boards(views: dict, places: list[tuple[float, float, float]], lifted_edge_deg: float = 0.0) -> list[float]:
+    """Boards lying on the floor (y = 0) at (x, z, turn); the last one may lie on something."""
+    rng = np.random.default_rng(3)
+    first = 6 + max(max(found) for found in views.values())
+    times = []
+    for number, (x, z, turn_deg) in enumerate(places):
+        flat = cv2.Rodrigues(np.array([0.0, np.radians(turn_deg), 0.0]))[0] @ cv2.Rodrigues(np.array([np.pi / 2, 0, 0]))[0]
+        if number == len(places) - 1:
+            flat = cv2.Rodrigues(np.radians([lifted_edge_deg, 0.0, 0.0]))[0] @ flat
+        instant = first + 6 * number
+        for name, found in views.items():
+            rotation, translation = _standing_at(AROUND[name])
+            shift = rotation @ (np.array([x, 0.0, z]) - flat @ BOARD_CENTRE) + translation
+            found[instant] = (instant / 6.0, _project(name, rotation @ flat, shift, rng))
+        times.append(instant / 6.0)
+    return times
+
+
+FLOOR_PLACES = [(0.0, 0.0, 20.0), (-0.8, 0.6, -35.0), (0.7, -0.7, 75.0)]
+
+
+@pytest.mark.parametrize("reference", ["p1", "p3"])
+def test_boards_on_the_floor_give_the_up_direction_and_height(monkeypatch, reference) -> None:
+    views = _recorded_views(AROUND, [("p1", "p2"), ("p2", "p3"), ("p3", "p4")])
+    times = _add_floor_boards(views, FLOOR_PLACES)
+
+    result = _calibrate(monkeypatch, views, reference_camera_id=reference, floor_times_sec=times)
+
+    transform = result.source_to_analysis
+    reference_rotation, _ = _standing_at(AROUND[reference])
+    true_up = reference_rotation @ np.array([0.0, -1.0, 0.0])
+    assert np.degrees(np.arccos(transform[2, :3] @ true_up)) < 0.2
+    assert np.allclose(transform[:3, :3] @ transform[:3, :3].T, np.eye(3))
+    assert np.linalg.det(transform[:3, :3]) == pytest.approx(1.0)
+    # The reference camera looks along +y, and every phone stands 1.3 m above the floor.
+    assert transform[0, 2] == pytest.approx(0.0, abs=1e-9)
+    assert transform[1, 2] > 0.0
+    for camera in result.cameras:
+        centre = cc._camera_center_world(camera.rotation_vector, camera.translation_vector)
+        assert (transform @ [*centre, 1.0])[2] == pytest.approx(1.3, abs=0.02)
+    assert result.report["floor"]["boards"] == 3
+
+
+def test_a_floor_board_that_does_not_lie_flat_is_refused(monkeypatch) -> None:
+    views = _recorded_views(AROUND, [("p1", "p2"), ("p2", "p3"), ("p3", "p4")])
+    times = _add_floor_boards(views, FLOOR_PLACES, lifted_edge_deg=12.0)
+
+    with pytest.raises(ValueError, match="do not lie in one plane"):
+        _calibrate(monkeypatch, views, floor_times_sec=times)
+
+
+def test_a_floor_time_without_a_board_is_named(monkeypatch) -> None:
+    views = _recorded_views(AROUND, [("p1", "p2"), ("p2", "p3"), ("p3", "p4")])
+
+    with pytest.raises(ValueError, match="floor board at 500.00s is seen by 0"):
+        _calibrate(monkeypatch, views, floor_times_sec=[500.0])
 
 
 def _board_image(square_px: int, quarter_turns: int = 0) -> np.ndarray:
@@ -159,6 +218,18 @@ def test_small_distant_squares_keep_their_own_corners() -> None:
 
     expected = np.stack(np.meshgrid(np.arange(9), np.arange(6)), axis=-1) * 10.0 + [150 + 19.5, 100 + 19.5]
     assert np.abs(corners - expected).max() < 0.5
+
+
+def test_a_board_seen_at_a_low_angle_on_the_floor_is_found() -> None:
+    upright = _board_image(24)[100:316, 150:438]
+    flat = np.full((480, 640), 120, np.uint8)
+    flat[200:236, 150:438] = cv2.resize(upright, (288, 36), interpolation=cv2.INTER_AREA)
+
+    corners = cc.detect_floor_board(flat, PATTERN)
+
+    assert cc.detect_checkerboard(flat, PATTERN) is None
+    expected = np.stack(np.meshgrid(np.arange(9) * 24.0, np.arange(6) * 4.0), axis=-1) + [150 + 47.5, 200 + 7.5]
+    assert np.abs(corners.reshape(6, 9, 2) - expected).max() < 0.5
 
 
 def test_upside_down_board_is_numbered_from_the_same_square() -> None:

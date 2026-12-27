@@ -340,6 +340,11 @@ def validate_calibration_config(config: dict[str, Any]) -> dict[str, Any]:
         and _finite_number(checker["sync_tolerance_sec"], "checkerboard.sync_tolerance_sec") <= 0.0
     ):
         raise ValueError("checkerboard.sync_tolerance_sec must be positive")
+    floor_times = (config.get("extrinsics") or {}).get("floor_board_times_sec") or []
+    if not isinstance(floor_times, list):
+        raise ValueError("extrinsics.floor_board_times_sec must be a list of times in seconds")
+    for value in floor_times:
+        _finite_number(value, "extrinsics.floor_board_times_sec")
     calibration = _mapping(config, "calibration")
     if (
         _finite_number(calibration.get("reprojection_error_warn_px", 0.0), "calibration.reprojection_error_warn_px")

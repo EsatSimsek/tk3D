@@ -3,10 +3,11 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 import cv2
 import numpy as np
+from scipy.optimize import least_squares
 
 from .coordinate_system import require_source_to_analysis, transform_points
 from .data_structures import CameraCalibration
@@ -31,12 +32,31 @@ _OUTLIER_FACTOR = 5.0
 _OUTLIER_FLOOR_PX = 2.0
 # Camera positions that leave a larger error than this are refused, not saved.
 _MAX_MULTIVIEW_RMS_PX = 5.0
+# Boards laid on the floor must lie in one plane, otherwise "up" is not known.
+_FLOOR_SEARCH_SEC = 0.5
+_FLOOR_IMAGE_STRETCH = 4
+_MAX_FLOOR_TILT_DEG = 3.0
+_MAX_FLOOR_HEIGHT_DIFFERENCE_M = 0.03
 
 
 @dataclass(frozen=True, slots=True)
 class CalibrationBundle:
     calibrations: dict[str, CameraCalibration]
     metadata: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class MultiviewCalibration:
+    """Cameras in the reference camera's axes and what their places rest on.
+
+    ``source_to_analysis`` puts the floor at z = 0 with z pointing up. It is None when
+    no board on the floor was given: the reference camera's own tilt is then unknown.
+    """
+
+    cameras: list[CameraCalibration]
+    report: dict[str, Any]
+    source_to_analysis: np.ndarray | None
+
 
 def checkerboard_object_points(pattern_size: tuple[int, int], square_size_m: float) -> np.ndarray:
     cols, rows = pattern_size
@@ -70,6 +90,24 @@ def detect_checkerboard(gray: np.ndarray, pattern_size: tuple[int, int]) -> np.n
     criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.001)
     refined = cv2.cornerSubPix(gray, corners, (half_window, half_window), (-1, -1), criteria)
     return _start_at_dark_square(gray, refined, pattern_size)
+
+
+def detect_floor_board(gray: np.ndarray, pattern_size: tuple[int, int]) -> np.ndarray | None:
+    """Like ``detect_checkerboard`` for a board lying on the floor.
+
+    A phone at chest height sees such a board at a low angle: its squares are several
+    times wider than high and the finder misses them. Stretching the image upwards
+    makes them square enough. The finder's own sub-pixel corners are kept, because a
+    refinement window in the original image would reach the next row of corners.
+    """
+    scale = min(1.0, _SEARCH_WIDTH_PX / gray.shape[1])
+    stretched = cv2.resize(gray, None, fx=scale, fy=scale * _FLOOR_IMAGE_STRETCH, interpolation=cv2.INTER_LINEAR)
+    found, corners = cv2.findChessboardCornersSB(stretched, pattern_size)
+    if not found:
+        return detect_checkerboard(gray, pattern_size)
+    size_ratio = np.array([stretched.shape[1] / gray.shape[1], stretched.shape[0] / gray.shape[0]])
+    corners = np.asarray((corners.reshape(-1, 2) + 0.5) / size_ratio - 0.5, dtype=np.float32).reshape(-1, 1, 2)
+    return _start_at_dark_square(gray, corners, pattern_size)
 
 
 def _start_at_dark_square(gray: np.ndarray, corners: np.ndarray, pattern_size: tuple[int, int]) -> np.ndarray:
@@ -122,13 +160,15 @@ def collect_checkerboard_detections(
     pattern_size: tuple[int, int],
     sample_interval_sec: float,
     start_sec: float = 0.0,
+    floor_times_sec: Sequence[float] = (),
 ) -> tuple[dict[int, tuple[float, np.ndarray]], tuple[int, int]]:
     """Board corners at common instants: {instant number: (common time, corners)}.
 
     Every camera is read at the frame nearest to the same instants (0, 1, 2, ...
     times the interval), so recordings that start at different moments or run at
     different frame rates still describe the same board positions. ``start_sec`` is
-    the common time of this video's first frame.
+    the common time of this video's first frame. Around ``floor_times_sec`` the board
+    is searched as one lying on the floor.
     """
     if not np.isfinite(sample_interval_sec) or sample_interval_sec <= 0.0:
         raise ValueError("Checkerboard sample interval must be positive")
@@ -143,7 +183,9 @@ def collect_checkerboard_detections(
         if instant == last_instant or abs(common_sec - instant * sample_interval_sec) > half_frame_sec + 1e-9:
             continue
         last_instant = instant
-        corners = detect_checkerboard(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), pattern_size)
+        on_floor = any(_near_floor_time(common_sec, floor_time, sample_interval_sec) for floor_time in floor_times_sec)
+        find_board = detect_floor_board if on_floor else detect_checkerboard
+        corners = find_board(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), pattern_size)
         if corners is not None:
             detections[instant] = (common_sec, corners)
     if image_size is None:
@@ -163,15 +205,15 @@ def calibrate_multiview_cameras(
     calibration_flags: int = 0,
     time_offsets_sec: dict[str, float] | None = None,
     sync_tolerance_sec: float | None = None,
-    diagnostics: dict[str, Any] | None = None,
-) -> list[CameraCalibration]:
+    floor_times_sec: Sequence[float] = (),
+) -> MultiviewCalibration:
     """Calibrate every lens, then place all cameras in the reference camera's axes.
 
     Each lens is estimated from all board views of its own video, so close-up views
     that no other camera sees count too. Positions come from OpenCV's multiview
     calibration with those lenses held fixed. The cameras do not all have to see the
     board together: it is enough that shared views link them, for example 1-2, 2-3
-    and 3-4. ``diagnostics`` receives what the positions rest on.
+    and 3-4. ``floor_times_sec`` are common times at which the board lay still on the floor.
     """
     if len(camera_videos) < 2:
         raise ValueError("Multi-view calibration requires at least two cameras.")
@@ -197,6 +239,7 @@ def calibrate_multiview_cameras(
             sample_interval_sec=sample_interval_sec,
             start_sec=int(frame_offsets.get(camera_id, 0)) / fps_by_camera[camera_id]
             + float(seconds.get(camera_id, 0.0)),
+            floor_times_sec=floor_times_sec,
         )
         if len(found) < min_valid_frames:
             raise ValueError(f"{camera_id}: need at least {min_valid_frames} checkerboard detections, got {len(found)}")
@@ -218,8 +261,6 @@ def calibrate_multiview_cameras(
     rotations, translations, position_report = _solve_camera_positions(
         camera_ids, detections, instants, object_template, image_sizes, intrinsics, distortions, min_common_frames
     )
-    if diagnostics is not None:
-        diagnostics.update(position_report)
 
     calibrations: list[CameraCalibration] = []
     for camera_id, rotation, translation in zip(camera_ids, rotations, translations, strict=True):
@@ -235,8 +276,14 @@ def calibrate_multiview_cameras(
                 reprojection_error_px=rms_errors[camera_id],
             )
         )
+    floor = None
+    if len(floor_times_sec):
+        floor, position_report["floor"] = floor_to_analysis(
+            calibrations, detections, object_template, floor_times_sec, sample_interval_sec
+        )
     order = {camera_id: index for index, camera_id in enumerate(camera_videos)}
-    return sorted(calibrations, key=lambda calibration: order[calibration.camera_id])
+    cameras = sorted(calibrations, key=lambda calibration: order[calibration.camera_id])
+    return MultiviewCalibration(cameras, position_report, floor)
 
 
 def shared_board_instants(
@@ -404,6 +451,123 @@ def _solve_camera_positions(
         "rejected_board_views": len(rejected),
         "shared_views_by_pair": {f"{first}-{second}": count for (first, second), count in counts.items()},
     }
+
+
+def floor_to_analysis(
+    calibrations: list[CameraCalibration],
+    detections: dict[str, dict[int, tuple[float, np.ndarray]]],
+    object_template: np.ndarray,
+    floor_times_sec: Sequence[float],
+    sample_interval_sec: float,
+) -> tuple[np.ndarray, dict[str, Any]]:
+    """Reference camera axes -> TK3D axes, from boards lying on the floor.
+
+    z points up from the floor, y is the reference camera's viewing direction along
+    the floor, and the origin is the middle of the boards. ``calibrations[0]`` is the
+    reference camera.
+    """
+    boards = []
+    seen_by = []
+    for floor_time in floor_times_sec:
+        views = {}
+        for calibration in calibrations:
+            corners = [
+                found
+                for seconds, found in detections[calibration.camera_id].values()
+                if _near_floor_time(seconds, floor_time, sample_interval_sec)
+            ]
+            if corners:
+                views[calibration.camera_id] = np.median(np.stack(corners), axis=0).reshape(-1, 2)
+        if len(views) < 2:
+            raise ValueError(
+                f"The floor board at {float(floor_time):.2f}s is seen by {len(views)} camera(s); at least two are needed."
+            )
+        boards.append(_board_in_reference(calibrations, views, object_template, float(floor_time)))
+        seen_by.append(sorted(views))
+
+    points = np.concatenate(boards)
+    origin = points.mean(axis=0)
+    camera_centre = np.mean([_camera_center_world(c.rotation_vector, c.translation_vector) for c in calibrations], axis=0)
+
+    def upward_normal(plane: np.ndarray) -> np.ndarray:
+        normal = np.linalg.svd(plane - plane.mean(axis=0))[2][2]
+        return normal if normal @ (camera_centre - plane.mean(axis=0)) > 0.0 else -normal
+
+    up = upward_normal(points)
+    tilts = [float(np.degrees(np.arccos(np.clip(upward_normal(board) @ up, -1.0, 1.0)))) for board in boards]
+    heights = [float((board.mean(axis=0) - origin) @ up) for board in boards]
+    if max(tilts) > _MAX_FLOOR_TILT_DEG or np.ptp(heights) > _MAX_FLOOR_HEIGHT_DIFFERENCE_M:
+        raise ValueError(
+            f"The floor boards do not lie in one plane (tilt up to {max(tilts):.1f} deg, height difference "
+            f"{np.ptp(heights) * 1000:.0f} mm). Check floor_board_times_sec and that the board lay flat and still."
+        )
+    forward = np.array([0.0, 0.0, 1.0]) - up[2] * up
+    if np.linalg.norm(forward) < 0.1:
+        raise ValueError("The reference camera looks straight along the vertical; choose another reference camera.")
+    forward /= np.linalg.norm(forward)
+    transform = np.eye(4)
+    transform[:3, :3] = np.stack([np.cross(forward, up), forward, up])
+    transform[:3, 3] = -transform[:3, :3] @ origin
+    return transform, {
+        "boards": len(boards),
+        "seen_by": seen_by,
+        "max_board_tilt_deg": max(tilts),
+        "height_difference_mm": float(np.ptp(heights) * 1000.0),
+        "reference_camera_height_m": float(transform[2, 3]),
+    }
+
+
+def _near_floor_time(seconds: float, floor_time_sec: float, sample_interval_sec: float) -> bool:
+    return abs(seconds - float(floor_time_sec)) <= max(_FLOOR_SEARCH_SEC, sample_interval_sec)
+
+
+def _board_in_reference(
+    calibrations: list[CameraCalibration],
+    views: dict[str, np.ndarray],
+    object_template: np.ndarray,
+    floor_time: float,
+) -> np.ndarray:
+    """Board corners in the reference camera's axes that fit every view together."""
+    cameras = [calibration for calibration in calibrations if calibration.camera_id in views]
+
+    def residuals(pose: np.ndarray) -> np.ndarray:
+        corners = object_template @ cv2.Rodrigues(pose[:3])[0].T + pose[3:]
+        return np.concatenate(
+            [
+                (
+                    cv2.projectPoints(
+                        corners,
+                        camera.rotation_vector,
+                        camera.translation_vector,
+                        camera.intrinsic_matrix,
+                        camera.distortion_coefficients,
+                    )[0].reshape(-1, 2)
+                    - views[camera.camera_id]
+                ).ravel()
+                for camera in cameras
+            ]
+        )
+
+    # One distant view of a flat board allows two tilts; the other cameras decide.
+    starts = []
+    for camera in cameras:
+        _, rotation_vectors, translations, _ = cv2.solvePnPGeneric(
+            object_template,
+            views[camera.camera_id],
+            camera.intrinsic_matrix,
+            camera.distortion_coefficients,
+            flags=cv2.SOLVEPNP_IPPE,
+        )
+        to_camera = cv2.Rodrigues(camera.rotation_vector)[0]
+        for rotation_vector, translation in zip(rotation_vectors, translations, strict=True):
+            rotation = to_camera.T @ cv2.Rodrigues(rotation_vector)[0]
+            place = to_camera.T @ (translation.reshape(3) - camera.translation_vector)
+            starts.append(np.concatenate([cv2.Rodrigues(rotation)[0].reshape(3), place]))
+    solution = min((least_squares(residuals, start, x_scale="jac") for start in starts), key=lambda fit: fit.cost)
+    rms = float(np.sqrt(2.0 * solution.cost / (len(object_template) * len(cameras))))
+    if not np.isfinite(rms) or rms > _MAX_MULTIVIEW_RMS_PX:
+        raise ValueError(f"The cameras disagree about the floor board at {floor_time:.2f}s ({rms:.1f} px).")
+    return object_template @ cv2.Rodrigues(solution.x[:3])[0].T + solution.x[3:]
 
 
 def _video_fps(video_path: str | Path) -> float:

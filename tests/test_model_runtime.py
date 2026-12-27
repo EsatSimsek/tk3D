@@ -169,3 +169,17 @@ def test_calibration_config_rejects_invalid_numeric_settings(field, invalid) -> 
 
     with pytest.raises(ValueError, match=field):
         validate_calibration_config(config)
+
+
+@pytest.mark.parametrize("invalid", ["12.5", [float("nan")], [True], {"first": 12.5}])
+def test_calibration_config_rejects_invalid_floor_times(invalid) -> None:
+    config = {
+        "checkerboard": {"pattern_size": [9, 6], "square_size_m": 0.025, "min_valid_frames": 5, "frame_stride": 1},
+        "calibration": {"reprojection_error_warn_px": 2.0},
+        "extrinsics": {"floor_board_times_sec": [12.5, 18.0]},
+    }
+    validate_calibration_config(config)
+    config["extrinsics"]["floor_board_times_sec"] = invalid
+
+    with pytest.raises(ValueError, match="floor_board_times_sec"):
+        validate_calibration_config(config)

@@ -12,3 +12,6 @@ calibration:
 
 extrinsics:
   world_origin_camera: cam_front
+  # Common times at which the board lay flat and still on the floor, for example [312.0, 318.0, 324.0].
+  # Without them the up direction is the reference camera's own.
+  floor_board_times_sec: []

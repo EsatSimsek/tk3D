@@ -288,6 +288,8 @@ bütün kameraların birlikte görmesi gerekmez; 1-2, 2-3, 3-4 gibi ikili görü
   `square_size_m` alanına, kendi kameranızın adı `world_origin_camera` alanına yazılır.
 - Her kameraya tahtayı ayrıca yakından, 15-20 farklı eğimde gösterin. Lens bu görüntülerden bulunur.
 - Sonra tahtayı hareket alanında gezdirin; her yerde yaklaşık 2 saniye sabit tutun. Her komşu çift için 8-10 farklı yer hedefleyin.
+- En sonda tahtayı yere yatırın, 5 saniye bekleyin; bunu hareket alanında 3 ayrı yerde yapın. Tahtanın yerde olduğu anları ayar dosyasında
+  `extrinsics.floor_board_times_sec` listesine, saniye olarak ortak zamanla yazın. Yukarı yönü ve yerin yüksekliği buradan bulunur.
 - Kameralar arası başlama farkı oturum dosyasında `sync.offsets_sec` ile verilir.
 - `frame_stride`, en yavaş kameranın kare sayısıyla ölçülen ortak okuma aralığıdır.
 
@@ -298,8 +300,9 @@ Set-Location "$env:USERPROFILE\Desktop\tk3D"
 
 Çıktı `outputs\<session_id>\calibration\` altındadır. `calibration_report.json` içindeki `camera_positions` her çiftin kaç ortak görüntüye
 dayandığını ve kaç görüntünün tutarsız olduğu için atıldığını yazar. Zincire bağlanamayan kamera adıyla bildirilir; kamera yerleri ortak
-görüntülerle 5 pikselden fazla çelişirse `cameras.json` yazılmaz. Eksenler referans kameraya göredir; yerin yönü ayrıca ölçülmez.
-Yöntem benzetimle sınandı, gerçek telefon kaydıyla henüz denenmedi.
+görüntülerle 5 pikselden fazla çelişirse `cameras.json` yazılmaz. Yerdeki tahtalar birbiriyle 3 dereceden ya da 3 santimetreden fazla
+çelişirse de dosya yazılmaz. Yer anı verilmezse yukarı yönü referans kameranın kendi yönüdür: kamera eğik duruyorsa ölçümler de o kadar
+eğik çıkar ve rapor bunu uyarı olarak yazar. Yöntem benzetimle sınandı, gerçek telefon kaydıyla henüz denenmedi.
 
 ## 7. Mevcut doğrulanmış pose ile Poomsae analizi
 
