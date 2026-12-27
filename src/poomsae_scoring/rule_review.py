@@ -66,7 +66,7 @@ def render_rule_pictures(
     for section, moments, target in zip(sections, shown, targets, strict=True):
         rows = [
             (title, frame, [
-                (name, _camera_pane(images[name][frame], observed, name, frame, (_WIDTH - 3 * _MARGIN) // len(cameras)))
+                (name, _camera_pane(images[name][frame], observed, name, frame, (_WIDTH - (len(cameras) + 1) * _MARGIN) // len(cameras)))
                 for name, _ in cameras
             ])
             for title, frame in moments

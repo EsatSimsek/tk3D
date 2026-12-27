@@ -244,6 +244,7 @@ def test_the_floor_is_found_without_being_told_when_the_board_lay_on_it(monkeypa
 
     assert len(found) == 3
     assert all(start <= seconds <= end for seconds, (start, end) in zip(found, spans, strict=True))
+    assert result.report["last_board_sec"] == spans[-1][1]
     true_up = _standing_at(AROUND["p1"])[0] @ np.array([0.0, -1.0, 0.0])
     assert np.degrees(np.arccos(result.source_to_analysis[2, :3] @ true_up)) < 0.2
     assert result.report["floor"]["reference_camera_height_m"] == pytest.approx(1.3, abs=0.02)

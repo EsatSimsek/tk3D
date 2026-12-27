@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import json
 import math
 from pathlib import Path
 import re
 from typing import Iterator
 
+import numpy as np
 import yaml
 
 from .data_structures import CameraView, Session
@@ -73,7 +75,22 @@ def load_session(session_path: str | Path) -> Session:
         cameras=cameras,
         fps=float(fps) if fps is not None else None,
         sync_method=str(sync.get("method", "timestamp")),
+        image_time_errors_sec=_image_time_errors(root_dir, sync, camera_ids),
     )
+
+
+def _image_time_errors(root_dir: Path, sync: dict, camera_ids: list[str]) -> dict[str, np.ndarray] | None:
+    if sync.get("image_time_errors") is None:
+        return None
+    if any(sync.get("offsets", {}).values()) or any(sync.get("offsets_sec", {}).values()):
+        raise ValueError("Session image_time_errors belong to clips that start together; offsets are not allowed")
+    raw = json.loads((root_dir / str(sync["image_time_errors"])).read_text(encoding="utf-8"))
+    if not isinstance(raw, dict) or set(raw) != set(camera_ids):
+        raise ValueError("Session image_time_errors must list every camera")
+    errors = {name: np.asarray(values, dtype=float) for name, values in raw.items()}
+    if any(values.ndim != 1 or not np.all(np.isfinite(values)) for values in errors.values()):
+        raise ValueError("Session image_time_errors must be finite numbers")
+    return errors
 
 
 def ensure_output_tree(output_root: str | Path, session_id: str) -> dict[str, Path]:

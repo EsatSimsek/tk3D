@@ -282,24 +282,37 @@ Profildeki kameralar oturumdaki kameralarla ve videolarla aynı olmalıdır; kar
 ### 6.2 Telefon videolarını tek komutla hizalama
 
 `scripts/align_cameras.py` bir klasördeki telefon videolarından başlama farklarını, lensleri, telefonların yerini ve yer düzlemini kendisi
-bulur. Oturum dosyası yazmak ya da elle düzeltme yapmak gerekmez; yalnız klasör ve tahtanın ölçülen kare kenarı verilir.
+bulur, kaydın poomsae kısmını ayırır ve bütün telefonlardan aynı anda başlayan videolar yazar. Oturum dosyası yazmak ya da elle düzeltme
+yapmak gerekmez; yalnız klasör ve tahtanın ölçülen kare kenarı verilir.
+
+Tahta A1 kâğıda **%100 ölçekle, mat** bastırılır, sert ve düz bir levhaya kırışıksız yapıştırılır. Baskıdan sonra 10 kareyi metreyle ölçüp
+10'a bölün; komuta bu ölçü yazılır:
+
+```powershell
+Set-Location "$env:USERPROFILE\Desktop\tk3D"
+.\.venv312\Scripts\python.exe scripts\make_calibration_board.py --output outputs\tahta\tk3d_tahta_A1.pdf
+```
 
 Çekim, her telefonda tek ve kesintisiz kayıttır; telefonlar sabit durur:
 
 1. Bütün telefonları kayda alın. Sporcu bir elini hızla başının üstüne kaldırıp indirsin; görüntüde başka kimse olmasın.
 2. Tahtayı her telefona yakından 15-20 farklı eğimde gösterin.
 3. Tahtayı her komşu telefon çiftinin birlikte gördüğü 8-10 yerde 2 saniye sabit tutun.
-4. Tahtayı yerde 3 ayrı yere 5'er saniye bırakın, sonra kaldırın.
-5. Poomsae'yi yapın ve kayıtları durdurun.
+4. Tahtayı yerde 3 ayrı yere 5'er saniye bırakın, sonra bütün telefonların görüşünden çıkarın.
+5. Sporcu hazır duruşunda 3 saniye hiç kıpırdamadan durur, poomsae'yi yapar, bitişte yine 3 saniye durur. Program poomsae'nin başını ve
+   sonunu bu iki duruştan bulur; bütün telefonlar sporcuyu baştan ayağa görmelidir. Sonra kayıtları durdurun.
 
-Her telefonun videosunu aynı klasöre koyun; dosya adı kamera adı olur. 8 cm kareli tahta için:
+Her telefonun videosunu aynı klasöre koyun; dosya adı kamera adı olur. 7,5 cm kareli tahta için:
 
 ```powershell
 Set-Location "$env:USERPROFILE\Desktop\tk3D"
-.\.venv312\Scripts\python.exe scripts\align_cameras.py --videos "<video klasörü>" --square-size-m 0.08
+.\.venv312\Scripts\python.exe scripts\align_cameras.py --videos "<video klasörü>" --square-size-m 0.075
 ```
 
-Komut bitince 3B analizin komutunu yazar. Bir adım güvenilir değilse oturum ve kalibrasyon yazılmaz; nedeni ve neyin yeniden çekileceği
+Komut bitince sıradaki iki komutu (kaydın profili, sonra 3B ve kural analizi) yazar; ayak boyunu sporcunun ölçüsüyle değiştirin. Kesilen
+videolar kayıpsızdır ve büyük yer tutar (1080p, 30 kare, dört telefonda dakikada yaklaşık 7 GB). Poomsae yanlış yerden kesildiyse saniyeleri
+`--performance BAŞLANGIÇ BİTİŞ` ile verin; ilk telefonun videosunun saniyeleridir. `--poses` önceki koşunun
+`json\start_time_poses.npz` dosyasını kullanır ve ilk adımı yeniden çalıştırmaz. Bir adım güvenilir değilse oturum ve kalibrasyon yazılmaz; nedeni ve neyin yeniden çekileceği
 söylenir. Tahtadan sonra oynayan telefon adıyla bildirilir; birkaç santimetrelik kayma fark edilmeyebilir. Kare ölçüsünün yanlış
 girildiğini program anlayamaz: yazdığı telefon yüksekliklerini ve aralarındaki mesafeyi mezurayla karşılaştırın.
 

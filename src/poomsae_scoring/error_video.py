@@ -86,7 +86,10 @@ def render_decision_evidence_video(
             joint_indices=joint_indices,
         )
         pane_width, pane_height, panel_height = 960, 540, 540
-        output_size = (pane_width * len(captures), pane_height + panel_height)
+        # Four cameras in one row would be a strip too thin to read.
+        columns = 2 if len(captures) == 4 else len(captures)
+        images_height = pane_height * (len(captures) // columns)
+        output_size = (pane_width * columns, images_height + panel_height)
         target.parent.mkdir(parents=True, exist_ok=True)
         writer = cv2.VideoWriter(
             str(target),
@@ -122,8 +125,9 @@ def render_decision_evidence_video(
                     )
                     panes.append(pane)
                 canvas = np.zeros((output_size[1], output_size[0], 3), dtype=np.uint8)
-                canvas[:pane_height] = np.hstack(panes)
-                draw_evidence_panel(canvas, active, frame_index, expected_fps, pane_height)
+                rows = [np.hstack(panes[first : first + columns]) for first in range(0, len(panes), columns)]
+                canvas[:images_height] = np.vstack(rows)
+                draw_evidence_panel(canvas, active, frame_index, expected_fps, images_height)
                 writer.write(canvas)
                 rendered_frames += 1
                 source_frames_rendered += 1
@@ -131,7 +135,7 @@ def render_decision_evidence_video(
                     for freeze_index in range(freeze_frames_per_pause):
                         frozen = canvas.copy()
                         seconds_left = (freeze_frames_per_pause - freeze_index) / expected_fps
-                        draw_pause_banner(frozen, seconds_left, pane_height)
+                        draw_pause_banner(frozen, seconds_left, images_height)
                         writer.write(frozen)
                         rendered_frames += 1
         finally:

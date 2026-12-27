@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import math
 
 import numpy as np
@@ -105,6 +105,21 @@ def synchronized_frame_map(
     return result
 
 
+def with_recorded_image_times(
+    frames: Sequence[SynchronizedFrame], recorded_sec: Mapping[str, np.ndarray], frame_counts: Mapping[str, int]
+) -> list[SynchronizedFrame]:
+    """Clips cut to a common timeline remember when each of their images was really taken."""
+    wrong = [name for name, count in frame_counts.items() if len(recorded_sec[name]) != count]
+    if wrong:
+        raise ValueError(f"The recorded image times do not belong to these videos: {', '.join(wrong)}")
+    return [
+        replace(frame, image_time_errors_sec={
+            name: float(recorded_sec[name][index]) for name, index in frame.local_frame_indices.items()
+        })
+        for frame in frames
+    ]
+
+
 def align_poses_to_timeline(
     poses: Sequence[PersonPose2D],
     timestamps_sec: np.ndarray,
@@ -130,8 +145,11 @@ def align_poses_to_timeline(
         return list(poses), report
 
     # The same image can serve several instants; every image counts once as a measurement.
-    frames, rows = np.unique([pose.frame_idx for pose in poses], return_index=True)
-    times = (targets + errors)[rows]
+    # Images are told apart by when they were taken: a clip stores a repeated image as two frames.
+    taken = targets + errors
+    images = np.r_[0, np.cumsum(np.diff(taken) > _SAME_INSTANT_SEC)]
+    rows = np.unique(images, return_index=True)[1]
+    times = taken[rows]
     points = np.stack([poses[row].keypoints_xy for row in rows]).astype(float)
     known = (
         np.stack([poses[row].valid_mask & (poses[row].scores >= min_score) for row in rows])
@@ -141,7 +159,7 @@ def align_poses_to_timeline(
     farthest = max(_NEAREST_IMAGE_SEC, 0.75 * usual_step)
     aligned: list[PersonPose2D] = []
     moved = measured = 0
-    for pose, target, error in zip(poses, targets, errors, strict=True):
+    for pose, target, error, image in zip(poses, targets, errors, images, strict=True):
         valid = pose.valid_mask.copy()
         xy = pose.keypoints_xy.copy()
         if abs(error) > farthest:
@@ -150,8 +168,7 @@ def align_poses_to_timeline(
         elif abs(error) > _SAME_INSTANT_SEC:
             after = int(np.searchsorted(times, target))
             if 0 < after < len(times) and times[after] - times[after - 1] <= _LONGEST_STEP_SEC:
-                own = int(np.searchsorted(frames, pose.frame_idx))
-                joints = known[after - 1] & known[after] & known[own]
+                joints = known[after - 1] & known[after] & known[image]
                 xy[joints] = _between(times, points, known, after, float(target))[joints]
                 moved += int(np.count_nonzero(joints))
         measured += int(np.count_nonzero(valid))

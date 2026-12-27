@@ -60,7 +60,12 @@ from src.multiview_pose_optimization import (
     optimization_config_from_mapping,
     optimize_body_sequence,
 )
-from src.multiview_sync import SynchronizedFrame, align_poses_to_timeline, synchronized_frame_map
+from src.multiview_sync import (
+    SynchronizedFrame,
+    align_poses_to_timeline,
+    synchronized_frame_map,
+    with_recorded_image_times,
+)
 from src.pose2d_estimator import Pose2DConfig, ViTPose2DEstimator
 from src.person_tracking import person_detector_config_from_mapping, rfdetr_checkpoint_path
 from src.performance import PerformanceCollector, write_performance_report
@@ -437,6 +442,8 @@ def _execute_multiview_pose(
         target_fps=fps,
         frame_times_sec=frame_times,
     )
+    if session.image_time_errors_sec is not None:
+        synced_frames = with_recorded_image_times(synced_frames, session.image_time_errors_sec, frame_counts)
     if not synced_frames:
         raise SystemExit("Selected camera videos have no overlapping synchronized timeline")
     source_frame_count = len(synced_frames)

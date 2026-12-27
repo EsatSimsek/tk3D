@@ -5,18 +5,18 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-
+import pytest
 
 from src.poomsae_scoring.error_video import render_decision_evidence_video
 from src.poomsae_scoring.rule_events import EVENT_KINDS
 
 
-def test_annotated_video_preserves_source_timeline_and_inserts_reading_pause(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("names", "image_rows"), [("ab", 1), ("abcd", 2)])
+def test_annotated_video_preserves_source_timeline_and_inserts_reading_pause(
+    tmp_path: Path, names: str, image_rows: int
+) -> None:
     fps, frame_count = 2.0, 3
-    cameras = {
-        "camera_a": tmp_path / "camera_a.avi",
-        "camera_b": tmp_path / "camera_b.avi",
-    }
+    cameras = {f"camera_{name}": tmp_path / f"camera_{name}.avi" for name in names}
     for index, path in enumerate(cameras.values()):
         writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), fps, (320, 180))
         assert writer.isOpened()
@@ -106,5 +106,8 @@ def test_annotated_video_preserves_source_timeline_and_inserts_reading_pause(tmp
     ok, frame = capture.read()
     capture.release()
     assert ok
-    elbow = frame[260:280, 380:400].astype(int)  # (130, 90) of the 320 x 180 video on the 960 x 540 pane
-    assert np.any((elbow[:, :, 2] > 130) & (elbow[:, :, 2] > elbow[:, :, 1] + 35))
+    assert frame.shape == (540 * image_rows + 540, 1920, 3)
+    for top in range(0, 540 * image_rows, 540):
+        # (130, 90) of the 320 x 180 video on the 960 x 540 pane
+        elbow = frame[top + 260 : top + 280, 380:400].astype(int)
+        assert np.any((elbow[:, :, 2] > 130) & (elbow[:, :, 2] > elbow[:, :, 1] + 35))

@@ -1,0 +1,128 @@
+"""Cut the same part out of videos that started at different moments and run at different rates.
+
+Later steps read frame ``i`` of every video as the same instant. The clips written here keep that
+promise: frame ``i`` is the image each camera took nearest to instant ``i``. The images are stored
+without loss, and how far each was from its instant is stored too, so that the 3D step can still
+move the joints to the common instant.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import cv2
+import numpy as np
+import yaml
+
+from .data_structures import CameraView, Session
+from .frame_times import typical_frame_rate, video_frame_times
+from .multiview_sync import synchronized_frame_map
+
+IMAGE_TIMES_NAME = "image_time_errors.json"
+# Largest expected size of a losslessly stored image, bytes per pixel, and what must stay free.
+_BYTES_PER_PIXEL = 1.2
+_KEEP_FREE_BYTES = 5e9
+
+
+def write_synchronized_clips(
+    session: Session, offsets_sec: dict[str, float], window_sec: tuple[float, float], directory: Path
+) -> tuple[Path, dict]:
+    """Write one clip per camera and ``session.yaml``; return its path and a report."""
+    names = [camera.camera_id for camera in session.cameras]
+    with ThreadPoolExecutor(max_workers=min(len(names), 4)) as readers:
+        times = dict(zip(names, readers.map(lambda camera: video_frame_times(camera.video_path), session.cameras), strict=True))
+    headers = {camera.camera_id: _video_header(camera.video_path) for camera in session.cameras}
+    rates = {name: typical_frame_rate(times[name], headers[name][0]) for name in names}
+    fps = min(rates.values())
+    timeline = [
+        frame
+        for frame in synchronized_frame_map(
+            {name: len(times[name]) for name in names}, rates,
+            time_offsets_sec=offsets_sec, target_fps=fps, frame_times_sec=times,
+        )
+        if window_sec[0] <= frame.timestamp_sec <= window_sec[1]
+    ]  # fmt: skip
+    if len(timeline) < 2:
+        raise ValueError(f"The cameras share no images between {window_sec[0]:.1f} and {window_sec[1]:.1f} s")
+    directory.mkdir(parents=True, exist_ok=False)
+    needed = sum(_BYTES_PER_PIXEL * headers[name][1] * headers[name][2] * len(timeline) for name in names)
+    free = shutil.disk_usage(directory).free
+    if free < needed + _KEEP_FREE_BYTES:
+        raise ValueError(f"The clips may need {needed / 1e9:.0f} GB and only {free / 1e9:.0f} GB are free")
+
+    def write(camera: CameraView) -> Path:
+        wanted = [frame.local_frame_indices[camera.camera_id] for frame in timeline]
+        path = directory / f"{camera.camera_id}.avi"
+        _write_clip(camera.video_path, wanted, path, fps, headers[camera.camera_id][1:])
+        return path
+
+    with ThreadPoolExecutor(max_workers=min(len(names), 4)) as writers:
+        clips = list(writers.map(write, session.cameras))
+    errors = {name: [round(frame.image_time_errors_sec[name], 7) for frame in timeline] for name in names}
+    (directory / IMAGE_TIMES_NAME).write_text(json.dumps(errors, allow_nan=False), encoding="utf-8")
+    payload = {
+        "session_id": session.session_id,
+        "task_name": session.task_name,
+        "fps": _video_header(clips[0])[0],
+        "cameras": [{"camera_id": name, "video_path": path.name} for name, path in zip(names, clips, strict=True)],
+        "sync": {"method": "synchronized_clips", "image_time_errors": IMAGE_TIMES_NAME},
+    }
+    session_path = directory / "session.yaml"
+    session_path.write_text(yaml.safe_dump(payload, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    report = {
+        "start_sec": timeline[0].timestamp_sec,
+        "end_sec": timeline[-1].timestamp_sec,
+        "frame_count": len(timeline),
+        "fps": fps,
+        "source_fps": rates,
+        "largest_image_time_error_ms": {name: 1000.0 * float(np.max(np.abs(values))) for name, values in errors.items()},
+        "repeated_images": {
+            name: len(timeline) - len({frame.local_frame_indices[name] for frame in timeline}) for name in names
+        },
+        "size_bytes": sum(path.stat().st_size for path in clips),
+    }
+    return session_path, report
+
+
+def _video_header(path: Path) -> tuple[float, int, int]:
+    capture = cv2.VideoCapture(str(path))
+    try:
+        if not capture.isOpened():
+            raise FileNotFoundError(f"Could not open video: {path}")
+        # Reading one image settles the size of phone videos that are stored rotated.
+        ok, image = capture.read()
+        if not ok:
+            raise ValueError(f"The video has no readable image: {path}")
+        return float(capture.get(cv2.CAP_PROP_FPS)), image.shape[1], image.shape[0]
+    finally:
+        capture.release()
+
+
+def _write_clip(source: Path, wanted: list[int], target: Path, fps: float, size: tuple[int, int]) -> None:
+    capture = cv2.VideoCapture(str(source))
+    writer = cv2.VideoWriter(str(target), cv2.VideoWriter_fourcc(*"FFV1"), fps, size)
+    try:
+        if not writer.isOpened():
+            raise RuntimeError(f"Could not write video: {target}")
+        position, image = -1, None
+        for index in wanted:
+            while position < index:
+                if not capture.grab():
+                    raise ValueError(f"{source} ended before frame {index}")
+                position += 1
+                if position == index:
+                    ok, image = capture.retrieve()
+                    if not ok:
+                        raise ValueError(f"{source}: frame {index} could not be read")
+            writer.write(image)
+    finally:
+        capture.release()
+        writer.release()
+    check = cv2.VideoCapture(str(target))
+    written = int(check.get(cv2.CAP_PROP_FRAME_COUNT))
+    check.release()
+    if written != len(wanted):
+        raise RuntimeError(f"{target} holds {written} images instead of {len(wanted)}")

@@ -93,6 +93,8 @@ class Session:
     cameras: list[CameraView]
     fps: float | None = None
     sync_method: str = "timestamp"
+    # Per camera and frame: when the image was really taken, relative to the frame's own instant.
+    image_time_errors_sec: dict[str, np.ndarray] | None = None
 
 
 @dataclass(slots=True)

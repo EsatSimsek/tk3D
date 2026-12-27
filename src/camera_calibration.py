@@ -318,6 +318,10 @@ def calibrate_multiview_cameras(
         floor, position_report["floor"] = floor_to_analysis(
             calibrations, detections, object_template, floor_times_sec, sample_interval_sec
         )
+    position_report["last_board_sec"] = max(
+        [seconds for found in detections.values() for seconds, _ in found.values()]
+        + [seconds for found, _ in boards_by_camera.values() for seconds, _ in found.values()]
+    )
     order = {camera_id: index for index, camera_id in enumerate(camera_videos)}
     cameras = sorted(calibrations, key=lambda calibration: order[calibration.camera_id])
     return MultiviewCalibration(cameras, position_report, floor)

@@ -16,7 +16,7 @@ from tests.test_start_time_offsets import PHONES, _camera, _errors_ms, _track
 UP = np.eye(4)
 
 
-def _command(tmp_path: Path, monkeypatch, raises: tuple[float, ...] = (15.0,), swap: bool = False, error: str = "") -> list:
+def _command(tmp_path: Path, monkeypatch, raises: tuple[float, ...] = (15.0,), swap: bool = False, error: str = "", found: bool = True) -> tuple:
     """The command with stored athlete readings and a finished board calibration of the simulated phones."""
     folder = tmp_path / "Taegeuk çekimi 1"
     folder.mkdir()
@@ -25,6 +25,7 @@ def _command(tmp_path: Path, monkeypatch, raises: tuple[float, ...] = (15.0,), s
     (folder / "notlar.txt").write_text("video değil", encoding="utf-8")
     save_poses(tmp_path / "poses.npz", [{name: _track(name, raises=raises) for name in PHONES}])
     asked = []
+    clips = []
 
     def calibrate(session, config, find_floor):
         asked.append((session, config, find_floor))
@@ -35,16 +36,36 @@ def _command(tmp_path: Path, monkeypatch, raises: tuple[float, ...] = (15.0,), s
             cameras["p2"].rotation_vector, cameras["p2"].translation_vector = (
                 cameras["p4"].rotation_vector, cameras["p4"].translation_vector,
             )
-        floor = {"boards": 3, "height_difference_mm": 1.0}
-        return MultiviewCalibration(list(cameras.values()), {"multiview_rms_px": 0.4, "floor": floor}, UP)
+        report = {"multiview_rms_px": 0.4, "floor": {"boards": 3, "height_difference_mm": 1.0}, "last_board_sec": 30.0}
+        return MultiviewCalibration(list(cameras.values()), report, UP)
+
+    def write_clips(session, offsets, window, directory):
+        directory.mkdir()
+        clips.append((session, offsets, window))
+        return directory / "session.yaml", {"start_sec": window[0], "end_sec": window[1], "frame_count": 900, "size_bytes": 1e9}
+
+    def read_poses(session, windows, sample_fps, model_config):
+        asked.append((session, windows))
+        return [{camera.camera_id: None for camera in session.cameras}]
+
+    def find(tracks, offsets, earliest):
+        if not found:
+            raise ValueError("The start and end of the performance were not found")
+        assert earliest == 30.0
+        return (41.0, 71.0), [(40.0, 43.0), (70.0, 72.0)]
 
     monkeypatch.setattr(align_cameras, "calibrate_session", calibrate)
     monkeypatch.setattr(align_cameras, "video_fps", lambda path: 30.0)
+    monkeypatch.setattr(align_cameras, "video_frame_times", lambda path: np.arange(0.0, 90.0, 0.1))
+    monkeypatch.setattr(align_cameras, "write_synchronized_clips", write_clips)
+    monkeypatch.setattr(align_cameras, "read_poses", read_poses)
+    monkeypatch.setattr(align_cameras, "save_poses", lambda path, parts: None)
+    monkeypatch.setattr(align_cameras, "find_performance", find)
     monkeypatch.setattr(sys, "argv", [
         "align", "--videos", str(folder), "--square-size-m", "0.08", "--poses", str(tmp_path / "poses.npz"),
         "--output-root", str(tmp_path / "out"), "--run-id", "r1",
     ])  # fmt: skip
-    return asked
+    return asked, clips
 
 
 def _root(tmp_path: Path) -> Path:
@@ -52,7 +73,7 @@ def _root(tmp_path: Path) -> Path:
 
 
 def test_a_folder_of_videos_becomes_a_session_nobody_had_to_edit(tmp_path, monkeypatch, capsys) -> None:
-    asked = _command(tmp_path, monkeypatch)
+    asked, clips = _command(tmp_path, monkeypatch)
 
     align_cameras.main()
 
@@ -69,7 +90,14 @@ def test_a_folder_of_videos_becomes_a_session_nobody_had_to_edit(tmp_path, monke
     assert config["checkerboard"]["square_size_m"] == 0.08
     assert _errors_ms({camera.camera_id: camera.time_offset_sec for camera in calibrated_session.cameras}) < 20.0
     assert json.loads((root / "run_state.json").read_text(encoding="utf-8"))["status"] != "failed"
+    # The poomsae is looked for after the board is gone, in the clocks of two phones.
+    looked_at, [(start, end)] = asked[1]
+    assert [camera.camera_id for camera in looked_at.cameras] == list(PHONES)[:2]
+    assert start <= 30.0 < end
+    assert clips[0][2] == (41.0, 71.0)
     shown = capsys.readouterr().out
+    assert "41.0-71.0. saniyeleri" in shown
+    assert "create_poomsae_profile.py" in shown
     assert "HİZALAMA TAMAM" in shown
     assert "p1: yerden yüksekliği 1.30 m" in shown
 
@@ -80,6 +108,7 @@ def test_a_folder_of_videos_becomes_a_session_nobody_had_to_edit(tmp_path, monke
         ({"raises": ()}, "elini hızla başının üstüne"),
         ({"error": "p2: need at least 12 checkerboard detections, got 3"}, "Tahtayı her telefona yakından"),
         ({"swap": True}, "bir telefon oynamış"),
+        ({"found": False}, "--performance BAŞLANGIÇ BİTİŞ ile verin \\(p1 videosunun"),
     ],
 )
 def test_a_failed_step_writes_no_result_and_says_what_to_film_again(tmp_path, monkeypatch, changes, advice) -> None:
@@ -92,6 +121,21 @@ def test_a_failed_step_writes_no_result_and_says_what_to_film_again(tmp_path, mo
     assert not (root / "session_synced.yaml").exists()
     assert not (root / "calibration" / "cameras.json").exists()
     assert json.loads((root / "run_state.json").read_text(encoding="utf-8"))["status"] == "failed"
+
+
+def test_a_board_left_in_view_until_the_end_is_named(tmp_path, monkeypatch) -> None:
+    _command(tmp_path, monkeypatch)
+    monkeypatch.setattr(align_cameras, "video_frame_times", lambda path: np.arange(0.0, 25.0, 0.1))
+    with pytest.raises(SystemExit, match="board was still seen at 30.0 s"):
+        align_cameras.main()
+
+
+def test_seconds_given_by_the_user_are_taken_as_they_are(tmp_path, monkeypatch) -> None:
+    asked, clips = _command(tmp_path, monkeypatch, found=False)
+    monkeypatch.setattr(sys, "argv", [*sys.argv, "--performance", "50", "80"])
+    align_cameras.main()
+    assert clips[0][2] == (50.0, 80.0)
+    assert len(asked) == 1
 
 
 def test_folders_that_cannot_be_used_are_named(tmp_path) -> None:
