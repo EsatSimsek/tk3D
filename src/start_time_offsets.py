@@ -48,6 +48,13 @@ _FINE_MAX_ERROR_RATIO = 0.8
 _FINE_MAX_ERROR = 0.005
 _FINE_MAX_CONSTANT = 0.01
 _MAX_FINE_LOOP_SEC = 0.015
+# Early and late movement must lie this far apart before a change between them says anything about the clocks.
+_DRIFT_MIN_SPAN_SEC = 2.5
+_MAX_DRIFT_SEC = 0.03
+
+
+class VideoClockError(ValueError):
+    """The frame times stored in a video are not the times at which its images were taken."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,10 +158,53 @@ def refine_offsets_with_calibration(
         suspects = [name for name, count in counts.items() if count == max(counts.values())]
         listing = ", ".join(f"{first}-{second}" for first, second in misfits)
         raise ValueError(f"The calibration does not fit the athlete between {listing}; suspected: {', '.join(suspects)}. {advice}")
+    drifts = clock_drifts(tracks, calibrations, offsets_sec)
+    report["clock_drift_ms"] = {pair: drift * 1000.0 for pair, drift in drifts.items()}
+    drifting = [f"{pair}: {drift * 1000:.0f} ms" for pair, drift in drifts.items() if abs(drift) > _MAX_DRIFT_SEC]
+    if drifting:
+        raise VideoClockError(
+            f"The start-time difference changes during the recording ({', '.join(drifting)}); "
+            "at least one video does not hold the true time of its frames."
+        )
     offsets, report["largest_disagreement_ms"] = _solve_offsets(
         list(tracks), reference, pairs, _MAX_FINE_LOOP_SEC, advice
     )
     return offsets, report
+
+
+def clock_drifts(
+    tracks: Mapping[str, PoseTrack], calibrations: Mapping[str, CameraCalibration], offsets_sec: Mapping[str, float]
+) -> dict[str, float]:
+    """Per camera pair: by how many seconds the start-time difference changes from the early to the late movement.
+
+    Two videos with true frame times keep one difference to the end. It changes when the times stored
+    in a file are not the times at which its images were taken.
+    """
+    drifts: dict[str, float] = {}
+    for first, second in combinations(tracks, 2):
+        track = tracks[first]
+        coarse = float(offsets_sec[second]) - float(offsets_sec[first])
+        in_second = track.times_sec - coarse
+        shared = (in_second >= tracks[second].times_sec[0]) & (in_second <= tracks[second].times_sec[-1])
+        samples = np.repeat(track.times_sec, _moving_joints(track).sum(axis=1) * shared)
+        if not len(samples):
+            continue
+        early, middle, late = np.percentile(samples, (25, 50, 75))
+        if late - early < _DRIFT_MIN_SPAN_SEC:
+            continue
+        shifts = coarse + np.arange(-_FINE_RANGE_SEC, _FINE_RANGE_SEC + 1e-9, _FINE_STEP_SEC)
+        found = []
+        for part in (track.times_sec < middle, track.times_sec >= middle):
+            if np.count_nonzero(part) < 10:
+                break
+            half = PoseTrack(track.times_sec[part], track.keypoints_xy[part], track.scores[part])
+            errors, _ = _epipolar_errors(half, tracks[second], calibrations[first], calibrations[second], shifts)
+            if not np.all(np.isfinite(errors)) or errors.min() > _FINE_MAX_ERROR_RATIO * np.median(errors):
+                break
+            found.append(float(shifts[int(np.argmin(errors))]))
+        if len(found) == 2:
+            drifts[f"{first}-{second}"] = found[1] - found[0]
+    return drifts
 
 
 def _confident_points(track: PoseTrack, minimum_score: float) -> np.ndarray:

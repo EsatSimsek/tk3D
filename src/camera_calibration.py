@@ -33,6 +33,8 @@ _OUTLIER_FACTOR = 5.0
 _OUTLIER_FLOOR_PX = 2.0
 # Camera positions that leave a larger error than this are refused, not saved.
 _MAX_MULTIVIEW_RMS_PX = 5.0
+# The solve slows down with more than the square of the views, and more of them add nothing measurable.
+_MAX_SOLVED_VIEWS = 120
 # Boards laid on the floor must lie in one plane, otherwise "up" is not known.
 _FLOOR_SEARCH_SEC = 0.5
 _FLOOR_IMAGE_STRETCH = 4
@@ -367,6 +369,21 @@ def _unlinked_cameras(camera_ids: list[str], counts: dict[tuple[str, str], int],
         linked |= reached
 
 
+def _spread_over_pairs(seen: np.ndarray, limit: int, minimum: int) -> np.ndarray:
+    """Columns of ``seen`` to solve with: the same share for every pair of cameras, spread over the recording."""
+    if seen.shape[1] <= limit:
+        return np.arange(seen.shape[1])
+    pairs = [
+        np.flatnonzero(seen[first] & seen[second])
+        for first in range(len(seen))
+        for second in range(first + 1, len(seen))
+    ]
+    share = max(limit // len(pairs), minimum)
+    return np.unique(
+        np.concatenate([views[np.linspace(0, len(views) - 1, min(share, len(views))).astype(int)] for views in pairs])
+    )
+
+
 def _inconsistent_instants(
     camera_ids: list[str],
     detections: dict[str, dict[int, tuple[float, np.ndarray]]],
@@ -447,6 +464,9 @@ def _solve_camera_positions(
             f"Not linked to {camera_ids[0]} by at least {min_common_frames} shared checkerboard views: "
             f"{', '.join(unlinked)}. Usable shared views per pair: {listing}"
         )
+    usable_views = len(instants)
+    solved = _spread_over_pairs(seen, _MAX_SOLVED_VIEWS, min_common_frames)
+    instants, seen = [instants[index] for index in solved], seen[:, solved]
     unseen = np.full((len(object_template), 2), -1.0, dtype=np.float32)
     image_points = [
         [
@@ -488,7 +508,8 @@ def _solve_camera_positions(
     return matrices, vectors, {
         "multiview_rms_px": float(rms),
         "multiview_median_error_px": float(np.median(errors)),
-        "shared_board_views": len(instants),
+        "shared_board_views": usable_views,
+        "solved_board_views": len(instants),
         "rejected_board_views": len(rejected),
         "shared_views_by_pair": {f"{first}-{second}": count for (first, second), count in counts.items()},
     }

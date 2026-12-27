@@ -10,13 +10,17 @@ import pytest
 from scripts import align_cameras
 from scripts.find_start_offsets import save_poses
 from src.camera_calibration import MultiviewCalibration, load_calibration_bundle
+from src.start_time_offsets import VideoClockError
 from src.video_io import load_session
 from tests.test_start_time_offsets import PHONES, _camera, _errors_ms, _track
 
 UP = np.eye(4)
 
 
-def _command(tmp_path: Path, monkeypatch, raises: tuple[float, ...] = (15.0,), swap: bool = False, error: str = "", found: bool = True) -> tuple:
+def _command(
+    tmp_path: Path, monkeypatch, raises: tuple[float, ...] = (15.0,), swap: bool = False, error: str = "",
+    found: bool = True, wrong_clock: bool = False,
+) -> tuple:  # fmt: skip
     """The command with stored athlete readings and a finished board calibration of the simulated phones."""
     folder = tmp_path / "Taegeuk çekimi 1"
     folder.mkdir()
@@ -54,6 +58,11 @@ def _command(tmp_path: Path, monkeypatch, raises: tuple[float, ...] = (15.0,), s
         assert earliest == 30.0
         return (41.0, 71.0), [(40.0, 43.0), (70.0, 72.0)]
 
+    def refuse_clock(*_args):
+        raise VideoClockError("The start-time difference changes during the recording")
+
+    if wrong_clock:
+        monkeypatch.setattr(align_cameras, "refine_offsets_with_calibration", refuse_clock)
     monkeypatch.setattr(align_cameras, "calibrate_session", calibrate)
     monkeypatch.setattr(align_cameras, "video_fps", lambda path: 30.0)
     monkeypatch.setattr(align_cameras, "video_frame_times", lambda path: np.arange(0.0, 90.0, 0.1))
@@ -108,6 +117,7 @@ def test_a_folder_of_videos_becomes_a_session_nobody_had_to_edit(tmp_path, monke
         ({"raises": ()}, "elini hızla başının üstüne"),
         ({"error": "p2: need at least 12 checkerboard detections, got 3"}, "Tahtayı her telefona yakından"),
         ({"swap": True}, "bir telefon oynamış"),
+        ({"wrong_clock": True}, "WhatsApp'tan geçmiş"),
         ({"found": False}, "--performance BAŞLANGIÇ BİTİŞ ile verin \\(p1 videosunun"),
     ],
 )

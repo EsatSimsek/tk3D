@@ -15,7 +15,7 @@ from src.data_structures import Session
 from src.frame_times import FrameClock
 from src.progress import ProgressBar
 from src.run_outputs import create_run_output_tree, mark_run_completed, mark_run_failed
-from src.start_time_offsets import PoseTrack, offsets_from_motion, refine_offsets_with_calibration
+from src.start_time_offsets import PoseTrack, VideoClockError, offsets_from_motion, refine_offsets_with_calibration
 from src.video_io import load_session
 
 
@@ -116,6 +116,8 @@ def offsets_of_part(tracks: dict[str, PoseTrack], calibrations, reference: str, 
         try:
             refined, geometry = refine_offsets_with_calibration(tracks, calibrations, offsets, reference)
             result |= {"offsets_sec": refined, "refined": True, "geometry": geometry}
+        except VideoClockError:  # no single offset can be right for such a video
+            raise
         except ValueError as exc:
             result["refinement_error"] = str(exc)
     return result

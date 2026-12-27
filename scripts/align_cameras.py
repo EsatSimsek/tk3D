@@ -26,7 +26,7 @@ from src.data_structures import CameraCalibration
 from src.frame_times import video_frame_times
 from src.performance_window import find_performance
 from src.run_outputs import create_run_output_tree, mark_run_completed, mark_run_failed
-from src.start_time_offsets import refine_offsets_with_calibration
+from src.start_time_offsets import VideoClockError, refine_offsets_with_calibration
 from src.synchronized_clips import write_synchronized_clips
 from src.video_io import load_session
 
@@ -45,6 +45,8 @@ ADVICE = {
     "gördüğü 8-10 yerde 2 saniye sabit tutun; sonda yerde 3 ayrı yere 5 saniye bırakın.",
     "check": "Kayıt sırasında bir telefon oynamış ya da el kaldırma yavaş kalmış olabilir. Telefonları sabitleyip hızlı bir el "
     "kaldırmayı ve tahtayı aynı kayıtta yeniden çekin.",
+    "clock": "Videolardan birinin içindeki zaman bilgisi yanlış. Telefondaki asıl dosyayı USB kablosuyla ya da dosya olarak aktarın; "
+    "WhatsApp'tan geçmiş, düzenlenmiş, kırpılmış veya başka biçime çevrilmiş video kullanmayın.",
     "performance": "Tahta kaldırıldıktan sonra sporcu hazır duruşunda 3 saniye, son hareketten sonra da 3 saniye hiç kıpırdamadan "
     "durmalı; bütün telefonlar onu baştan ayağa görmeli. Yeniden çekmeden denemek için poomsae'nin başladığı ve bittiği saniyeleri "
     "--performance BAŞLANGIÇ BİTİŞ ile verin ({reference} videosunun saniyeleri).",
@@ -159,7 +161,7 @@ def _align(args, raw_session: dict, paths: dict[str, Path]) -> None:
     try:
         offsets, geometry = refine_offsets_with_calibration(tracks, cameras, found["offsets_sec"], reference)
     except ValueError as exc:
-        raise StepFailed("check", str(exc)) from exc
+        raise StepFailed("clock" if isinstance(exc, VideoClockError) else "check", str(exc)) from exc
     report["start_refined"] = {"offsets_sec": offsets, "geometry": geometry}
     report["note"] = "The cameras agree with each other; this is not a comparison with an outside measurement."
     _write_report(report_path, report)

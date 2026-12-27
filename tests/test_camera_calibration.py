@@ -331,3 +331,19 @@ def test_every_phone_is_read_at_the_same_instants(monkeypatch) -> None:
         instant for instant in set().union(*views.values()) if sum(instant in found for found in views.values()) >= 2
     )
     assert len(cc.shared_board_instants(views, sync_tolerance_sec=1e-6)) < len(cc.shared_board_instants(views))
+
+
+def test_a_long_board_recording_is_solved_with_an_even_share_of_every_camera_pair() -> None:
+    views = 600
+    seen = np.zeros((4, views), dtype=bool)
+    seen[0, :300] = seen[1, :400] = True
+    seen[2, 300:] = seen[3, 400:] = True
+    seen[3, [5, 295]] = True  # two phones that hardly ever see the board together
+
+    chosen = cc._spread_over_pairs(seen, limit=120, minimum=3)
+
+    assert len(chosen) <= 120 and np.all(np.diff(chosen) > 0)
+    assert {0, 5, 295, 599} <= set(chosen)
+    for first, second in ((0, 1), (1, 2), (2, 3)):
+        assert np.count_nonzero(seen[first, chosen] & seen[second, chosen]) >= 20
+    assert len(cc._spread_over_pairs(seen[:, :120], limit=120, minimum=3)) == 120

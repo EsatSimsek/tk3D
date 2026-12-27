@@ -302,7 +302,9 @@ Set-Location "$env:USERPROFILE\Desktop\tk3D"
 5. Sporcu hazır duruşunda 3 saniye hiç kıpırdamadan durur, poomsae'yi yapar, bitişte yine 3 saniye durur. Program poomsae'nin başını ve
    sonunu bu iki duruştan bulur; bütün telefonlar sporcuyu baştan ayağa görmelidir. Sonra kayıtları durdurun.
 
-Her telefonun videosunu aynı klasöre koyun; dosya adı kamera adı olur. 7,5 cm kareli tahta için:
+Videoların **asıl dosyalarını** USB kablosuyla ya da dosya olarak aktarın. WhatsApp'tan geçen, düzenlenen veya başka biçime çevrilen
+videonun içindeki kare zamanları bozulabilir; program el kaldırma ile tahta arasında başlama farkının değiştiğini görürse böyle bir
+videoyu reddeder. Her telefonun videosunu aynı klasöre koyun; dosya adı kamera adı olur. 7,5 cm kareli tahta için:
 
 ```powershell
 Set-Location "$env:USERPROFILE\Desktop\tk3D"

@@ -11,7 +11,7 @@ import yaml
 from scripts import find_start_offsets
 from src.camera_calibration import save_calibrations
 from src.data_structures import CameraCalibration
-from src.start_time_offsets import PoseTrack, offsets_from_motion, refine_offsets_with_calibration
+from src.start_time_offsets import PoseTrack, VideoClockError, offsets_from_motion, refine_offsets_with_calibration
 
 # Four phones around the athlete: angle, focal length in pixels, frame rate, true start on the common clock.
 PHONES = {
@@ -98,6 +98,22 @@ def test_one_hand_raise_gives_the_start_of_every_phone() -> None:
     assert _errors_ms(refined) < 4.0
     assert geometry["largest_disagreement_ms"] < 5.0
     json.dumps(geometry, allow_nan=False)
+
+
+def test_a_video_whose_stored_frame_times_are_wrong_is_refused() -> None:
+    """A re-encoded file may claim a constant 30 frames per second that the phone never reached."""
+    tracks = {name: _track(name, raises=(10.0, 21.0)) for name in PHONES}
+    cameras = {name: _camera(name) for name in PHONES}
+    true_offsets = {name: PHONES[name][3] - PHONES["p1"][3] for name in PHONES}
+
+    _, geometry = refine_offsets_with_calibration(tracks, cameras, true_offsets, "p1")
+    assert len(geometry["clock_drift_ms"]) == 6
+    assert max(abs(drift) for drift in geometry["clock_drift_ms"].values()) < 13.0
+
+    track = tracks["p3"]
+    tracks["p3"] = PoseTrack(track.times_sec * 1.008, track.keypoints_xy, track.scores)
+    with pytest.raises(VideoClockError, match="p1-p3"):
+        refine_offsets_with_calibration(tracks, cameras, true_offsets, "p1")
 
 
 def test_a_short_loss_of_the_hand_does_not_move_the_result() -> None:
