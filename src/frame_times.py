@@ -1,0 +1,83 @@
+"""When each video frame was taken.
+
+Phones may change their frame rate while recording, so a frame's number does not tell its
+time. The time stored in the file does. Times count from the video's first frame.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+# Containers round their times to a millisecond or finer; below this the rate is constant.
+_ROUNDING_SEC = 0.001
+# A header rate this close to the typical frame distance is the video's rate.
+_RATE_TOLERANCE = 0.05
+
+
+class FrameClock:
+    """Gives the time of the frame that was read last; ask once after every frame."""
+
+    def __init__(self, capture: cv2.VideoCapture) -> None:
+        self._capture = capture
+        self._fps = float(capture.get(cv2.CAP_PROP_FPS) or 0.0)
+        if not np.isfinite(self._fps) or self._fps <= 0.0:
+            raise ValueError("The video does not report a valid FPS")
+        self._index = -1
+        self._first = 0.0
+        self._last = -1.0 / self._fps
+
+    def seconds(self) -> float:
+        self._index += 1
+        stamp = float(self._capture.get(cv2.CAP_PROP_POS_MSEC)) / 1000.0
+        if self._index == 0:
+            self._first = stamp if np.isfinite(stamp) else 0.0
+            self._last = 0.0
+            return 0.0
+        elapsed = stamp - self._first
+        if not np.isfinite(elapsed) or elapsed <= self._last:  # the file holds no usable time
+            elapsed = self._last + 1.0 / self._fps
+        regular = self._index / self._fps
+        self._last = regular if abs(elapsed - regular) <= _ROUNDING_SEC else elapsed
+        return self._last
+
+
+def video_frame_times(video_path: str | Path) -> np.ndarray:
+    """Time in seconds of every frame that can be read."""
+    capture = cv2.VideoCapture(str(video_path))
+    try:
+        if not capture.isOpened():
+            raise FileNotFoundError(f"Could not open video: {video_path}")
+        clock = FrameClock(capture)
+        times = []
+        while capture.grab():
+            times.append(clock.seconds())
+    finally:
+        capture.release()
+    return np.asarray(times, dtype=float)
+
+
+def has_constant_rate(times_sec: np.ndarray, header_fps: float) -> bool:
+    return bool(np.all(np.abs(times_sec - np.arange(len(times_sec)) / header_fps) <= _ROUNDING_SEC))
+
+
+def typical_frame_rate(times_sec: np.ndarray, header_fps: float) -> float:
+    """The header's rate, or the usual distance between frames where the header does not fit."""
+    if len(times_sec) < 2:
+        return header_fps
+    measured = 1.0 / float(np.median(np.diff(times_sec)))
+    return header_fps if abs(measured / header_fps - 1.0) <= _RATE_TOLERANCE else measured
+
+
+def missing_tail_sec(times_sec: np.ndarray, header_frame_count: int, header_fps: float) -> float:
+    """How much of the announced video cannot be read at its end.
+
+    Some files count frames they never stored; those leave a gap in the times, not a missing end.
+    """
+    by_count = (header_frame_count - len(times_sec)) / header_fps
+    if len(times_sec) == 0:
+        return max(by_count, 0.0)
+    by_time = (header_frame_count - 1) / header_fps - float(times_sec[-1])
+    return max(min(by_count, by_time), 0.0)

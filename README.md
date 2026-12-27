@@ -326,8 +326,12 @@ Set-Location "$env:USERPROFILE\Desktop\tk3D"
 ```
 
 Aynı hareket sürekli tekrar ediyorsa, sporcu görünmüyorsa ya da kamera çiftleri birbiriyle çelişiyorsa komut fark yazmaz ve nedenini
-söyler. İnce ayar güvenilmezse ilk fark kullanılır ve uyarı verilir. Analiz her kamerada en yakın kareyi aldığı için, fark tam bilinse de
-60 karelik videoda 8 milisaniyeye kadar kayma kalır. Kare hızı kayıt boyunca değişen telefon videoları desteklenmez.
+söyler. İnce ayar güvenilmezse ilk fark kullanılır ve uyarı verilir.
+
+Kare hızı kayıt boyunca değişen telefon videoları da kullanılabilir: her karenin zamanı videonun içinden okunur. Kameraların kareleri tam
+aynı ana denk gelmediği için eklemler 3B hesaptan önce komşu iki kareden ortak ana taşınır; ham 2B ölçümler ve bindirme videosu değişmez.
+Bir kamerada o ana ait görüntü yoksa (kare düşmüşse) o kamera o an için kullanılmaz. Koşunun ekran çıktısı ve
+`vitpose_session_3d.json` içindeki `frame_times` bölümü her kamera için bunları bildirir.
 
 ## 7. Mevcut doğrulanmış pose ile Poomsae analizi
 

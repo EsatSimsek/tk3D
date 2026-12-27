@@ -101,15 +101,18 @@ def iter_video_frames(video_path: str | Path, stride: int = 1) -> Iterator[tuple
     if not capture.isOpened():
         raise FileNotFoundError(f"Could not open video: {video_path}")
 
+    from .frame_times import FrameClock
+
     fps = capture.get(cv2.CAP_PROP_FPS) or 0.0
+    clock = FrameClock(capture) if fps > 0 else None
     frame_idx = 0
     try:
         while True:
             ok, frame = capture.read()
             if not ok:
                 break
+            timestamp_sec = clock.seconds() if clock is not None else 0.0
             if frame_idx % stride == 0:
-                timestamp_sec = frame_idx / fps if fps > 0 else 0.0
                 yield frame_idx, timestamp_sec, frame
             frame_idx += 1
     finally:

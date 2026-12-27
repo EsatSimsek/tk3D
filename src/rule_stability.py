@@ -18,7 +18,7 @@ import csv
 import json
 from collections import Counter
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +35,7 @@ from src.crossview_pose2d_feedback import build_feedback_plan, feedback_config_f
 from src.data_structures import COCO_WHOLEBODY_KEYPOINTS, CameraCalibration, PersonPose2D
 from src.exporter import _json_ready
 from src.multiview_pose_optimization import optimization_config_from_mapping, optimize_body_sequence
+from src.multiview_sync import align_poses_to_timeline
 from src.pose2d_stabilization import Pose2DStabilizationConfig, stabilize_pose2d_sequence
 from src.pose3d_stability import pose3d_stability_metrics
 from src.pose_reliability import filter_unreliable_pose
@@ -126,6 +127,8 @@ class ReplayContext:
     reliability: dict[str, Any]
     smoothing: dict[str, Any]
     base_payload: dict[str, Any]
+    # Empty for runs made before images were moved to the common instant.
+    image_time_errors_sec: dict[str, np.ndarray] = field(default_factory=dict)
 
 
 def load_replay_context(run_root: str | Path, pose_payload: dict[str, Any]) -> ReplayContext:
@@ -173,6 +176,10 @@ def load_replay_context(run_root: str | Path, pose_payload: dict[str, Any]) -> R
             "min_outlier_distance_m": float(smoothing.get("min_outlier_distance_m", 0.04)),
         },
         base_payload=pose_payload,
+        image_time_errors_sec={
+            camera_id: np.asarray(values, dtype=float)
+            for camera_id, values in (pose_payload.get("image_time_errors_sec") or {}).items()
+        },
     )
 
 
@@ -435,6 +442,13 @@ def replay_3d(
     """Run the analysed run's post-inference 3D stage on (possibly perturbed) raw 2D."""
     cameras = context.camera_ids
     stabilized = {camera: stabilize_pose2d_sequence(raw_by_camera[camera], context.stabilization) for camera in cameras}
+    if context.image_time_errors_sec:
+        stabilized = {
+            camera: align_poses_to_timeline(
+                stabilized[camera], context.timestamps_sec, context.image_time_errors_sec[camera], context.min_keypoint_score
+            )[0]
+            for camera in cameras
+        }
     frames = context.frame_indices
     poses_by_frame = {
         int(frame): {camera: stabilized[camera][index] for camera in cameras} for index, frame in enumerate(frames)

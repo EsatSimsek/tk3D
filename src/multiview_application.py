@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -52,13 +53,14 @@ from src.exporter import (
     export_pose3d_provenance_csv,
     export_session_json,
 )
+from src.frame_times import has_constant_rate, missing_tail_sec, typical_frame_rate, video_frame_times
 from src.multiview_pose_optimization import (
     PROVENANCE_OBSERVED,
     PROVENANCE_TEMPORALLY_RECOVERED,
     optimization_config_from_mapping,
     optimize_body_sequence,
 )
-from src.multiview_sync import SynchronizedFrame, synchronized_frame_map
+from src.multiview_sync import SynchronizedFrame, align_poses_to_timeline, synchronized_frame_map
 from src.pose2d_estimator import Pose2DConfig, ViTPose2DEstimator
 from src.person_tracking import person_detector_config_from_mapping, rfdetr_checkpoint_path
 from src.performance import PerformanceCollector, write_performance_report
@@ -342,12 +344,26 @@ def _execute_multiview_pose(
     }
     if any(not np.isfinite(value) or value <= 0 for value in fps_by_camera.values()):
         raise SystemExit(f"Every video must report a valid FPS: {fps_by_camera}")
-    fps = _effective_timeline_fps(session.fps, fps_by_camera.values())
     for camera, capture in zip(cameras, captures, strict=True):
         actual_size = (int(capture.get(cv2.CAP_PROP_FRAME_WIDTH)), int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT)))
         expected_size = tuple(calibrations[camera.camera_id].image_size)
         if actual_size != expected_size and calibration_mode != "approximate_test_calibration":
             raise SystemExit(f"{camera.camera_id}: video size {actual_size} does not match calibration {expected_size}")
+    print("Reading the time of every video frame", flush=True)
+    header_fps = dict(fps_by_camera)
+    with ThreadPoolExecutor(max_workers=min(len(cameras), 4)) as readers:
+        scanned = readers.map(lambda camera: video_frame_times(camera.video_path), cameras)
+        frame_times = {camera.camera_id: times for camera, times in zip(cameras, scanned, strict=True)}
+    for camera, capture in zip(cameras, captures, strict=True):
+        announced = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        _check_announced_length(camera.camera_id, frame_times[camera.camera_id], announced, header_fps[camera.camera_id])
+    fps_by_camera = {
+        camera_id: typical_frame_rate(frame_times[camera_id], rate) for camera_id, rate in header_fps.items()
+    }
+    variable_rate = {
+        camera_id: not has_constant_rate(frame_times[camera_id], rate) for camera_id, rate in header_fps.items()
+    }
+    fps = _effective_timeline_fps(session.fps, fps_by_camera.values())
     print("=" * 72, flush=True)
     print("TK3D VITPOSE MULTI-VIEW 3D", flush=True)
     print("=" * 72, flush=True)
@@ -411,10 +427,7 @@ def _execute_multiview_pose(
     triangulated = []
     poses_2d_by_frame: dict[int, dict[str, PersonPose2D]] = {}
     raw_poses_2d_by_frame: dict[int, dict[str, PersonPose2D]] = {}
-    frame_counts = {
-        camera.camera_id: int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-        for camera, capture in zip(cameras, captures, strict=True)
-    }
+    frame_counts = {camera_id: len(times) for camera_id, times in frame_times.items()}
     frame_offsets = {camera.camera_id: int(camera.frame_offset) for camera in cameras}
     synced_frames = synchronized_frame_map(
         frame_counts=frame_counts,
@@ -422,6 +435,7 @@ def _execute_multiview_pose(
         frame_offsets=frame_offsets,
         time_offsets_sec={camera.camera_id: camera.time_offset_sec for camera in cameras},
         target_fps=fps,
+        frame_times_sec=frame_times,
     )
     if not synced_frames:
         raise SystemExit("Selected camera videos have no overlapping synchronized timeline")
@@ -512,12 +526,28 @@ def _execute_multiview_pose(
         )
         for camera in cameras
     }
+    # The images keep their own instants; only the points that enter the 3D geometry are moved.
+    image_time_errors = {
+        camera.camera_id: np.array([frame.image_time_errors_sec[camera.camera_id] for frame in sampled_sync_frames])
+        for camera in cameras
+    }
+    aligned_poses_by_camera, frame_time_report = _align_to_timeline(
+        sampled_poses_by_camera, sampled_sync_frames, image_time_errors, min_keypoint_score
+    )
+    for camera_id, item in frame_time_report.items():
+        item["variable_frame_rate"] = variable_rate[camera_id]
+        print(
+            f"      {camera_id}: image up to {item['largest_image_time_error_ms']:.1f} ms from the common instant, "
+            f"{100.0 * item['moved_joint_ratio']:.0f}% of joints moved to it, "
+            f"{item['samples_without_image']} instants without an image",
+            flush=True,
+        )
     for sample_idx, global_frame_idx in enumerate(sampled_global_frame_indices):
         raw_by_camera = {
             camera.camera_id: raw_sampled_poses_by_camera[camera.camera_id][sample_idx] for camera in cameras
         }
         poses_by_camera = {
-            camera.camera_id: sampled_poses_by_camera[camera.camera_id][sample_idx] for camera in cameras
+            camera.camera_id: aligned_poses_by_camera[camera.camera_id][sample_idx] for camera in cameras
         }
         raw_poses_2d_by_frame[global_frame_idx] = raw_by_camera
         poses_2d_by_frame[global_frame_idx] = poses_by_camera
@@ -577,7 +607,7 @@ def _execute_multiview_pose(
     geometry_poses_2d_by_frame = _poses_by_global_frame(
         sampled_global_frame_indices,
         cameras,
-        feedback_geometry_by_camera,
+        _align_to_timeline(feedback_geometry_by_camera, sampled_sync_frames, image_time_errors, min_keypoint_score)[0],
     )
     display_poses_2d_by_frame = _poses_by_global_frame(
         sampled_global_frame_indices,
@@ -609,7 +639,6 @@ def _execute_multiview_pose(
         )
         if feedback_gate["passed"]:
             triangulated = feedback_triangulated
-            sampled_poses_by_camera = feedback_geometry_by_camera
             poses_2d_by_frame = geometry_poses_2d_by_frame
         else:
             triangulated = initial_triangulated
@@ -956,6 +985,8 @@ def _execute_multiview_pose(
             "crossview_2d_feedback": crossview_feedback_report,
             "global_body17_optimization": global_optimization.report,
             "zed_depth_fusion": depth_fusion.report,
+            "frame_times": frame_time_report,
+            "image_time_errors_sec": image_time_errors,
             "inference_stride": max(args.stride, 1),
             "inference_sample_count": int(arrays["keypoints_3d_world"].shape[0]),
             "output_frame_count": int(video_arrays["keypoints_3d_world"].shape[0]),
@@ -1783,6 +1814,31 @@ def _check_unreadable_tail(camera_id: str, frame_idx: int, missing: int, total: 
     print(f"\nWARNING: {message}. The recording is analysed without this short tail.", flush=True)
 
 
+def _check_announced_length(camera_id: str, times_sec: np.ndarray, announced_frames: int, header_fps: float) -> None:
+    missing = missing_tail_sec(times_sec, announced_frames, header_fps)
+    if len(times_sec) == 0 or missing > MAX_UNREADABLE_TAIL_SEC:
+        raise SystemExit(
+            f"{camera_id}: the last {missing:.2f} s of the video cannot be read. "
+            "The video is damaged or cut; prepare it again before the analysis."
+        )
+
+
+def _align_to_timeline(
+    poses_by_camera: dict[str, list[PersonPose2D]],
+    sync_frames: list[SynchronizedFrame],
+    image_time_errors: dict[str, np.ndarray],
+    min_score: float,
+) -> tuple[dict[str, list[PersonPose2D]], dict[str, dict]]:
+    timestamps = np.array([frame.timestamp_sec for frame in sync_frames], dtype=float)
+    aligned: dict[str, list[PersonPose2D]] = {}
+    report: dict[str, dict] = {}
+    for camera_id, poses in poses_by_camera.items():
+        aligned[camera_id], report[camera_id] = align_poses_to_timeline(
+            poses, timestamps, image_time_errors[camera_id], min_score
+        )
+    return aligned, report
+
+
 def _read_frame_sequential(
     capture: cv2.VideoCapture,
     camera_id: str,
@@ -1818,6 +1874,11 @@ def _write_synced_pose_overlay(
 ) -> None:
     if not sampled_poses or not synchronized_frames:
         return
+    # Where the camera dropped frames, one image serves several instants; it is drawn once per image.
+    rows = np.unique([pose.frame_idx for pose in sampled_poses], return_index=True)[1]
+    sampled_poses = [sampled_poses[row] for row in rows]
+    if sampled_provenance is not None:
+        sampled_provenance = np.asarray(sampled_provenance)[rows]
     capture = cv2.VideoCapture(str(video_path))
     if not capture.isOpened():
         raise FileNotFoundError(f"Could not open video for overlay rendering: {video_path}")

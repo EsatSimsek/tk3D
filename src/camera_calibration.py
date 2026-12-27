@@ -176,11 +176,17 @@ def collect_checkerboard_detections(
     detections: dict[int, tuple[float, np.ndarray]] = {}
     image_size: tuple[int, int] | None = None
     last_instant: int | None = None
+    previous_sec: float | None = None
     for _, local_sec, frame in iter_video_frames(video_path):
+        if previous_sec is not None:  # a phone may take fewer frames than its header says
+            near_sec = max(half_frame_sec, 0.5 * (local_sec - previous_sec))
+        else:
+            near_sec = half_frame_sec
+        previous_sec = local_sec
         image_size = (frame.shape[1], frame.shape[0])
         common_sec = local_sec + start_sec
         instant = int(round(common_sec / sample_interval_sec))
-        if instant == last_instant or abs(common_sec - instant * sample_interval_sec) > half_frame_sec + 1e-9:
+        if instant == last_instant or abs(common_sec - instant * sample_interval_sec) > near_sec + 1e-9:
             continue
         last_instant = instant
         on_floor = any(_near_floor_time(common_sec, floor_time, sample_interval_sec) for floor_time in floor_times_sec)

@@ -83,6 +83,7 @@ def test_multiview_closes_cameras_on_startup_error_or_cancellation(monkeypatch, 
             if failure_at == "second_camera" and captures:
                 raise error
             self.released = 0
+            self.grabbed = 0
             captures.append(self)
 
         def isOpened(self):
@@ -91,7 +92,14 @@ def test_multiview_closes_cameras_on_startup_error_or_cancellation(monkeypatch, 
         def get(self, prop):
             if failure_at == "metadata":
                 raise error
-            return {cv2.CAP_PROP_FPS: 30.0, cv2.CAP_PROP_FRAME_WIDTH: 640.0, cv2.CAP_PROP_FRAME_HEIGHT: 480.0}[prop]
+            return {
+                cv2.CAP_PROP_FPS: 30.0, cv2.CAP_PROP_FRAME_WIDTH: 640.0, cv2.CAP_PROP_FRAME_HEIGHT: 480.0,
+                cv2.CAP_PROP_FRAME_COUNT: 3.0, cv2.CAP_PROP_POS_MSEC: self.grabbed * 1000.0 / 30.0,
+            }[prop]
+
+        def grab(self):
+            self.grabbed += 1
+            return self.grabbed <= 3
 
         def release(self):
             self.released += 1

@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 from src.camera_calibration import load_calibration_bundle
 from src.data_structures import Session
+from src.frame_times import FrameClock
 from src.progress import ProgressBar
 from src.run_outputs import create_run_output_tree, mark_run_completed, mark_run_failed
 from src.start_time_offsets import PoseTrack, offsets_from_motion, refine_offsets_with_calibration
@@ -152,16 +153,20 @@ def _frames(video_path: Path, start: float, end: float, sample_fps: float):
     """Decoded frames of one part; skipped frames are only stepped over, so frame numbers stay exact."""
     capture = cv2.VideoCapture(str(video_path))
     try:
-        fps = float(capture.get(cv2.CAP_PROP_FPS) or 0.0)
-        if not capture.isOpened() or not np.isfinite(fps) or fps <= 0.0:
-            raise SystemExit(f"Could not open video with a valid FPS: {video_path}")
-        step = max(int(round(fps / sample_fps)), 1)
+        if not capture.isOpened():
+            raise SystemExit(f"Could not open video: {video_path}")
+        clock = FrameClock(capture)
+        next_sec = start
         frame_index = 0
-        while frame_index / fps <= end and capture.grab():
-            if frame_index / fps >= start and frame_index % step == 0:
+        while capture.grab():
+            seconds = clock.seconds()
+            if seconds > end:
+                break
+            if seconds >= next_sec - 0.25 / sample_fps:
+                next_sec = max(next_sec + 1.0 / sample_fps, seconds)
                 ok, frame = capture.retrieve()
                 if ok:
-                    yield frame_index, frame_index / fps, frame
+                    yield frame_index, seconds, frame
             frame_index += 1
     finally:
         capture.release()
