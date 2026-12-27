@@ -27,6 +27,10 @@ _BYTES_PER_PIXEL = 1.2
 _KEEP_FREE_BYTES = 5e9
 
 
+class DiskFullError(ValueError):
+    """The disk has no room for the clips; filming again would not help."""
+
+
 def write_synchronized_clips(
     session: Session, offsets_sec: dict[str, float], window_sec: tuple[float, float], directory: Path
 ) -> tuple[Path, dict]:
@@ -51,7 +55,7 @@ def write_synchronized_clips(
     needed = sum(_BYTES_PER_PIXEL * headers[name][1] * headers[name][2] * len(timeline) for name in names)
     free = shutil.disk_usage(directory).free
     if free < needed + _KEEP_FREE_BYTES:
-        raise ValueError(f"The clips may need {needed / 1e9:.0f} GB and only {free / 1e9:.0f} GB are free")
+        raise DiskFullError(f"The clips may need {needed / 1e9:.0f} GB and only {free / 1e9:.0f} GB are free")
 
     def write(camera: CameraView) -> Path:
         wanted = [frame.local_frame_indices[camera.camera_id] for frame in timeline]

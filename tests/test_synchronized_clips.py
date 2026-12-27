@@ -10,7 +10,7 @@ import pytest
 from src import synchronized_clips
 from src.data_structures import CameraView, PersonPose2D, Session
 from src.multiview_sync import align_poses_to_timeline, synchronized_frame_map, with_recorded_image_times
-from src.synchronized_clips import write_synchronized_clips
+from src.synchronized_clips import DiskFullError, write_synchronized_clips
 from src.video_io import load_session
 
 OFFSETS = {"slow": 0.0, "fast": 0.7125}
@@ -87,7 +87,7 @@ def test_clips_are_refused_without_shared_images_or_room(tmp_path: Path, monkeyp
     with pytest.raises(ValueError, match="share no images"):
         write_synchronized_clips(session, OFFSETS, (10.0, 12.0), tmp_path / "a")
     monkeypatch.setattr(synchronized_clips, "_KEEP_FREE_BYTES", 1e18)
-    with pytest.raises(ValueError, match="GB are free"):
+    with pytest.raises(DiskFullError, match="GB are free"):
         write_synchronized_clips(session, OFFSETS, (1.0, 2.0), tmp_path / "b")
 
 

@@ -11,6 +11,7 @@ from scripts import align_cameras
 from scripts.find_start_offsets import save_poses
 from src.camera_calibration import MultiviewCalibration, load_calibration_bundle
 from src.start_time_offsets import VideoClockError
+from src.synchronized_clips import DiskFullError
 from src.video_io import load_session
 from tests.test_start_time_offsets import PHONES, _camera, _errors_ms, _track, later_tracks
 
@@ -20,6 +21,7 @@ UP = np.eye(4)
 def _command(
     tmp_path: Path, monkeypatch, raises: tuple[float, ...] = (15.0,), swap: bool = False, error: str = "",
     found: bool = True, wrong_clock: bool = False, later: dict | None = None,
+    full_disk: bool = False,
 ) -> tuple:  # fmt: skip
     """The command with stored athlete readings and a finished board calibration of the simulated phones."""
     folder = tmp_path / "Taegeuk çekimi 1"
@@ -44,6 +46,8 @@ def _command(
         return MultiviewCalibration(list(cameras.values()), report, UP)
 
     def write_clips(session, offsets, window, directory):
+        if full_disk:
+            raise DiskFullError("The clips may need 72 GB and only 20 GB are free")
         directory.mkdir()
         clips.append((session, offsets, window))
         return directory / "session.yaml", {"start_sec": window[0], "end_sec": window[1], "frame_count": 900, "size_bytes": 1e9}
@@ -139,6 +143,7 @@ def test_a_phone_that_rose_a_few_centimetres_is_named_in_a_warning(tmp_path, mon
         ({"later": {"late": "p4", "late_sec": 0.3}}, "Şüpheli telefon: p4\nNe yapmalı: Başlama farkı el kaldırmadan poomsae'ye"),
         ({"later": {"raises": ()}}, "son saniyelerinde telefonlar birbiriyle karşılaştırılamadı"),
         ({"raises": ()}, "en geç 60 saniye içinde son telefonu da başlatın .*--window 0 120"),
+        ({"full_disk": True}, "72 GB(.|\n)*Ne yapmalı: Kayıtta sorun yok, yeniden çekmeyin"),
         ({"found": False}, "--performance BAŞLANGIÇ BİTİŞ ile verin \\(p1 videosunun"),
     ],
 )

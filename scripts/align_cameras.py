@@ -35,7 +35,7 @@ from src.start_time_offsets import (
     refine_offsets_with_calibration,
     suspected_cameras,
 )
-from src.synchronized_clips import write_synchronized_clips
+from src.synchronized_clips import DiskFullError, write_synchronized_clips
 from src.video_io import load_session
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,6 +67,8 @@ ADVICE = {
     "telefon tahtadan sonra yana yatmış olabilir; telefonları sabitleyip yeniden çekin.",
     "later": "Poomsae'nin son saniyelerinde telefonlar birbiriyle karşılaştırılamadı. Bütün telefonlar sporcuyu baştan ayağa görmeli. "
     "--performance verdiyseniz saniyelerin poomsae'yi gösterdiğini denetleyin ({reference} videosunun saniyeleri).",
+    "disk": "Kayıtta sorun yok, yeniden çekmeyin. Bilgisayarda yer açıp komutu yeniden çalıştırın; bu koşunun "
+    "json\\start_time_poses.npz dosyasını --poses ile verirseniz ilk adım yinelenmez.",
     "performance": "Tahta kaldırıldıktan sonra sporcu hazır duruşunda 3 saniye, son hareketten sonra da 3 saniye hiç kıpırdamadan "
     "durmalı; bütün telefonlar onu baştan ayağa görmeli. Yeniden çekmeden denemek için poomsae'nin başladığı ve bittiği saniyeleri "
     "--performance BAŞLANGIÇ BİTİŞ ile verin ({reference} videosunun saniyeleri).",
@@ -204,7 +206,7 @@ def _align(args, raw_session: dict, paths: dict[str, Path]) -> None:
     try:
         clips_session, report["clips"] = write_synchronized_clips(session, offsets, window, paths["root"] / "source")
     except ValueError as exc:
-        raise StepFailed("performance", exc) from exc
+        raise StepFailed("disk" if isinstance(exc, DiskFullError) else "performance", exc) from exc
     _write_report(report_path, report)
 
     cameras_path, _ = write_calibration(

@@ -293,12 +293,39 @@ Set-Location "$env:USERPROFILE\Desktop\tk3D"
 .\.venv312\Scripts\python.exe scripts\make_calibration_board.py --output outputs\tahta\tk3d_tahta_A1.pdf
 ```
 
+**Çekimden önce telefon ayarları.** Program bir telefonun kayıt boyunca aynı mercekle ve hiç kıpırdamadan çektiğini varsayar. Aşağıdakilerin
+çoğunu sonradan düzeltemez; hepsini fark edeceği de kesin değildir. Menü adları modele göre değişir.
+
+| Ayar | Seçim | Neden |
+|---|---|---|
+| Mercek | Arka ana kamera, **1x**; yakınlaştırma yok. Otomatik mercek değiştirme ve makro kapalı (iPhone'da "Kamerayı Kilitle" benzeri ayar açık) | Tahta yaklaşınca mercek değişirse lens yanlış ölçülür |
+| Sabitleme | Video sabitleme, "aksiyon" ve "gelişmiş sabitleme" kapalı; otomatik kadraj kapalı; telefon sehpada | Sabitleme görüntüyü kare kare kaydırır |
+| HDR | HDR ve Dolby Vision kapalı | Program renkleri dönüştürmez, görüntü soluk okunur; poza etkisi ölçülmedi |
+| Odak ve pozlama | Sporcunun duracağı yere basılı tutup kilitleyin (AE/AF kilidi); sonra ekrana dokunmayın | Odak değişince lens ölçüsü de değişir |
+| Çözünürlük | Dördünde de **1080p**; 4K değil | Bazı sınırlar pikselle tanımlıdır; 4K çok yer ve süre ister |
+| Kare hızı | Dördü de destekliyorsa **1080p 60**; biri bile desteklemiyorsa **hepsi 1080p 30**. "Otomatik FPS" kapalı, ağır çekim yok | Kural pencereleri 60 karede ayarlandı. Karışık çekilirse analiz en yavaş telefonun hızına iner |
+| Yön | **Yatay** | Sporcu yana adım atınca kadrajda kalır |
+| Işık | Aydınlık salon ya da gündüz; ışık sporcunun arkasından gelmesin | Az ışıkta hızlı el ve ayak bulanık çıkar |
+| Kesinti | Uçak modu, rahatsız etme açık; pil dolu; en az 5 GB boş yer | Arama ya da dolan bellek kaydı keser |
+
+- **Kadraj:** Telefonu yatay koyun ve sporcunun telefona en çok yaklaştığı yerde bile başının üstünde ve ayaklarının altında boşluk kalana kadar
+  uzaklaştırın. 1x mercekte bu, en yakın noktadan yaklaşık 4 metredir (hesap; telefona göre değişir). Yer yetmiyorsa 0,5x merceğe geçmeyin,
+  poomsae'nin yerini kaydırın.
+- **Bir ayarı bulamazsanız:** Telefonu sehpada ve 1x'te bırakıp o ayar olmadan devam edin, hangi telefonda ne eksik not edin. Kısa bir video çekip tahtayı
+  yaklaştırıp uzaklaştırın: görüntü birden sıçrıyor ya da kenarlar dalgalanıyorsa mercek değişiyor veya sabitleme açıktır. O telefon yerine başka telefon
+  kullanın. 60 kare seçeneği yoksa dördünü de 30'a alın.
+- **Önce deneme:** Aynı sırayla 2-3 dakikalık bir kayıt yapın, poomsae'nin yalnız ilk birkaç hareketi yeter. Komut bu kaydı kabul etmeden tam
+  poomsae'yi çekmeyin. Her kayıtta el kaldırma ve tahta yeniden gösterilir.
+
 Çekim, her telefonda tek ve kesintisiz kayıttır; telefonlar sabit durur:
 
-1. Bütün telefonları kayda alın. Sporcu bir elini hızla başının üstüne kaldırıp indirsin; görüntüde başka kimse olmasın. El, ilk telefon
-   başladıktan sonraki bir dakika içinde ve son telefon da kayda girdikten sonra kalkmalıdır. Daha geç kaldıysa yeniden çekmeden
-   `--window 0 120` ile deneyin; program her videonun yalnız bu saniyelerinde el kaldırma arar.
-2. Tahtayı her telefona yakından 15-20 farklı eğimde gösterin.
+1. Bütün telefonları kayda alın; telefonları başlatan kişi sporcu değilse hemen kadrajdan çıksın. İlk dakikada görüntüde yalnız sporcu olsun, tahtayı
+   da o tutsun: program her telefonda tek kişiyi izler ve ikinci kişiyi seçebilir. İlk dakikadan sonra bir yardımcı tahtayı tutabilir; tahta
+   kalkınca o da kadrajdan çıkar. Sporcu bir elini hızla başının üstüne kaldırıp indirsin. El, ilk telefon başladıktan sonraki bir dakika
+   içinde ve son telefon da kayda girdikten sonra kalkmalıdır. Daha geç kaldıysa yeniden çekmeden `--window 0 120` ile deneyin; program her
+   videonun yalnız bu saniyelerinde el kaldırma arar.
+2. Tahtayı her telefona yakından 15-20 farklı eğimde gösterin. Yakın, tahtanın görüntünün yarısından çoğunu kapladığı uzaklıktır (yaklaşık
+   1-1,5 metre); bulanık çıkıyorsa biraz uzaklaşın, odağa dokunmayın.
 3. Tahtayı her komşu telefon çiftinin birlikte gördüğü 8-10 yerde 2 saniye sabit tutun.
 4. Tahtayı yerde 3 ayrı yere 5'er saniye bırakın, sonra bütün telefonların görüşünden çıkarın.
 5. Sporcu hazır duruşunda 3 saniye hiç kıpırdamadan durur, poomsae'yi yapar, bitişte yine 3 saniye durur. Program poomsae'nin başını ve
@@ -308,15 +335,25 @@ Set-Location "$env:USERPROFILE\Desktop\tk3D"
 Videoların **asıl dosyalarını** USB kablosuyla ya da dosya olarak aktarın. WhatsApp'tan geçen, düzenlenen veya başka biçime çevrilen
 videonun içindeki kare zamanları bozulabilir. Program başlama farkını el kaldırmanın olduğu bölümde bulur, poomsae'nin son 15 saniyesinde
 bütün telefonlarla yeniden ölçer; fark 30 milisaniyeden çok değiştiyse kaydı reddeder ve şüpheli telefonu yazar. Her telefonun
-videosunu aynı klasöre koyun; dosya adı kamera adı olur. 7,5 cm kareli tahta için:
+videosunu aynı klasöre koyun; dosya adı kamera adı olur. Klasörde telefon başına yalnız bir dosya bulunsun; bölünmüş kayıt
+birleştirilmez. 7,5 cm kareli tahta için:
 
 ```powershell
 Set-Location "$env:USERPROFILE\Desktop\tk3D"
 .\.venv312\Scripts\python.exe scripts\align_cameras.py --videos "<video klasörü>" --square-size-m 0.075
 ```
 
+**Süre ve disk (tahmin; dört telefonla ölçülmedi).** RTX 4060 dizüstünde, 3 dakikalık kayıt ve 45 saniyelik poomsae için hizalama, 3B ve kurallar birlikte:
+
+| Dört telefon | Toplam süre | Poomsae'nin bir dakikası için kesilmiş video | Komutun istediği boş yer |
+|---|---|---|---|
+| 1080p 30 | yaklaşık 1,5 saat | 7 GB | 23 GB |
+| 1080p 60 | yaklaşık 2 saat | 13 GB | 41 GB |
+
+Boş yer yetmezse komut videoları yazmadan durur; yeniden çekmek gerekmez.
+
 Komut bitince sıradaki iki komutu (kaydın profili, sonra 3B ve kural analizi) yazar; ayak boyunu sporcunun ölçüsüyle değiştirin. Kesilen
-videolar kayıpsızdır ve büyük yer tutar (1080p, 30 kare, dört telefonda dakikada yaklaşık 7 GB). Poomsae yanlış yerden kesildiyse saniyeleri
+videolar kayıpsızdır. Poomsae yanlış yerden kesildiyse saniyeleri
 `--performance BAŞLANGIÇ BİTİŞ` ile verin; ilk telefonun videosunun saniyeleridir. `--poses` önceki koşunun
 `json\start_time_poses.npz` dosyasını kullanır ve ilk adımı yeniden çalıştırmaz. Bir adım güvenilir değilse oturum ve kalibrasyon yazılmaz; nedeni ve neyin yeniden çekileceği
 söylenir.
