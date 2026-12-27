@@ -1,0 +1,347 @@
+"""Start-time differences between cameras, found from the athlete's own movement.
+
+Phones never start recording at the same moment. The athlete raises one hand quickly
+above the head and lowers it; the same vertical movement appears in every video, and
+sliding the curves over each other gives the time difference. No calibration is needed
+for that step. With calibrated cameras the difference is then refined: at the right
+one, a joint seen by one camera lies on its epipolar line in the other.
+
+Offsets follow ``multiview_sync``: common time = the video's own time + offset.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from itertools import combinations
+from typing import Any, Mapping
+
+import cv2
+import numpy as np
+from scipy.ndimage import gaussian_filter1d
+from scipy.signal import fftconvolve
+
+from .data_structures import CameraCalibration
+
+GRID_HZ = 120.0
+_MIN_SCORE = 0.4
+_MOVING_JOINTS = (9, 10, 15, 16)  # wrists and ankles
+_SHOULDERS, _HIPS = (5, 6), (11, 12)
+_SMOOTHING_SEC = 0.05
+_LONGEST_GAP_SEC = 0.12
+_RAISED_ABOVE_SHOULDER = 0.3  # in torso lengths
+_RAISE_DURATION_SEC = (0.15, 3.0)
+_RAISE_MARGIN_SEC = 1.0
+
+_MIN_MOTION_AGREEMENT = 0.7
+_MIN_MOTION_MARGIN = 0.1
+_MIN_SHARED_MOVEMENT = 0.3
+_OTHER_ANSWER_SEC = 0.4
+_MAX_MOTION_LOOP_SEC = 0.04
+
+_FINE_RANGE_SEC = 0.25
+_FINE_STEP_SEC = 1.0 / 240.0
+_FINE_MIN_SCORE = 0.6
+_FINE_MIN_SPEED = 0.5  # torso lengths per second
+_FINE_MIN_POINTS = 30
+_FINE_MAX_ERROR_RATIO = 0.8
+# Shares of the focal length. Larger ones mean that the calibration is not of these cameras.
+_FINE_MAX_ERROR = 0.005
+_FINE_MAX_CONSTANT = 0.01
+_MAX_FINE_LOOP_SEC = 0.015
+
+
+@dataclass(frozen=True, slots=True)
+class PoseTrack:
+    """BODY-17 points of one camera at the times of its own video."""
+
+    times_sec: np.ndarray
+    keypoints_xy: np.ndarray
+    scores: np.ndarray
+
+
+@dataclass(frozen=True, slots=True)
+class _Motion:
+    first_time_sec: float
+    velocity: np.ndarray
+    known: np.ndarray
+    raises: int
+
+
+def offsets_from_motion(
+    tracks: Mapping[str, PoseTrack], reference: str, max_offset_sec: float = 30.0
+) -> tuple[dict[str, float], dict[str, Any]]:
+    """Offsets of every camera relative to ``reference``, good to about one frame."""
+    for name, track in tracks.items():
+        if _torso_px(_confident_points(track, _MIN_SCORE)) is None:
+            raise ValueError(f"{name}: the athlete's shoulders and hips are hardly visible in the searched part.")
+    motions = {name: _vertical_motion(track, only_raises=True) for name, track in tracks.items()}
+    use_raises = all(motion.raises for motion in motions.values())
+    without = [name for name, motion in motions.items() if not motion.raises]
+    if not use_raises:
+        motions = {name: _vertical_motion(track, only_raises=False) for name, track in tracks.items()}
+    pairs: dict[tuple[str, str], float] = {}
+    report: dict[str, Any] = {
+        "basis": "hand_raise" if use_raises else "whole_movement",
+        "cameras_without_hand_raise": without,
+        "pairs": {},
+    }
+    for first, second in combinations(tracks, 2):
+        offset, agreement, runner_up = _best_shift(motions[first], motions[second], max_offset_sec)
+        accepted = agreement >= _MIN_MOTION_AGREEMENT and agreement - runner_up >= _MIN_MOTION_MARGIN
+        if accepted:
+            pairs[first, second] = offset
+        report["pairs"][f"{first}-{second}"] = {
+            "offset_sec": offset,
+            "agreement": agreement,
+            "next_best_agreement": runner_up,
+            "accepted": accepted,
+        }
+    advice = "The athlete must raise one hand quickly above the head while these cameras see it."
+    offsets, report["largest_disagreement_ms"] = _solve_offsets(
+        list(tracks), reference, pairs, _MAX_MOTION_LOOP_SEC, advice
+    )
+    return offsets, report
+
+
+def refine_offsets_with_calibration(
+    tracks: Mapping[str, PoseTrack],
+    calibrations: Mapping[str, CameraCalibration],
+    offsets_sec: Mapping[str, float],
+    reference: str,
+) -> tuple[dict[str, float], dict[str, Any]]:
+    """Refine offsets to a fraction of a frame from the calibrated camera geometry."""
+    pairs: dict[tuple[str, str], float] = {}
+    report: dict[str, Any] = {"pairs": {}}
+    for first, second in combinations(tracks, 2):
+        coarse = float(offsets_sec[second]) - float(offsets_sec[first])
+        shifts = coarse + np.arange(-_FINE_RANGE_SEC, _FINE_RANGE_SEC + 1e-9, _FINE_STEP_SEC)
+        errors, constants = _epipolar_errors(
+            tracks[first], tracks[second], calibrations[first], calibrations[second], shifts
+        )
+        entry: dict[str, Any] = {"accepted": False}
+        if np.all(np.isfinite(errors)):
+            best = int(np.argmin(errors))
+            typical = float(np.median(errors))
+            entry |= {
+                "offset_sec": float(shifts[best]),
+                "error_px": float(errors[best]),
+                "typical_error_px": typical,
+                "constant_px": float(constants[best]),
+            }
+            focal = _mean_focal(calibrations[first], calibrations[second])
+            fits = errors[best] <= _FINE_MAX_ERROR * focal and constants[best] <= _FINE_MAX_CONSTANT * focal
+            if fits and 4 <= best < len(shifts) - 4 and errors[best] <= _FINE_MAX_ERROR_RATIO * typical:
+                near = slice(best - 4, best + 5)
+                curve = np.polyfit(shifts[near] - shifts[best], errors[near], 2)
+                if curve[0] > 0.0:
+                    step = float(np.clip(-curve[1] / (2.0 * curve[0]), -4 * _FINE_STEP_SEC, 4 * _FINE_STEP_SEC))
+                    pairs[first, second] = float(shifts[best]) + step
+                    entry |= {"offset_sec": pairs[first, second], "accepted": True}
+        report["pairs"][f"{first}-{second}"] = entry
+    advice = "Check that the calibration belongs to these cameras and that none of them was moved."
+    offsets, report["largest_disagreement_ms"] = _solve_offsets(
+        list(tracks), reference, pairs, _MAX_FINE_LOOP_SEC, advice
+    )
+    return offsets, report
+
+
+def _confident_points(track: PoseTrack, minimum_score: float) -> np.ndarray:
+    return np.where((track.scores >= minimum_score)[..., None], track.keypoints_xy, np.nan)
+
+
+def _torso_px(xy: np.ndarray) -> float | None:
+    lengths = np.linalg.norm(xy[:, _SHOULDERS].mean(axis=1) - xy[:, _HIPS].mean(axis=1), axis=1)
+    lengths = lengths[np.isfinite(lengths)]
+    return float(np.median(lengths)) if len(lengths) >= 10 else None
+
+
+def _vertical_motion(track: PoseTrack, only_raises: bool) -> _Motion:
+    """Upward speed of wrists and ankles in torso lengths per second on a common time grid."""
+    xy = _confident_points(track, _MIN_SCORE)
+    torso = _torso_px(xy)
+    times = track.times_sec
+    grid = np.arange(np.ceil(times[0] * GRID_HZ), np.floor(times[-1] * GRID_HZ) + 1.0) / GRID_HZ
+    velocity = np.zeros((len(_MOVING_JOINTS), len(grid)))
+    known = np.zeros_like(velocity)
+    for row, joint in enumerate(_MOVING_JOINTS):
+        height, seen = _on_grid(times, -xy[:, joint, 1] / torso, grid)
+        speed = gaussian_filter1d(height, _SMOOTHING_SEC * GRID_HZ, order=1) * GRID_HZ
+        known[row] = gaussian_filter1d(seen.astype(float), _SMOOTHING_SEC * GRID_HZ) > 0.95
+        velocity[row] = speed * known[row]
+    raises = _hand_raises(times, xy, torso)
+    if only_raises:
+        near = np.zeros(len(grid), dtype=bool)
+        for start, end in raises:
+            near |= (grid >= start - _RAISE_MARGIN_SEC) & (grid <= end + _RAISE_MARGIN_SEC)
+        velocity = velocity * near
+    return _Motion(float(grid[0]), velocity, known, len(raises))
+
+
+def _on_grid(times: np.ndarray, values: np.ndarray, grid: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Values interpolated to the grid, and where a measurement is close enough to trust."""
+    finite = np.isfinite(values)
+    if np.count_nonzero(finite) < 2:
+        return np.zeros(len(grid)), np.zeros(len(grid), dtype=bool)
+    measured = times[finite]
+    after = np.clip(np.searchsorted(measured, grid), 1, len(measured) - 1)
+    seen = (measured[after] - measured[after - 1] <= _LONGEST_GAP_SEC) & (grid >= measured[0]) & (grid <= measured[-1])
+    return np.interp(grid, measured, values[finite]), seen
+
+
+def _hand_raises(times: np.ndarray, xy: np.ndarray, torso: float) -> list[tuple[float, float]]:
+    """Times during which a wrist was clearly above its shoulder and came down again."""
+    raises = []
+    for shoulder, wrist in zip(_SHOULDERS, (9, 10), strict=True):
+        height = (xy[:, shoulder, 1] - xy[:, wrist, 1]) / torso
+        finite = np.isfinite(height)
+        up = height[finite] > _RAISED_ABOVE_SHOULDER
+        seconds = times[finite]
+        edges = np.flatnonzero(np.diff(np.r_[False, up, False].astype(int)))
+        for start, end in zip(edges[::2], edges[1::2], strict=True):
+            if start == 0 or end == len(up):
+                continue
+            if _RAISE_DURATION_SEC[0] <= seconds[end - 1] - seconds[start] <= _RAISE_DURATION_SEC[1]:
+                raises.append((float(seconds[start]), float(seconds[end - 1])))
+    return raises
+
+
+def _best_shift(first: _Motion, second: _Motion, max_offset_sec: float) -> tuple[float, float, float]:
+    """Seconds to add to the second camera's time, its agreement and the best other answer's."""
+
+    def slide(left: np.ndarray, right: np.ndarray) -> np.ndarray:
+        return sum(fftconvolve(a, b[::-1]) for a, b in zip(left, right, strict=True))
+
+    a, b = first.velocity, second.velocity
+    energy_a = slide(a * a, second.known)
+    energy_b = slide(first.known, b * b)
+    shifts = np.arange(-(b.shape[1] - 1), a.shape[1]) / GRID_HZ + first.first_time_sec - second.first_time_sec
+    # Without this, two still stretches or a sliver of overlap could look like a perfect match.
+    usable = (
+        (energy_a > _MIN_SHARED_MOVEMENT * np.sum(a * a))
+        & (energy_b > _MIN_SHARED_MOVEMENT * np.sum(b * b))
+        & (np.abs(shifts) <= max_offset_sec)
+    )
+    if not np.any(usable):
+        return 0.0, 0.0, 0.0
+    agreement = np.full(len(shifts), -1.0)
+    agreement[usable] = slide(a, b)[usable] / np.sqrt(energy_a[usable] * energy_b[usable])
+    best = int(np.argmax(agreement))
+    offset = float(shifts[best])
+    if 0 < best < len(shifts) - 1 and usable[best - 1] and usable[best + 1]:
+        before, middle, after = agreement[best - 1 : best + 2]
+        if before - 2.0 * middle + after < 0.0:
+            offset += 0.5 * (before - after) / (before - 2.0 * middle + after) / GRID_HZ
+    others = agreement[np.abs(shifts - shifts[best]) > _OTHER_ANSWER_SEC]
+    return offset, float(agreement[best]), float(max(others.max(initial=0.0), 0.0))
+
+
+def _epipolar_errors(
+    first: PoseTrack,
+    second: PoseTrack,
+    first_camera: CameraCalibration,
+    second_camera: CameraCalibration,
+    shifts_sec: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """At every time shift: how far moving joints stray from their epipolar line, and the constant part.
+
+    The constant part of each joint comes from the calibration and the pose model, not
+    from time, so it is taken out of the first number and returned as the second.
+    """
+    rotation_first, rotation_second = (cv2.Rodrigues(c.rotation_vector)[0] for c in (first_camera, second_camera))
+    rotation = rotation_second @ rotation_first.T
+    x, y, z = second_camera.translation_vector - rotation @ first_camera.translation_vector
+    essential = np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]]) @ rotation
+    points_first = _normalised_points(first, first_camera)
+    points_second = _normalised_points(second, second_camera)
+    moving = _moving_joints(first)
+    focal = _mean_focal(first_camera, second_camera)
+    errors = np.full(len(shifts_sec), np.nan)
+    constants = np.full(len(shifts_sec), np.nan)
+    for index, shift in enumerate(shifts_sec):
+        wanted = first.times_sec - shift
+        after = np.clip(np.searchsorted(second.times_sec, wanted), 1, len(second.times_sec) - 1)
+        gap = second.times_sec[after] - second.times_sec[after - 1]
+        inside = (wanted >= second.times_sec[0]) & (wanted <= second.times_sec[-1]) & (gap <= _LONGEST_GAP_SEC)
+        weight = ((wanted - second.times_sec[after - 1]) / gap)[:, None, None]
+        other = points_second[after - 1] * (1.0 - weight) + points_second[after] * weight
+        other[~inside] = np.nan
+        lines_second = points_first @ essential.T
+        lines_first = other @ essential
+        size = np.sqrt(np.sum(lines_second[..., :2] ** 2, axis=2) + np.sum(lines_first[..., :2] ** 2, axis=2))
+        distance = np.sum(lines_second * other, axis=2) / size * focal
+        seen = np.any(np.isfinite(distance), axis=0)
+        constant = np.full(distance.shape[1], np.nan)
+        constant[seen] = np.nanmedian(distance[:, seen], axis=0)
+        used = np.abs(distance - constant)[moving]
+        used = used[np.isfinite(used)]
+        if len(used) >= _FINE_MIN_POINTS:
+            errors[index] = np.median(used)
+            constants[index] = np.median(np.abs(constant[seen]))
+    return errors, constants
+
+
+def _mean_focal(first: CameraCalibration, second: CameraCalibration) -> float:
+    return float(first.intrinsic_matrix[0, 0] + second.intrinsic_matrix[0, 0]) / 2.0
+
+
+def _normalised_points(track: PoseTrack, camera: CameraCalibration) -> np.ndarray:
+    xy = track.keypoints_xy[:, 5:17].astype(float)
+    known = np.isfinite(xy).all(axis=2) & (track.scores[:, 5:17] >= _FINE_MIN_SCORE)
+    flat = cv2.undistortPoints(
+        np.where(known[..., None], xy, 0.0).reshape(-1, 1, 2), camera.intrinsic_matrix, camera.distortion_coefficients
+    ).reshape(xy.shape)
+    flat[~known] = np.nan
+    return np.concatenate([flat, np.ones_like(flat[..., :1])], axis=2)
+
+
+def _moving_joints(track: PoseTrack) -> np.ndarray:
+    """Joints 5-16 that move fast enough for a time shift to be visible."""
+    xy = _confident_points(track, _FINE_MIN_SCORE)
+    torso = _torso_px(xy)
+    if torso is None:
+        return np.zeros((len(xy), 12), dtype=bool)
+    frame_sec = float(np.median(np.diff(track.times_sec)))
+    moving = np.zeros((len(xy), 12), dtype=bool)
+    for column, joint in enumerate(range(5, 17)):
+        seen = np.isfinite(xy[:, joint, 0])
+        if np.count_nonzero(seen) < 2:
+            continue
+        # Smoothed, because frame-to-frame jitter of a still joint is fast too.
+        velocity = [
+            gaussian_filter1d(
+                np.interp(track.times_sec, track.times_sec[seen], xy[seen, joint, axis]),
+                _SMOOTHING_SEC / frame_sec,
+                order=1,
+            )
+            for axis in (0, 1)
+        ]
+        moving[:, column] = seen & (np.hypot(*velocity) / frame_sec / torso > _FINE_MIN_SPEED)
+    return moving
+
+
+def _solve_offsets(
+    camera_ids: list[str], reference: str, pairs: dict[tuple[str, str], float], max_disagreement_sec: float, advice: str
+) -> tuple[dict[str, float], float]:
+    """One offset per camera that fits all pairs, and how far the worst pair is from it."""
+    linked = {reference}
+    while True:
+        reached = linked | {name for pair in pairs if linked & set(pair) for name in pair}
+        if reached == linked:
+            break
+        linked = reached
+    missing = [name for name in camera_ids if name not in linked]
+    if missing:
+        raise ValueError(f"No reliable start-time difference between {reference} and: {', '.join(missing)}. {advice}")
+    others = [name for name in camera_ids if name != reference]
+    matrix = np.array([[float(name == second) - float(name == first) for name in others] for first, second in pairs])
+    measured = np.array(list(pairs.values()))
+    solution = np.linalg.lstsq(matrix, measured, rcond=None)[0]
+    disagreement = float(np.max(np.abs(matrix @ solution - measured)))
+    if disagreement > max_disagreement_sec:
+        raise ValueError(
+            f"The camera pairs contradict each other about the start times ({disagreement * 1000:.0f} ms); "
+            "no offset was accepted."
+        )
+    return {reference: 0.0, **{name: float(value) for name, value in zip(others, solution, strict=True)}}, (
+        disagreement * 1000.0
+    )

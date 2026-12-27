@@ -290,7 +290,7 @@ bütün kameraların birlikte görmesi gerekmez; 1-2, 2-3, 3-4 gibi ikili görü
 - Sonra tahtayı hareket alanında gezdirin; her yerde yaklaşık 2 saniye sabit tutun. Her komşu çift için 8-10 farklı yer hedefleyin.
 - En sonda tahtayı yere yatırın, 5 saniye bekleyin; bunu hareket alanında 3 ayrı yerde yapın. Tahtanın yerde olduğu anları ayar dosyasında
   `extrinsics.floor_board_times_sec` listesine, saniye olarak ortak zamanla yazın. Yukarı yönü ve yerin yüksekliği buradan bulunur.
-- Kameralar arası başlama farkı oturum dosyasında `sync.offsets_sec` ile verilir.
+- Kameralar arası başlama farkı oturum dosyasında `sync.offsets_sec` ile verilir. Elle ölçmek gerekmez; 6.3'teki komut bulur.
 - `frame_stride`, en yavaş kameranın kare sayısıyla ölçülen ortak okuma aralığıdır.
 
 ```powershell
@@ -303,6 +303,31 @@ dayandığını ve kaç görüntünün tutarsız olduğu için atıldığını y
 görüntülerle 5 pikselden fazla çelişirse `cameras.json` yazılmaz. Yerdeki tahtalar birbiriyle 3 dereceden ya da 3 santimetreden fazla
 çelişirse de dosya yazılmaz. Yer anı verilmezse yukarı yönü referans kameranın kendi yönüdür: kamera eğik duruyorsa ölçümler de o kadar
 eğik çıkar ve rapor bunu uyarı olarak yazar. Yöntem benzetimle sınandı, gerçek telefon kaydıyla henüz denenmedi.
+
+### 6.3 Telefonların başlama farkını bulma
+
+Telefonlar aynı anda kayda başlamaz. Bütün telefonlar kayda girince sporcu bir elini hızla başının üstüne kaldırıp indirir; kayıt
+durdurulmadan tahta gösterilir ve poomsae yapılır. En sonda el bir kez daha kaldırılırsa telefon saatlerinin kayması da ölçülür.
+Bu iki anda görüntüde yalnız sporcu olmalıdır.
+
+```powershell
+Set-Location "$env:USERPROFILE\Desktop\tk3D"
+.\.venv312\Scripts\python.exe scripts\find_start_offsets.py --session "<oturum.yaml>" --window 0 60 --run-id baslama-YYYYMMDD-01
+```
+
+`--window` her videonun kendi saatiyle aranacak saniyelerdir; sondaki el için ikinci bir `--window` eklenir. Komut, çıktı klasörüne
+`session_synced.yaml` yazar: aynı oturum, bulunan `sync.offsets_sec` ile. Kalibrasyon ve analiz bu dosyayla çalıştırılır.
+
+Kalibrasyondan sonra fark daha ince ölçülür. Modeli yeniden çalıştırmamak için ilk koşunun okumaları kullanılır:
+
+```powershell
+Set-Location "$env:USERPROFILE\Desktop\tk3D"
+.\.venv312\Scripts\python.exe scripts\find_start_offsets.py --session "<oturum.yaml>" --poses "<ilk koşu>\json\start_time_poses.npz" --calibration "<cameras.json>" --run-id baslama-YYYYMMDD-02
+```
+
+Aynı hareket sürekli tekrar ediyorsa, sporcu görünmüyorsa ya da kamera çiftleri birbiriyle çelişiyorsa komut fark yazmaz ve nedenini
+söyler. İnce ayar güvenilmezse ilk fark kullanılır ve uyarı verilir. Analiz her kamerada en yakın kareyi aldığı için, fark tam bilinse de
+60 karelik videoda 8 milisaniyeye kadar kayma kalır. Kare hızı kayıt boyunca değişen telefon videoları desteklenmez.
 
 ## 7. Mevcut doğrulanmış pose ile Poomsae analizi
 

@@ -158,13 +158,18 @@ def run_videos(session_path: Path) -> dict[str, Path]:
 
 def build_estimator(run_root: Path, fps: float) -> Any:
     """The 2D estimator with the analysed run's own settings."""
+    return estimator_from_config(run_root / "config" / "model_config.yaml", fps)
+
+
+def estimator_from_config(model_config_path: Path, fps: float) -> Any:
+    """The 2D estimator with the settings of one model configuration file."""
     from src.person_tracking import person_detector_config_from_mapping
     from src.pose2d_estimator import Pose2DConfig, ViTPose2DEstimator
 
-    model = validate_model_config(yaml.safe_load((run_root / "config" / "model_config.yaml").read_text(encoding="utf-8")))
+    model = validate_model_config(yaml.safe_load(model_config_path.read_text(encoding="utf-8")))
     settings = model["pose2d"]
     if settings.get("adapter_checkpoint_path"):
-        raise ValueError("Runs with a model adapter cannot be re-read")
+        raise ValueError("Model adapters are not supported here")
     return ViTPose2DEstimator(Pose2DConfig(
         model_name=settings["model_name"],
         config_path=ROOT / settings["config_path"],
