@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Sequence
@@ -37,6 +38,13 @@ _FLOOR_SEARCH_SEC = 0.5
 _FLOOR_IMAGE_STRETCH = 4
 _MAX_FLOOR_TILT_DEG = 3.0
 _MAX_FLOOR_HEIGHT_DIFFERENCE_M = 0.03
+# Finding the floor without being told when the board lay on it.
+_FLOOR_SCAN_SEC = 1.0
+_FLOOR_REST_SAMPLES = 2
+_FLOOR_REST_MOVE_M = 0.02
+_FLOOR_PLACE_DISTANCE_M = 0.3
+_BELOW_FLOOR_M = 0.05
+_MAX_CAMERA_LEAN_DEG = 45.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,7 +168,7 @@ def collect_checkerboard_detections(
     pattern_size: tuple[int, int],
     sample_interval_sec: float,
     start_sec: float = 0.0,
-    floor_times_sec: Sequence[float] = (),
+    floor_times_sec: Sequence[float] | None = (),
 ) -> tuple[dict[int, tuple[float, np.ndarray]], tuple[int, int]]:
     """Board corners at common instants: {instant number: (common time, corners)}.
 
@@ -168,11 +176,11 @@ def collect_checkerboard_detections(
     times the interval), so recordings that start at different moments or run at
     different frame rates still describe the same board positions. ``start_sec`` is
     the common time of this video's first frame. Around ``floor_times_sec`` the board
-    is searched as one lying on the floor.
+    is searched as one lying on the floor; None searches the whole video that way.
     """
     if not np.isfinite(sample_interval_sec) or sample_interval_sec <= 0.0:
         raise ValueError("Checkerboard sample interval must be positive")
-    half_frame_sec = 0.5 / _video_fps(video_path)
+    half_frame_sec = 0.5 / video_fps(video_path)
     detections: dict[int, tuple[float, np.ndarray]] = {}
     image_size: tuple[int, int] | None = None
     last_instant: int | None = None
@@ -189,7 +197,9 @@ def collect_checkerboard_detections(
         if instant == last_instant or abs(common_sec - instant * sample_interval_sec) > near_sec + 1e-9:
             continue
         last_instant = instant
-        on_floor = any(_near_floor_time(common_sec, floor_time, sample_interval_sec) for floor_time in floor_times_sec)
+        on_floor = floor_times_sec is None or any(
+            _near_floor_time(common_sec, floor_time, sample_interval_sec) for floor_time in floor_times_sec
+        )
         find_board = detect_floor_board if on_floor else detect_checkerboard
         corners = find_board(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), pattern_size)
         if corners is not None:
@@ -212,6 +222,7 @@ def calibrate_multiview_cameras(
     time_offsets_sec: dict[str, float] | None = None,
     sync_tolerance_sec: float | None = None,
     floor_times_sec: Sequence[float] = (),
+    find_floor: bool = False,
 ) -> MultiviewCalibration:
     """Calibrate every lens, then place all cameras in the reference camera's axes.
 
@@ -219,8 +230,11 @@ def calibrate_multiview_cameras(
     that no other camera sees count too. Positions come from OpenCV's multiview
     calibration with those lenses held fixed. The cameras do not all have to see the
     board together: it is enough that shared views link them, for example 1-2, 2-3
-    and 3-4. ``floor_times_sec`` are common times at which the board lay still on the floor.
+    and 3-4. ``floor_times_sec`` are common times at which the board lay still on the floor;
+    ``find_floor`` finds those times in the videos instead.
     """
+    if find_floor and len(floor_times_sec):
+        raise ValueError("Give the floor times or let them be found, not both.")
     if len(camera_videos) < 2:
         raise ValueError("Multi-view calibration requires at least two cameras.")
     reference_id = reference_camera_id or next(iter(camera_videos))
@@ -230,8 +244,28 @@ def calibrate_multiview_cameras(
     camera_ids = [reference_id, *(camera_id for camera_id in camera_videos if camera_id != reference_id)]
     object_template = checkerboard_object_points(pattern_size, square_size_m)
     seconds = time_offsets_sec or {}
-    fps_by_camera = {camera_id: _video_fps(camera_videos[camera_id]) for camera_id in camera_ids}
+    fps_by_camera = {camera_id: video_fps(camera_videos[camera_id]) for camera_id in camera_ids}
     sample_interval_sec = frame_stride / min(fps_by_camera.values())
+    start_secs = {
+        camera_id: int(frame_offsets.get(camera_id, 0)) / fps_by_camera[camera_id] + float(seconds.get(camera_id, 0.0))
+        for camera_id in camera_ids
+    }
+
+    def read_boards(interval_sec: float, floor_times: Sequence[float] | None) -> dict:
+        with ThreadPoolExecutor(max_workers=min(len(camera_ids), 4)) as readers:
+            found = readers.map(
+                lambda camera_id: collect_checkerboard_detections(
+                    video_path=camera_videos[camera_id],
+                    pattern_size=pattern_size,
+                    sample_interval_sec=interval_sec,
+                    start_sec=start_secs[camera_id],
+                    floor_times_sec=floor_times,
+                ),
+                camera_ids,
+            )
+            return dict(zip(camera_ids, found, strict=True))
+
+    boards_by_camera = read_boards(sample_interval_sec, floor_times_sec)
 
     detections: dict[str, dict[int, tuple[float, np.ndarray]]] = {}
     image_sizes: dict[str, tuple[int, int]] = {}
@@ -239,14 +273,7 @@ def calibrate_multiview_cameras(
     distortions: dict[str, np.ndarray] = {}
     rms_errors: dict[str, float] = {}
     for camera_id in camera_ids:
-        found, image_size = collect_checkerboard_detections(
-            video_path=camera_videos[camera_id],
-            pattern_size=pattern_size,
-            sample_interval_sec=sample_interval_sec,
-            start_sec=int(frame_offsets.get(camera_id, 0)) / fps_by_camera[camera_id]
-            + float(seconds.get(camera_id, 0.0)),
-            floor_times_sec=floor_times_sec,
-        )
+        found, image_size = boards_by_camera[camera_id]
         if len(found) < min_valid_frames:
             raise ValueError(f"{camera_id}: need at least {min_valid_frames} checkerboard detections, got {len(found)}")
         rms, intrinsic, distortion, _, _ = cv2.calibrateCamera(
@@ -283,6 +310,10 @@ def calibrate_multiview_cameras(
             )
         )
     floor = None
+    if find_floor:
+        detections = {camera_id: found for camera_id, (found, _) in read_boards(_FLOOR_SCAN_SEC, None).items()}
+        sample_interval_sec = _FLOOR_SCAN_SEC
+        floor_times_sec = find_floor_board_times(calibrations, detections, object_template)
     if len(floor_times_sec):
         floor, position_report["floor"] = floor_to_analysis(
             calibrations, detections, object_template, floor_times_sec, sample_interval_sec
@@ -523,6 +554,76 @@ def floor_to_analysis(
     }
 
 
+def find_floor_board_times(
+    calibrations: list[CameraCalibration],
+    detections: dict[str, dict[int, tuple[float, np.ndarray]]],
+    object_template: np.ndarray,
+) -> list[float]:
+    """Common times at which the board lay on the floor, one for every place.
+
+    A board on the floor rests, lies in the lowest plane any board was in, and shares that plane
+    with the board at another place. One place alone could be a table or a pair of steady hands,
+    so at least two are needed. The cameras are taken to stand roughly upright.
+    """
+    boards: list[tuple[int, float, np.ndarray]] = []
+    for instant in sorted(set().union(*detections.values())):
+        views = {name: found[instant][1].reshape(-1, 2) for name, found in detections.items() if instant in found}
+        if len(views) < 2:
+            continue
+        seconds = float(np.mean([found[instant][0] for found in detections.values() if instant in found]))
+        try:
+            boards.append((instant, seconds, _board_in_reference(calibrations, views, object_template, seconds)))
+        except ValueError:  # the board was moving, or one camera saw something else
+            continue
+
+    rests: list[list[tuple[int, float, np.ndarray]]] = []
+    for board in boards:
+        previous = rests[-1][-1] if rests else None
+        if (
+            previous is not None
+            and board[0] - previous[0] <= 2
+            and np.linalg.norm(board[2] - rests[-1][0][2], axis=1).max() <= _FLOOR_REST_MOVE_M
+        ):
+            rests[-1].append(board)
+        else:
+            rests.append([board])
+    camera_ups = [-cv2.Rodrigues(camera.rotation_vector)[0][1] for camera in calibrations]
+    planes = []
+    for rest in rests:
+        if len(rest) < _FLOOR_REST_SAMPLES:
+            continue
+        corners = np.median([board for _, _, board in rest], axis=0)
+        centre = corners.mean(axis=0)
+        normal = np.linalg.svd(corners - centre)[2][2]
+        if normal @ np.sum(camera_ups, axis=0) < 0.0:
+            normal = -normal
+        if all(normal @ up >= np.cos(np.radians(_MAX_CAMERA_LEAN_DEG)) for up in camera_ups):
+            planes.append((float(np.median([seconds for _, seconds, _ in rest])), centre, normal))
+
+    best: list[tuple[float, np.ndarray, np.ndarray]] = []
+    for _, centre, normal in planes:
+        if any(((board - centre) @ normal).min() < -_BELOW_FLOOR_M for _, _, board in boards):
+            continue
+        together = [
+            plane
+            for plane in planes
+            if plane[2] @ normal >= np.cos(np.radians(_MAX_FLOOR_TILT_DEG))
+            and abs((plane[1] - centre) @ normal) <= _MAX_FLOOR_HEIGHT_DIFFERENCE_M
+        ]
+        if len(together) > len(best):
+            best = together
+    places: list[tuple[float, np.ndarray]] = []
+    for seconds, centre, _ in best:
+        if all(np.linalg.norm(centre - place) >= _FLOOR_PLACE_DISTANCE_M for _, place in places):
+            places.append((seconds, centre))
+    if len(places) < 2:
+        raise ValueError(
+            f"The floor was not found: the board rested flat at {len(places)} place(s) of the lowest plane, "
+            "at least 2 are needed. Lay the board on the floor at 3 places, 5 seconds each, seen by two cameras."
+        )
+    return [seconds for seconds, _ in places]
+
+
 def _near_floor_time(seconds: float, floor_time_sec: float, sample_interval_sec: float) -> bool:
     return abs(seconds - float(floor_time_sec)) <= max(_FLOOR_SEARCH_SEC, sample_interval_sec)
 
@@ -576,7 +677,7 @@ def _board_in_reference(
     return object_template @ cv2.Rodrigues(solution.x[:3])[0].T + solution.x[3:]
 
 
-def _video_fps(video_path: str | Path) -> float:
+def video_fps(video_path: str | Path) -> float:
     capture = cv2.VideoCapture(str(video_path))
     try:
         if not capture.isOpened():

@@ -77,7 +77,7 @@ def _recorded_views(
 
 
 def _calibrate(monkeypatch: pytest.MonkeyPatch, views: dict, **kwargs) -> cc.MultiviewCalibration:
-    monkeypatch.setattr(cc, "_video_fps", lambda name: PHONES[name][3])
+    monkeypatch.setattr(cc, "video_fps", lambda name: PHONES[name][3])
     monkeypatch.setattr(
         cc, "collect_checkerboard_detections", lambda video_path, **_: (views[video_path], PHONES[video_path][0])
     )
@@ -199,6 +199,71 @@ def test_a_floor_time_without_a_board_is_named(monkeypatch) -> None:
         _calibrate(monkeypatch, views, floor_times_sec=[500.0])
 
 
+def _resting_boards(views: dict, places: list[tuple[float, float, float]], height_m: float = 0.0, seconds: int = 3) -> tuple[dict, list]:
+    """Floor scan: one reading per second of boards that rest flat at every place."""
+    rng = np.random.default_rng(5)
+    scan = {name: {} for name in views}
+    first = 200
+    spans = []
+    for x, z, turn_deg in places:
+        flat = cv2.Rodrigues(np.array([0.0, np.radians(turn_deg), 0.0]))[0] @ cv2.Rodrigues(np.array([np.pi / 2, 0, 0]))[0]
+        for instant in range(first, first + seconds):
+            for name in views:
+                rotation, translation = _standing_at(AROUND[name])
+                shift = rotation @ (np.array([x, -height_m, z]) - flat @ BOARD_CENTRE) + translation
+                scan[name][instant] = (float(instant), _project(name, rotation @ flat, shift, rng))
+        spans.append((first, first + seconds - 1))
+        first += seconds + 3
+    return scan, spans
+
+
+def _calibrate_and_find_floor(monkeypatch, scan: dict) -> cc.MultiviewCalibration:
+    views = _recorded_views(AROUND, [("p1", "p2"), ("p2", "p3"), ("p3", "p4")])
+    monkeypatch.setattr(cc, "video_fps", lambda name: PHONES[name][3])
+    monkeypatch.setattr(
+        cc,
+        "collect_checkerboard_detections",
+        lambda video_path, floor_times_sec, **_: (
+            (scan if floor_times_sec is None else views)[video_path], PHONES[video_path][0]
+        ),
+    )
+    return cc.calibrate_multiview_cameras({name: name for name in views}, {}, PATTERN, SQUARE_M, find_floor=True)
+
+
+def test_the_floor_is_found_without_being_told_when_the_board_lay_on_it(monkeypatch) -> None:
+    scan, spans = _resting_boards(AROUND, FLOOR_PLACES)
+    # Boards still being carried, one of them held flat and still at waist height.
+    held, _ = _resting_boards(AROUND, [(0.3, 0.2, 10.0)], height_m=0.9)
+    for name in scan:
+        scan[name] |= {instant - 50: (seconds - 50.0, corners) for instant, (seconds, corners) in held[name].items()}
+    found = []
+    search = cc.find_floor_board_times
+    monkeypatch.setattr(cc, "find_floor_board_times", lambda *args: found.extend(search(*args)) or found)
+
+    result = _calibrate_and_find_floor(monkeypatch, scan)
+
+    assert len(found) == 3
+    assert all(start <= seconds <= end for seconds, (start, end) in zip(found, spans, strict=True))
+    true_up = _standing_at(AROUND["p1"])[0] @ np.array([0.0, -1.0, 0.0])
+    assert np.degrees(np.arccos(result.source_to_analysis[2, :3] @ true_up)) < 0.2
+    assert result.report["floor"]["reference_camera_height_m"] == pytest.approx(1.3, abs=0.02)
+
+
+def test_one_flat_board_alone_is_not_taken_for_the_floor(monkeypatch) -> None:
+    scan, _ = _resting_boards(AROUND, FLOOR_PLACES[:1])
+    with pytest.raises(ValueError, match="rested flat at 1 place"):
+        _calibrate_and_find_floor(monkeypatch, scan)
+
+
+def test_boards_on_a_table_are_not_the_floor_when_another_board_was_lower(monkeypatch) -> None:
+    scan, _ = _resting_boards(AROUND, FLOOR_PLACES[:2], height_m=0.75)
+    lower, _ = _resting_boards(AROUND, FLOOR_PLACES[2:], height_m=0.2)
+    for name in scan:
+        scan[name] |= {instant + 50: (seconds + 50.0, corners) for instant, (seconds, corners) in lower[name].items()}
+    with pytest.raises(ValueError, match="The floor was not found"):
+        _calibrate_and_find_floor(monkeypatch, scan)
+
+
 def _board_image(square_px: int, quarter_turns: int = 0) -> np.ndarray:
     cols, rows = PATTERN[0] + 1, PATTERN[1] + 1
     image = np.full(((rows + 2) * 24, (cols + 2) * 24), 235, np.uint8)
@@ -247,7 +312,7 @@ def test_every_phone_is_read_at_the_same_instants(monkeypatch) -> None:
             yield index, index / fps, np.zeros((4, 4, 3), np.uint8)
 
     monkeypatch.setattr(cc, "iter_video_frames", frames)
-    monkeypatch.setattr(cc, "_video_fps", lambda name: PHONES[name][3])
+    monkeypatch.setattr(cc, "video_fps", lambda name: PHONES[name][3])
     monkeypatch.setattr(cc, "detect_checkerboard", lambda gray, pattern: np.zeros((54, 1, 2), np.float32))
     interval = 10 / 30.0
 

@@ -138,8 +138,24 @@ def test_calibration_with_mixed_up_cameras_is_not_used_to_refine(order) -> None:
     offsets, _ = offsets_from_motion(tracks, "p1")
     swapped = dict(zip(PHONES, (_camera(name) for name in order), strict=True))
 
-    with pytest.raises(ValueError, match="No reliable|contradict"):
+    with pytest.raises(ValueError, match="does not fit|No reliable|contradict"):
         refine_offsets_with_calibration(tracks, swapped, offsets, "p1")
+
+
+@pytest.mark.parametrize(("turn_deg", "aside_m"), [(2.0, 0.0), (0.0, 0.2)])
+def test_a_phone_that_moved_a_little_after_the_boards_is_named(turn_deg, aside_m) -> None:
+    """Pairs p1-p2 and p2-p3 alone would still accept this phone."""
+    tracks = {name: _track(name, raises=(15.0,)) for name in PHONES}
+    offsets, _ = offsets_from_motion(tracks, "p1")
+    cameras = {name: _camera(name) for name in PHONES}
+    rotation = cv2.Rodrigues(cameras["p2"].rotation_vector)[0]
+    centre = -rotation.T @ cameras["p2"].translation_vector + np.array([aside_m, 0.0, 0.0])
+    turned = cv2.Rodrigues(np.radians([0.0, turn_deg, 0.0]))[0] @ rotation
+    cameras["p2"].rotation_vector = cv2.Rodrigues(turned)[0].reshape(-1)
+    cameras["p2"].translation_vector = -turned @ centre
+
+    with pytest.raises(ValueError, match="does not fit the athlete between p2-p4; suspected: p2"):
+        refine_offsets_with_calibration(tracks, cameras, offsets, "p1")
 
 
 def _write_inputs(tmp_path, second_raise_change_sec: float = 0.0):
@@ -151,7 +167,7 @@ def _write_inputs(tmp_path, second_raise_change_sec: float = 0.0):
         name: PoseTrack(track.times_sec + (second_raise_change_sec if name == "p4" else 0.0), track.keypoints_xy, track.scores)
         for name, track in first.items()
     }
-    find_start_offsets._save_poses(tmp_path / "poses.npz", [first, second])
+    find_start_offsets.save_poses(tmp_path / "poses.npz", [first, second])
     save_calibrations([_camera(name) for name in PHONES], tmp_path / "cameras.json")
     return ["--session", str(tmp_path / "session.yaml"), "--poses", str(tmp_path / "poses.npz"), "--output-root", str(tmp_path / "out")]
 
@@ -180,7 +196,7 @@ def test_command_writes_a_session_the_other_commands_can_use(tmp_path, monkeypat
 
 def test_command_writes_no_session_without_a_reliable_answer(tmp_path, monkeypatch) -> None:
     arguments = _write_inputs(tmp_path)
-    find_start_offsets._save_poses(tmp_path / "poses.npz", [{name: _track(name, raises=()) for name in PHONES}])
+    find_start_offsets.save_poses(tmp_path / "poses.npz", [{name: _track(name, raises=()) for name in PHONES}])
     monkeypatch.setattr(sys, "argv", ["find", *arguments, "--run-id", "r2"])
 
     with pytest.raises(SystemExit, match="No session was written"):

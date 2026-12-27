@@ -4,14 +4,22 @@ import argparse
 import json
 from pathlib import Path
 
-import yaml
 import cv2
+import numpy as np
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 
-from src.camera_calibration import calibrate_multiview_cameras, calibrate_single_camera, calibration_report, save_calibrations
+from src.camera_calibration import (
+    MultiviewCalibration,
+    calibrate_multiview_cameras,
+    calibrate_single_camera,
+    calibration_report,
+    save_calibrations,
+)
 from src.coordinate_system import calibration_metadata, opencv_reference_to_analysis
 from src.config_validation import validate_calibration_config
+from src.data_structures import CameraCalibration, Session
 from src.video_io import ensure_output_tree, load_session
 
 
@@ -32,13 +40,6 @@ def main() -> None:
         config = validate_calibration_config(yaml.safe_load(file))
 
     checker = config["checkerboard"]
-    pattern_size = tuple(checker["pattern_size"])
-    square_size_m = float(checker["square_size_m"])
-    frame_stride = int(checker["frame_stride"])
-    min_valid_frames = int(checker["min_valid_frames"])
-    calibration_flags = _opencv_calibration_flags(config.get("calibration", {}).get("flags", {}))
-    reference_camera_id = checker.get("reference_camera_id") or config.get("extrinsics", {}).get("world_origin_camera")
-
     output_paths = ensure_output_tree(ROOT / args.output_root, session.session_id)
     calibrations = []
     errors = []
@@ -46,28 +47,7 @@ def main() -> None:
     position_report: dict = {}
     source_to_analysis = opencv_reference_to_analysis()
     try:
-        camera_videos = {
-            camera.camera_id: camera.calibration_video_path
-            for camera in session.cameras
-            if camera.calibration_video_path is not None
-        }
-        missing_calibration = [camera.camera_id for camera in session.cameras if camera.calibration_video_path is None]
-        if missing_calibration:
-            raise FileNotFoundError(f"calibration_video_path is missing for: {', '.join(missing_calibration)}")
-        result = calibrate_multiview_cameras(
-            camera_videos=camera_videos,
-            frame_offsets={camera.camera_id: camera.frame_offset for camera in session.cameras},
-            pattern_size=pattern_size,
-            square_size_m=square_size_m,
-            frame_stride=frame_stride,
-            min_valid_frames=min_valid_frames,
-            min_common_frames=int(checker.get("min_common_frames", 3)),
-            reference_camera_id=reference_camera_id,
-            calibration_flags=calibration_flags,
-            time_offsets_sec={camera.camera_id: camera.time_offset_sec for camera in session.cameras},
-            sync_tolerance_sec=checker.get("sync_tolerance_sec"),
-            floor_times_sec=config.get("extrinsics", {}).get("floor_board_times_sec") or (),
-        )
+        result = calibrate_session(session, config)
         calibrations = result.cameras
         position_report = result.report
         if result.source_to_analysis is not None:
@@ -95,11 +75,11 @@ def main() -> None:
                 calibration = calibrate_single_camera(
                     camera_id=camera.camera_id,
                     video_path=camera.calibration_video_path,
-                    pattern_size=pattern_size,
-                    square_size_m=square_size_m,
-                    frame_stride=frame_stride,
-                    min_valid_frames=min_valid_frames,
-                    calibration_flags=calibration_flags,
+                    pattern_size=tuple(checker["pattern_size"]),
+                    square_size_m=float(checker["square_size_m"]),
+                    frame_stride=int(checker["frame_stride"]),
+                    min_valid_frames=int(checker["min_valid_frames"]),
+                    calibration_flags=_opencv_calibration_flags(config.get("calibration", {}).get("flags", {})),
                 )
                 calibrations.append(calibration)
             except Exception as camera_exc:
@@ -115,10 +95,52 @@ def main() -> None:
                 }
             )
 
-    cameras_path = output_paths["calibration"] / (
+    cameras_path, report_path = write_calibration(
+        output_paths["calibration"], config, calibrations, calibration_mode, position_report, source_to_analysis, errors
+    )
+    print(f"saved: {cameras_path}")
+    print(f"saved: {report_path}")
+    if errors:
+        print("calibration completed with errors; inspect calibration_report.json")
+
+
+def calibrate_session(session: Session, config: dict, find_floor: bool = False) -> MultiviewCalibration:
+    """All cameras of the session in common axes; ``find_floor`` looks for the board on the floor itself."""
+    checker = config["checkerboard"]
+    missing = [camera.camera_id for camera in session.cameras if camera.calibration_video_path is None]
+    if missing:
+        raise FileNotFoundError(f"calibration_video_path is missing for: {', '.join(missing)}")
+    extrinsics = config.get("extrinsics", {})
+    return calibrate_multiview_cameras(
+        camera_videos={camera.camera_id: camera.calibration_video_path for camera in session.cameras},
+        frame_offsets={camera.camera_id: camera.frame_offset for camera in session.cameras},
+        pattern_size=tuple(checker["pattern_size"]),
+        square_size_m=float(checker["square_size_m"]),
+        frame_stride=int(checker["frame_stride"]),
+        min_valid_frames=int(checker["min_valid_frames"]),
+        min_common_frames=int(checker.get("min_common_frames", 3)),
+        reference_camera_id=checker.get("reference_camera_id") or extrinsics.get("world_origin_camera"),
+        calibration_flags=_opencv_calibration_flags(config.get("calibration", {}).get("flags", {})),
+        time_offsets_sec={camera.camera_id: camera.time_offset_sec for camera in session.cameras},
+        sync_tolerance_sec=checker.get("sync_tolerance_sec"),
+        floor_times_sec=() if find_floor else extrinsics.get("floor_board_times_sec") or (),
+        find_floor=find_floor,
+    )
+
+
+def write_calibration(
+    directory: Path,
+    config: dict,
+    calibrations: list[CameraCalibration],
+    calibration_mode: str,
+    position_report: dict,
+    source_to_analysis: np.ndarray,
+    errors: list[dict],
+) -> tuple[Path, Path]:
+    cameras_path = directory / (
         "cameras.json" if calibration_mode == "multiview_common_reference" else "intrinsics_only.json"
     )
-    report_path = output_paths["calibration"] / "calibration_report.json"
+    report_path = directory / "calibration_report.json"
     metadata = calibration_metadata(
         calibration_mode=calibration_mode,
         source_coordinate_system={
@@ -151,11 +173,7 @@ def main() -> None:
     report["errors"] = errors
     with report_path.open("w", encoding="utf-8") as file:
         json.dump(report, file, indent=2)
-
-    print(f"saved: {cameras_path}")
-    print(f"saved: {report_path}")
-    if errors:
-        print("calibration completed with errors; inspect calibration_report.json")
+    return cameras_path, report_path
 
 
 def _opencv_calibration_flags(raw: dict) -> int:

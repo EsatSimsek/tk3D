@@ -109,8 +109,13 @@ def refine_offsets_with_calibration(
     offsets_sec: Mapping[str, float],
     reference: str,
 ) -> tuple[dict[str, float], dict[str, Any]]:
-    """Refine offsets to a fraction of a frame from the calibrated camera geometry."""
+    """Refine offsets to a fraction of a frame from the calibrated camera geometry.
+
+    A pair whose joints do not meet at any time shows that a camera is not where the calibration
+    says. Another pair may still fit such a camera by chance, so one misfit refuses the whole.
+    """
     pairs: dict[tuple[str, str], float] = {}
+    misfits: list[tuple[str, str]] = []
     report: dict[str, Any] = {"pairs": {}}
     for first, second in combinations(tracks, 2):
         coarse = float(offsets_sec[second]) - float(offsets_sec[first])
@@ -130,6 +135,8 @@ def refine_offsets_with_calibration(
             }
             focal = _mean_focal(calibrations[first], calibrations[second])
             fits = errors[best] <= _FINE_MAX_ERROR * focal and constants[best] <= _FINE_MAX_CONSTANT * focal
+            if not fits:
+                misfits.append((first, second))
             if fits and 4 <= best < len(shifts) - 4 and errors[best] <= _FINE_MAX_ERROR_RATIO * typical:
                 near = slice(best - 4, best + 5)
                 curve = np.polyfit(shifts[near] - shifts[best], errors[near], 2)
@@ -139,6 +146,11 @@ def refine_offsets_with_calibration(
                     entry |= {"offset_sec": pairs[first, second], "accepted": True}
         report["pairs"][f"{first}-{second}"] = entry
     advice = "Check that the calibration belongs to these cameras and that none of them was moved."
+    if misfits:
+        counts = {name: sum(name in pair for pair in misfits) for name in tracks}
+        suspects = [name for name, count in counts.items() if count == max(counts.values())]
+        listing = ", ".join(f"{first}-{second}" for first, second in misfits)
+        raise ValueError(f"The calibration does not fit the athlete between {listing}; suspected: {', '.join(suspects)}. {advice}")
     offsets, report["largest_disagreement_ms"] = _solve_offsets(
         list(tracks), reference, pairs, _MAX_FINE_LOOP_SEC, advice
     )

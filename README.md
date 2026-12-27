@@ -279,7 +279,33 @@ Video, bildirdiği sondan 0,1 saniyeden daha önce okunamaz hâle gelirse analiz
 kareyi yazar, koşu başarısız işaretlenir. Kayıt bozuk ya da yarıda kesilmiştir, yeniden hazırlanmalıdır.
 Profildeki kameralar oturumdaki kameralarla ve videolarla aynı olmalıdır; karışık kamera reddedilir.
 
-### 6.2 Farklı telefon veya kameralarla kalibrasyon
+### 6.2 Telefon videolarını tek komutla hizalama
+
+`scripts/align_cameras.py` bir klasördeki telefon videolarından başlama farklarını, lensleri, telefonların yerini ve yer düzlemini kendisi
+bulur. Oturum dosyası yazmak ya da elle düzeltme yapmak gerekmez; yalnız klasör ve tahtanın ölçülen kare kenarı verilir.
+
+Çekim, her telefonda tek ve kesintisiz kayıttır; telefonlar sabit durur:
+
+1. Bütün telefonları kayda alın. Sporcu bir elini hızla başının üstüne kaldırıp indirsin; görüntüde başka kimse olmasın.
+2. Tahtayı her telefona yakından 15-20 farklı eğimde gösterin.
+3. Tahtayı her komşu telefon çiftinin birlikte gördüğü 8-10 yerde 2 saniye sabit tutun.
+4. Tahtayı yerde 3 ayrı yere 5'er saniye bırakın, sonra kaldırın.
+5. Poomsae'yi yapın ve kayıtları durdurun.
+
+Her telefonun videosunu aynı klasöre koyun; dosya adı kamera adı olur. 8 cm kareli tahta için:
+
+```powershell
+Set-Location "$env:USERPROFILE\Desktop\tk3D"
+.\.venv312\Scripts\python.exe scripts\align_cameras.py --videos "<video klasörü>" --square-size-m 0.08
+```
+
+Komut bitince 3B analizin komutunu yazar. Bir adım güvenilir değilse oturum ve kalibrasyon yazılmaz; nedeni ve neyin yeniden çekileceği
+söylenir. Tahtadan sonra oynayan telefon adıyla bildirilir; birkaç santimetrelik kayma fark edilmeyebilir. Kare ölçüsünün yanlış
+girildiğini program anlayamaz: yazdığı telefon yüksekliklerini ve aralarındaki mesafeyi mezurayla karşılaştırın.
+
+Aşağıdaki iki bölüm aynı adımları tek tek çalıştırmak içindir.
+
+### 6.3 Farklı telefon veya kameralarla kalibrasyon
 
 `scripts/calibrate_cameras.py` lensi, çözünürlüğü, kare hızı ve başlama anı farklı kameraları dama tahtası videosundan kalibre eder. Tahtayı
 bütün kameraların birlikte görmesi gerekmez; 1-2, 2-3, 3-4 gibi ikili görüşler zinciri kurmaya yeter (OpenCV `calibrateMultiview`).
@@ -290,7 +316,7 @@ bütün kameraların birlikte görmesi gerekmez; 1-2, 2-3, 3-4 gibi ikili görü
 - Sonra tahtayı hareket alanında gezdirin; her yerde yaklaşık 2 saniye sabit tutun. Her komşu çift için 8-10 farklı yer hedefleyin.
 - En sonda tahtayı yere yatırın, 5 saniye bekleyin; bunu hareket alanında 3 ayrı yerde yapın. Tahtanın yerde olduğu anları ayar dosyasında
   `extrinsics.floor_board_times_sec` listesine, saniye olarak ortak zamanla yazın. Yukarı yönü ve yerin yüksekliği buradan bulunur.
-- Kameralar arası başlama farkı oturum dosyasında `sync.offsets_sec` ile verilir. Elle ölçmek gerekmez; 6.3'teki komut bulur.
+- Kameralar arası başlama farkı oturum dosyasında `sync.offsets_sec` ile verilir. Elle ölçmek gerekmez; 6.4'teki komut bulur.
 - `frame_stride`, en yavaş kameranın kare sayısıyla ölçülen ortak okuma aralığıdır.
 
 ```powershell
@@ -304,7 +330,7 @@ görüntülerle 5 pikselden fazla çelişirse `cameras.json` yazılmaz. Yerdeki 
 çelişirse de dosya yazılmaz. Yer anı verilmezse yukarı yönü referans kameranın kendi yönüdür: kamera eğik duruyorsa ölçümler de o kadar
 eğik çıkar ve rapor bunu uyarı olarak yazar. Yöntem benzetimle sınandı, gerçek telefon kaydıyla henüz denenmedi.
 
-### 6.3 Telefonların başlama farkını bulma
+### 6.4 Telefonların başlama farkını bulma
 
 Telefonlar aynı anda kayda başlamaz. Bütün telefonlar kayda girince sporcu bir elini hızla başının üstüne kaldırıp indirir; kayıt
 durdurulmadan tahta gösterilir ve poomsae yapılır. En sonda el bir kez daha kaldırılırsa telefon saatlerinin kayması da ölçülür.

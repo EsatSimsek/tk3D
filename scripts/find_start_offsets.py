@@ -57,7 +57,7 @@ def main() -> None:
     calibrations = load_calibration_bundle(args.calibration).calibrations if args.calibration else None
     if calibrations is not None and set(camera_ids) - set(calibrations):
         parser.error(f"--calibration lacks: {', '.join(sorted(set(camera_ids) - set(calibrations)))}")
-    parts = _load_poses(Path(args.poses), camera_ids) if args.poses else None
+    parts = load_poses(Path(args.poses), camera_ids) if args.poses else None
 
     run_id, paths = create_run_output_tree(ROOT / args.output_root, session.session_id, args.run_id)
     try:
@@ -76,10 +76,10 @@ def _find_and_save(
 ) -> None:
     camera_ids = [camera.camera_id for camera in session.cameras]
     if parts is None:
-        parts = _read_poses(session, windows, args.sample_fps, ROOT / args.model_config)
-        _save_poses(paths["json"] / "start_time_poses.npz", parts)
+        parts = read_poses(session, windows, args.sample_fps, ROOT / args.model_config)
+        save_poses(paths["json"] / "start_time_poses.npz", parts)
 
-    results = [_offsets_of_part(tracks, calibrations, reference, args.max_offset_sec) for tracks in parts]
+    results = [offsets_of_part(tracks, calibrations, reference, args.max_offset_sec) for tracks in parts]
     offsets = {name: float(np.mean([result["offsets_sec"][name] for result in results])) for name in camera_ids}
     drift_ms = {
         name: float(np.ptp([result["offsets_sec"][name] for result in results]) * 1000.0) for name in camera_ids
@@ -96,7 +96,7 @@ def _find_and_save(
         json.dumps(report, indent=2, allow_nan=False), encoding="utf-8"
     )
     synced_path = paths["root"] / "session_synced.yaml"
-    synced_path.write_text(_synced_session(session, Path(args.session), offsets), encoding="utf-8")
+    synced_path.write_text(synced_session(session, Path(args.session), offsets), encoding="utf-8")
 
     for name in camera_ids:
         print(f"{name}: {offsets[name]:+.4f} s")
@@ -109,7 +109,7 @@ def _find_and_save(
     print(f"saved: {synced_path}")
 
 
-def _offsets_of_part(tracks: dict[str, PoseTrack], calibrations, reference: str, max_offset_sec: float) -> dict:
+def offsets_of_part(tracks: dict[str, PoseTrack], calibrations, reference: str, max_offset_sec: float) -> dict:
     offsets, motion = offsets_from_motion(tracks, reference, max_offset_sec)
     result = {"offsets_sec": offsets, "refined": False, "refinement_error": None, "motion": motion, "geometry": None}
     if calibrations is not None:
@@ -121,7 +121,7 @@ def _offsets_of_part(tracks: dict[str, PoseTrack], calibrations, reference: str,
     return result
 
 
-def _read_poses(
+def read_poses(
     session: Session, windows: list[tuple[float, float]], sample_fps: float, model_config: Path
 ) -> list[dict[str, PoseTrack]]:
     from src.reframed_pose2d import estimator_from_config
@@ -172,7 +172,7 @@ def _frames(video_path: Path, start: float, end: float, sample_fps: float):
         capture.release()
 
 
-def _save_poses(path: Path, parts: list[dict[str, PoseTrack]]) -> None:
+def save_poses(path: Path, parts: list[dict[str, PoseTrack]]) -> None:
     arrays = {}
     for number, tracks in enumerate(parts):
         for name, track in tracks.items():
@@ -182,7 +182,7 @@ def _save_poses(path: Path, parts: list[dict[str, PoseTrack]]) -> None:
     np.savez_compressed(path, **arrays)
 
 
-def _load_poses(path: Path, camera_ids: list[str]) -> list[dict[str, PoseTrack]]:
+def load_poses(path: Path, camera_ids: list[str]) -> list[dict[str, PoseTrack]]:
     with np.load(path) as stored:
         count = 1 + max(int(key.split("|")[0]) for key in stored.files)
         missing = [name for name in camera_ids if f"0|{name}|times" not in stored.files]
@@ -197,7 +197,7 @@ def _load_poses(path: Path, camera_ids: list[str]) -> list[dict[str, PoseTrack]]
         ]
 
 
-def _synced_session(session: Session, source: Path, offsets: dict[str, float]) -> str:
+def synced_session(session: Session, source: Path, offsets: dict[str, float]) -> str:
     """The same session with absolute video paths and the measured offsets."""
     raw = yaml.safe_load(source.read_text(encoding="utf-8"))
     for item, camera in zip(raw["cameras"], session.cameras, strict=True):
