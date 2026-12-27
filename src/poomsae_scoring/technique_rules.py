@@ -45,6 +45,7 @@ from src.poomsae_scoring.pose_geometry import (
     covered_hand_views,
     covered_toe_views,
 )
+from src.poomsae_scoring.sequence_findings import form_findings, kick_evidence, kick_finding
 from src.poomsae_scoring.technique_rule_measures import (
     RANGE,
     RULE_MEASURES,
@@ -314,8 +315,12 @@ def evaluate_technique_rules(
     foot_reference, trunk_reference = _skeleton_foot_length(arrays), _skeleton_trunk_length(arrays)
 
     sections: list[dict[str, Any]] = []
-    # Only the stance before the form's first movement is the ready stance.
-    opens = bool(ordered) and ordered[0]["movement_id"] == spec["movements"][0]["movement_id"]
+    kicks: list[dict[str, Any]] = []
+    previous_end = {b["movement_id"]: int(a["anchors"].get("fixation", a["end_frame"])) for a, b in zip(ordered, ordered[1:], strict=False)}
+    # Only the stance before the form's first movement is the ready stance; when that movement
+    # was left out the detector says whether the ready stance was still seen.
+    opens = bool(ordered) and ordered[0]["movement_id"] in {
+        spec["movements"][0]["movement_id"], timeline["coverage"].get("ready_before_movement_id")}
     ready = _ready_context(arrays, ordered, direction, fps, gates, foot_reference, trunk_reference) if opens else None
     head = {} if ready is None else ready_head(ready)
     ready_rules = [rule for rule in catalogue["rules"] if rule["applies_to"]["scope"] == "ready"]
@@ -335,6 +340,15 @@ def evaluate_technique_rules(
         blocks = {} if ctx is None else _movement_blocks(ctx, gates) | _covered_point_blocks(ctx, gates, camera_centres)
         if segment is not None and segment.get("end_moment") == "not_seen":
             blocks["end_moment"] = "end_moment_not_seen"
+        if ctx is not None and ctx.kick is not None:
+            # From the end of the movement before: the kick may start before this one's first frame.
+            evidence = kick_evidence(
+                arrays["points"], ctx.kick, previous_end.get(movement["movement_id"], ctx.start), ctx.end, fps, gates["min_valid_ratio"])
+            finding = kick_finding(segment, evidence)
+            if finding is not None:
+                kicks.append(finding)
+            if evidence["status"] == "not_seen":
+                blocks["kick"] = "kick_not_seen"
         sections.append({
             "movement_id": movement["movement_id"], "movement_label": movement["display_name"],
             "present": segment is not None,
@@ -361,6 +375,7 @@ def evaluate_technique_rules(
             result["basis_label"] = basis_labels[result["basis"]]
     rows = [result for section in sections for result in section["results"]]
     groups, deviations = group_results(rows, "candidate"), group_results(rows, DEVIATION)
+    findings = form_findings(timeline, kicks, spec, catalogue)
     covered = {result["rule_id"] for result in rows}
     if covered != {rule["id"] for rule in catalogue["rules"]}:
         raise ScoringContractError("every catalogue rule must appear in the report")
@@ -386,7 +401,10 @@ def evaluate_technique_rules(
             "candidate_count": sum(row["state"] == "candidate" for row in rows),
             "candidate_group_count": len(groups),
             "deviation_group_count": len(deviations),
+            "form_finding_count": len(findings),
+            "form_candidate_count": sum(item["state"] == "candidate" for item in findings),
         },
+        "form_findings": findings,
         "candidate_groups": groups,
         "deviation_groups": deviations,
         "sections": sections,
@@ -575,7 +593,7 @@ def _evaluate(
     blocked = next(
         (blocks[name] for name, needed in (
             # Everything but the kick is read at the end moment.
-            ("end_moment", not measure.at_kick), ("feet_order", measure.needs_feet_order), ("facing", measure.needs_facing),
+            ("end_moment", not measure.at_kick), ("kick", measure.at_kick), ("feet_order", measure.needs_feet_order), ("facing", measure.needs_facing),
             (f"{measure.needs_seen_toe}_toe", measure.needs_seen_toe is not None),
             ("pulled_wrist", measure.needs_seen_wrist))
          if needed and name in blocks), None,

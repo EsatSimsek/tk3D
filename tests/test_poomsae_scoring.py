@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import yaml
 
 from timeline_review_support import reviewed_timeline
 
@@ -260,8 +261,6 @@ def test_project_timeline_draft_binds_exact_rgbd_pose_artifact() -> None:
 def test_default_profile_binds_the_refined_pose_with_the_same_manual_anchors() -> None:
     import hashlib
 
-    import yaml
-
     profile = yaml.safe_load((ROOT / "config/scoring/profiles/poomsae1_trimmed.yaml").read_text(encoding="utf-8"))
     spec = load_poomsae_spec(DRAFT_SPEC_PATH)
     timeline_path = ROOT / profile["movement_timeline"]
@@ -277,15 +276,10 @@ def test_default_profile_binds_the_refined_pose_with_the_same_manual_anchors() -
     assert timeline["timeline_id"] != original["timeline_id"]
 
 
-BOUND_POSE_PATH = (
-    ROOT
-    / "outputs"
-    / "poomsae_1_zed2i_20260731_trimmed"
-    / "runs"
-    / "poomsae1-zed2i-rgbd-gated-ultra-rerun-20260802"
-    / "json"
-    / "vitpose_session_3d.json"
-)
+# The pose and the timeline the default profile uses. The draft timeline above is bound to a run
+# that no longer exists, so a check of that run could never have been made again.
+DEFAULT_PROFILE = yaml.safe_load((ROOT / "config/scoring/profiles/poomsae1_trimmed.yaml").read_text(encoding="utf-8"))
+BOUND_POSE_PATH = ROOT / DEFAULT_PROFILE["reference_pose"]
 
 
 def test_project_accuracy_readiness_is_blocked_by_source_and_timeline_gaps(tmp_path: Path) -> None:
@@ -348,7 +342,7 @@ def test_project_accuracy_readiness_reports_missing_pose_separately(tmp_path: Pa
 
 @pytest.mark.skipif(
     not BOUND_POSE_PATH.is_file(),
-    reason="the bound ZED pose artifact lives under gitignored outputs/ and is absent here",
+    reason="the bound ZED pose lives under gitignored data/ and is absent here",
 )
 def test_project_accuracy_readiness_verifies_the_real_bound_pose_when_present() -> None:
     """Runs only on a machine that actually holds the recording this timeline binds to.
@@ -361,7 +355,7 @@ def test_project_accuracy_readiness_verifies_the_real_bound_pose_when_present() 
     report = assess_accuracy_readiness(
         load_rule_pack(RULE_PACK_PATH),
         spec,
-        load_movement_timeline(DRAFT_TIMELINE_PATH, spec),
+        load_movement_timeline(ROOT / DEFAULT_PROFILE["movement_timeline"], spec),
         workspace_root=ROOT,
     )
 

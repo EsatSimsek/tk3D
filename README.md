@@ -521,9 +521,20 @@ ikinci bir profil yazın (`--pose outputs\<ad>\runs\<run_id>\json\vitpose_sessio
 Tekme kuralları tekme anında ölçülür. Video bu hatalarda tekme karesinde, diğerlerinde
 tekniğin bitişinde durur; hareket fotoğrafında ikisi de vardır.
 
-Hareketler kayıtta sırayla aranır. Sporcu bir hareketi atlarsa o hareket "kayıtta
-bulunamadı" diye yazılır; kuralları ölçülmez, puan etkisi yoktur. Program ayırt
-edemediğinde hareketi "yapılıp yapılmadığı belirsiz" diye işaretler. İkisini de videoda
+Hareketler kayıtta sırayla aranır. Formun bütününe ait hatalar, ölçülen kurallardan önce hata adayı olarak
+listelenir ve videoda gösterilir (puan yok):
+
+- **Atlanan hareket.** O hareketin kuralları ölçülmez. Baştaki hareket için hazır duruşun, sondaki için kaydın devam ettiğinin
+  görülmesi gerekir; yoksa kayıt yalnız geç başlamış ya da erken bitmiş olabilir. Eller ya da ayaklar o arada görünmüyorsa
+  "gözle bakın" denir. M01 atlansa da yön, görülen hazır duruştan okunur; hazır duruş yoksa yön kuralları ölçülmez ve
+  `json/athlete_local_direction_reference_status.json` nedenini yazar.
+- **Tekrarlanan hareket ve yeniden başlama.** El yerinden ayrılıp aynı bitişe dönerse aynı teknik ikinci kez yapılmıştır.
+  Hiçbir hareketin yerine oturmayan bir teknik "gözle bakın" listesine girer; sırası değişmiş hareket de böyle görünür.
+- **Atılmayan tekme (M14, M16).** Bacak bütün hareket boyunca görünüyor ve ayak adımdakinden fazla kalkmıyorsa "tekmesi
+  görülmedi" yazılır; tekme kuralları da aynı nedeni gösterir. Alçak tekme "gözle bakın", görünmeyen bacak "ölçülemedi" kalır.
+  Ayağı bacak boyunun beşte birinden (yaklaşık 17 cm) az kaldıran tekme adımdan ayırt edilemez.
+
+Program bir hareketin yapıldığını ayırt edemediğinde onu "yapılıp yapılmadığı belirsiz" diye işaretler. Hepsini videoda
 kontrol edin. Hareketler hiç duraksamadan birbirine bağlanırsa atlanan hareket yine de
 kaçabilir; program bunu elin bittiği yükseklikten (alt blok, yumruk, yüz bloğu) ayırt etmeye çalışır. Kayıt poomsae'nin ortasından başlıyorsa program ilk hareketi bulur ve
 söyler; hazır duruşu ve yön kuralları ölçülmez. Yalnız birkaç hareket varsa "başlangıç

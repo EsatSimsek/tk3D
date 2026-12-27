@@ -796,7 +796,9 @@ def compact_rule_report(report: dict[str, Any]) -> dict[str, Any]:
             })
     return {
         "results": results,
-        "candidate_groups": [f"{group['movement_id']}:{group['error_group']}" for group in report["candidate_groups"]],
+        # Reports made before AD-097 have no findings about the form.
+        "candidate_groups": [f"{group['movement_id']}:{group['error_group']}" for group in report["candidate_groups"]] + [
+            f"{item['movement_id']}:{item['kind']}" for item in report.get("form_findings", []) if item["state"] == "candidate"],
         "deviation_groups": [f"{group['movement_id']}:{group['error_group']}" for group in report["deviation_groups"]],
         "fixation_frames": {section["movement_id"]: section.get("fixation_frame") for section in report["sections"]},
         "state_counts": report["summary"]["state_counts"],

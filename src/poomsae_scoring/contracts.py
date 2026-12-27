@@ -374,7 +374,7 @@ def validate_movement_timeline(
             "source_binding",
             "coverage",
             "segments",
-        } | ({"review"} if "review" in data else set()),
+        } | ({"review", "sequence_findings"} & set(data)),
         "MovementTimeline",
     )
     if data["schema_version"] != 2:
@@ -484,7 +484,7 @@ def validate_movement_timeline(
     _require_exact_keys(
         coverage,
         {"recording_scope", "observed_movement_ids", "missing_movement_ids", "source_end_reason"}
-        | ({"not_found_movement_ids"} if "not_found_movement_ids" in coverage else set()),
+        | ({"not_found_movement_ids", "ready_before_movement_id"} & set(coverage)),
         "MovementTimeline coverage",
     )
     if coverage["recording_scope"] not in {"complete_performance", "partial_sequence"}:
@@ -519,6 +519,13 @@ def validate_movement_timeline(
         raise ScoringContractError(
             "coverage.not_found_movement_ids must list exactly the missing movements before the last observed one"
         )
+    # Set by the detector when the form's first movement is missing but its ready stance was seen.
+    if "ready_before_movement_id" in coverage and (
+        not observed_ids or coverage["ready_before_movement_id"] != observed_ids[0] or observed_ids[0] == expected_ids[0]
+    ):
+        raise ScoringContractError("coverage.ready_before_movement_id must name the first observed movement, not the form's first")
+    if "sequence_findings" in data:
+        data["sequence_findings"] = _validate_sequence_findings(data["sequence_findings"], expected_ids, data["frame_count"])
     if coverage["recording_scope"] == "complete_performance":
         if missing_ids or coverage["source_end_reason"] is not None:
             raise ScoringContractError("complete_performance coverage cannot have missing movements or an end reason")
@@ -561,6 +568,27 @@ def validate_movement_timeline(
                 + review["reason"]
             )
     return data
+
+
+def _validate_sequence_findings(payload: Any, movement_ids: list[str], frame_count: int) -> list[dict[str, Any]]:
+    """What the detector says was left out or done again; see ``sequence_findings``."""
+    details = {"repeated": set(), "restarted": {"after_movement"}, "extra": {"looks_like"}, "left_out": {"where"}}
+    if not isinstance(payload, list):
+        raise ScoringContractError("MovementTimeline sequence_findings must be a list")
+    for finding in payload:
+        kind = _require_mapping(finding, "sequence finding").get("kind")
+        if kind not in details:
+            raise ScoringContractError(f"unknown sequence finding kind: {kind}")
+        _require_exact_keys(
+            finding, {"kind", "state", "movement_ids", "start_frame", "end_frame"} | details[kind], "sequence finding")
+        if finding["state"] not in {"candidate", "boundary"}:
+            raise ScoringContractError("a sequence finding is a candidate or a boundary")
+        named = [*finding["movement_ids"], *finding.get("looks_like", []), *([finding["after_movement"]] if kind == "restarted" else [])]
+        if not finding["movement_ids"] or not set(named) <= set(movement_ids):
+            raise ScoringContractError("a sequence finding must name movements of the PoomsaeSpec")
+        if _frame_index(finding["start_frame"], "start_frame", frame_count) > _frame_index(finding["end_frame"], "end_frame", frame_count):
+            raise ScoringContractError("sequence finding frames must satisfy start_frame <= end_frame")
+    return payload
 
 
 def validate_timeline_review_record(payload: Any, timeline: dict[str, Any]) -> dict[str, Any]:

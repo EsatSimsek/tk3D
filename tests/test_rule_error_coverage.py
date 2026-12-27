@@ -12,17 +12,22 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from src.poomsae_scoring import derive_athlete_local_direction_reference
+from src.poomsae_scoring.automatic_segmentation import build_automatic_segmentation_diagnostics, build_segmentation_timeline
+from src.poomsae_scoring.direction_reference import load_direction_reference_config
 from src.poomsae_scoring.picture_readings import load_picture_readings
 from src.poomsae_scoring.error_video import _reading_pause_anchors
 from src.poomsae_scoring.rule_events import REASON_LABELS, build_rule_events
 from src.poomsae_scoring.rule_review import render_rule_pictures
+from src.poomsae_scoring.synthetic_performance import Scenario, generate_performance
 from src.poomsae_scoring.technique_rules import (
     DECIDING_MODES,
     DEVIATION,
     _evaluate_performance,
+    evaluate_technique_rules,
     load_technique_rules,
 )
-from tests.ideal_athlete import ARM, FOOT, LEG, OTHER, SIGN, UP, Ideal, unit
+from tests.ideal_athlete import ARM, FOOT, LEG, OTHER, PROFILE_PATH, SIGN, UP, Ideal, unit
 
 RULES = Path(__file__).resolve().parents[1] / "config" / "scoring" / "technique_rules"
 
@@ -220,6 +225,55 @@ def test_the_other_side_of_a_limit_is_found_too(ideal: Ideal, catalogue: dict, r
     mode = next(rule["check"]["mode"] for rule in catalogue["rules"] if rule["id"] == rule_id)
     expected = "boundary" if rule_id in ONLY_TO_LOOK_AT else DEVIATION if mode == DEVIATION else "candidate"
     assert found["other"]["state"] == expected, (found["other"]["value"], found["other"]["uncertainty"])
+
+
+# Errors of the whole form. Here the movements are found again with the error in the points: a
+# mistake that hides itself from the movement finder never reaches a rule.
+FORM_ERRORS: dict[str, tuple[Scenario, list[tuple[str, str, list[str]]]]] = {
+    "clean": (Scenario("clean", seed=71, noise_m=0.010, still_end=150), []),
+    "waits_in_every_chamber": (Scenario("waits", seed=72, noise_m=0.010, chamber_pause=20), []),
+    **{f"repeated_{name}": (Scenario("repeated", seed=73 + index, noise_m=0.010, repeated=(name,)), [("repeated", "candidate", [name])])
+       for index, name in enumerate(("M02", "M05", "M09", "M13", "M14", "M18"))},
+    "restarted": (Scenario("restarted", seed=81, noise_m=0.010, restart_after=4), [("restarted", "candidate", ["M01"])]),
+    **{f"left_out_{name}": (Scenario("left_out", seed=82 + index, noise_m=0.010, left_out=(name,), still_end=150), [("left_out", "candidate", [name])])
+       for index, name in enumerate(("M01", "M10", "M18"))},
+    **{f"without_kick_{name}": (Scenario("without_kick", seed=86 + index, noise_m=0.010, without_kick=(name,)), [("kick_missing", "candidate", [name])])
+       for index, name in enumerate(("M14", "M16"))},
+}
+
+
+@pytest.mark.parametrize("name", sorted(FORM_ERRORS))
+def test_each_form_error_is_found_from_the_points_on(ideal: Ideal, catalogue: dict, name: str) -> None:
+    scenario, expected = FORM_ERRORS[name]
+    data = generate_performance(ideal.spec["movements"], scenario)
+    pose = {"keypoints_3d_world": data["points"], "sample_fps": data["fps"], **data["quality"]}
+    segmentation, _ = build_automatic_segmentation_diagnostics(pose, ideal.spec)
+    timeline = build_segmentation_timeline(
+        segmentation, ideal.spec, timeline_id="form-error", source_binding=ideal.timeline["source_binding"])
+    direction = derive_athlete_local_direction_reference(pose, ideal.spec, timeline, load_direction_reference_config(PROFILE_PATH))
+    assert direction["status"] == "derived", direction["reason"]
+    report = evaluate_technique_rules(
+        pose, ideal.spec, timeline, catalogue, direction_reference=direction["reference"], foot_length_m=ideal.foot)
+    assert [(item["kind"], item["state"], item["movement_ids"]) for item in report["form_findings"]] == expected
+    assert all(item["score_effect"] is None and item["deduction_points"] is None for item in report["form_findings"])
+    assert {item["rule_id"] for item in report["form_findings"]} <= {"G-02", "G-08"}
+
+    # A finding is an event in the video and on the page, before the measured results.
+    events = build_rule_events(report, timeline)["events"]
+    shown = [event for event in events if event["evidence_window"]["scope"] == "form_finding_window"]
+    assert shown == events[:len(expected)] and len(shown) == len(expected)
+    assert all(expected[0][2][0] in event["user_explanation"]["title"] or name == "restarted" for event in shown)
+
+    rows = {(item["movement_id"], item["rule_id"]): item for section in report["sections"] for item in section["results"]}
+    assert len(rows) == 502  # a finding adds no rule result
+    kicks = {key: item["reason"] for key, item in rows.items() if key[1].startswith("AC-") and key[1] != "AC-09"}
+    for movement in ("M14", "M16"):
+        reasons = {reason for key, reason in kicks.items() if key[0] == movement}
+        assert (reasons == {"kick_not_seen"}) is (name == f"without_kick_{movement}")
+    if name == "left_out_M01":
+        # The ready stance before M02 still says which way is forward.
+        assert direction["anchor"]["movement_id"] == "M02"
+        assert rows["M02", "SQ-02"]["state"] == "conforms" and rows["READY", "HZ-05"]["state"] == "conforms"
 
 
 def test_a_performance_over_ninety_seconds_is_found(ideal: Ideal, catalogue: dict) -> None:

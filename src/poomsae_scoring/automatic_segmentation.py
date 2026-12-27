@@ -18,6 +18,7 @@ from src.poomsae_scoring.contracts import (
     validate_movement_timeline,
     validate_poomsae_spec,
 )
+from src.poomsae_scoring.sequence_findings import doubtful_movements, extra_techniques, left_out_movements, stands_ready
 from src.poomsae_scoring.timeline_review import timeline_review_status
 from src.poomsae_scoring.fixation import (
     SEGMENTATION_ENERGY_JOINTS, SEGMENTATION_ENERGY_SIGNAL, SEGMENTATION_MINIMUM_FINITE_JOINTS,
@@ -94,6 +95,8 @@ def build_automatic_segmentation_diagnostics(
         "selected_scope_movement_ids": observed_ids,
         "movement_presence": detection["movement_presence"],
         "recording_start": detection["selection"].get("start_status", "form_start"),
+        "ready_before_first_movement": detection["ready_before_first_movement"],
+        "sequence_findings": detection["sequence_findings"],
         "detector": {
             "signal": SEGMENTATION_ENERGY_SIGNAL,
             "smoothing": "centered_nanmedian",
@@ -361,6 +364,14 @@ def detect_automatic_segments(
             }
         )
 
+    # The recording may open with another movement; only a ready stance shows which way is forward.
+    facing = float(selection.get("start_facing_deg") or 0.0)
+    ready_before = bool(segments) and facing == 0.0 and stands_ready(observed, int(segments[0]["start_frame"]), fps)
+    findings: list[dict[str, Any]] = []
+    if "movement_indices" in selection:
+        findings = extra_techniques(cues, groups, performed, movements, segments, observed, facing) + left_out_movements(
+            segments, [movement["movement_id"] for movement in movements], observed, ready_before_first=ready_before, fps=fps)
+        findings += doubtful_movements(segments, findings, cues)
     return {
         "motion_energy": energy,
         "smoothed_motion_energy": smoothed,
@@ -379,6 +390,8 @@ def detect_automatic_segments(
         "candidate_episodes": episode_rows,
         "selection": selection,
         "movement_presence": presence,
+        "ready_before_first_movement": ready_before,
+        "sequence_findings": sorted(findings, key=lambda item: item["start_frame"]),
         "segments": segments,
         "fixation_candidates": fixation_candidates,
         "fixation_timing_diagnostics": build_fixation_timing_diagnostics(signals, fixation_candidates),
@@ -754,7 +767,10 @@ def build_segmentation_timeline(
                 if missing else None
             ),
             **({"not_found_movement_ids": not_found} if not_found else {}),
+            **({"ready_before_movement_id": observed[0]}
+               if report.get("ready_before_first_movement") and observed[0] != expected[0] else {}),
         },
+        **({"sequence_findings": report["sequence_findings"]} if report.get("sequence_findings") else {}),
         "segments": segments,
     }
     return validate_movement_timeline(timeline, spec)

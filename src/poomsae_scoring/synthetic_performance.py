@@ -46,6 +46,15 @@ class Scenario:
     flow_after: tuple[int, ...] = field(default_factory=tuple)
     # Movements the athlete leaves out (a skipped movement, an error the detector must name).
     left_out: tuple[str, ...] = ()
+    # Movements done twice in a row, and movements done without the kick they should have.
+    repeated: tuple[str, ...] = ()
+    without_kick: tuple[str, ...] = ()
+    # After this many movements the athlete goes back to the ready stance and starts again.
+    restart_after: int | None = None
+    # Frames the athlete waits in the chamber before striking (no error, only slow).
+    chamber_pause: int = 0
+    # Frames the athlete stays in the last stance, as the filming steps ask for.
+    still_end: int = 0
 
 
 def _bump(frames: np.ndarray, start: float, end: float) -> np.ndarray:
@@ -82,7 +91,7 @@ def generate_performance(movements: list[dict[str, Any]], scenario: Scenario) ->
     """Points [t,133,3], quality arrays and the true event frames of each movement."""
     rng = np.random.default_rng(scenario.seed)
     count = scenario.movement_count or len(movements)
-    plan = [movement for movement in movements[:count] if movement["movement_id"] not in scenario.left_out]
+    plan = _plan(movements[:count], scenario)
     # Key states over time, filled movement by movement.
     events: list[dict[str, Any]] = []
     cursor = 0
@@ -97,6 +106,12 @@ def generate_performance(movements: list[dict[str, Any]], scenario: Scenario) ->
     for index, movement in enumerate(plan):
         tempo = float(rng.uniform(*scenario.tempo))
         start = cursor
+        if movement["movement_id"] == _READY_AGAIN:
+            home = {"left": np.asarray([-0.12, 0.0]), "right": np.asarray([0.12, 0.0])}
+            events.append({"movement": movement, "start": start, "back": (start, start + 60), "heading_from": heading,
+                           "feet_from": {key: value.copy() for key, value in feet.items()}, "feet_to": home})
+            heading, feet, cursor = 0.0, {key: value.copy() for key, value in home.items()}, start + 60 + 90
+            continue
         target_heading = _DIRECTIONS[movement["direction"]]
         turn = float((target_heading - heading + 180.0) % 360.0 - 180.0)
         lead, length, width = _stance(movement)
@@ -140,7 +155,7 @@ def generate_performance(movements: list[dict[str, Any]], scenario: Scenario) ->
             row["weight_transfer"] = (wt_on, wt_on + 14 * tempo)
             truth["weight_transfer"] = wt_on
             motion_end = row["weight_transfer"][1]
-        exec_on = max(chamber_end, motion_end - 8 * tempo)
+        exec_on = max(chamber_end, motion_end - 8 * tempo) + scenario.chamber_pause
         exec_end = exec_on + 15 * tempo
         row["execution"] = (exec_on, exec_end)
         execution_key = "punch_execution" if kick is not None else "execution"
@@ -158,7 +173,7 @@ def generate_performance(movements: list[dict[str, Any]], scenario: Scenario) ->
         heading = target_heading
         if moves_foot or kick is not None:
             feet[lead] = new_lead
-    frame_count = cursor + 40
+    frame_count = cursor + 40 + scenario.still_end
     points = _render(events, frame_count, stray)
     valid = np.ones(points.shape[:2], dtype=bool)
     if scenario.noise_m > 0:
@@ -178,7 +193,25 @@ def generate_performance(movements: list[dict[str, Any]], scenario: Scenario) ->
         "reprojection_error": np.where(valid, 1.0, np.nan),
     }
     return {"points": points, "quality": quality, "fps": FPS, "frame_count": frame_count,
-            "truth": [row["truth"] for row in events], "scenario": scenario.name}
+            "truth": [row["truth"] for row in events if "truth" in row], "scenario": scenario.name}
+
+
+_READY_AGAIN = "READY"
+
+
+def _plan(movements: list[dict[str, Any]], scenario: Scenario) -> list[dict[str, Any]]:
+    """What the athlete really does, the errors of the scenario included."""
+    plan = []
+    for movement in movements:
+        name = movement["movement_id"]
+        if name in scenario.left_out:
+            continue
+        if name in scenario.without_kick:
+            movement = {**movement, "techniques": [item for item in movement["techniques"] if item["technique_id"] != "ap_chagi"]}
+        plan += [movement] * (2 if name in scenario.repeated else 1)
+    if scenario.restart_after is not None:
+        plan = [*plan[:scenario.restart_after], {"movement_id": _READY_AGAIN}, *plan]
+    return plan
 
 
 def _body_pose() -> np.ndarray:
@@ -244,6 +277,13 @@ def _state_at(events: list[dict[str, Any]], frame: float):
             break
         movement = row["movement"]
         f = np.asarray([frame])
+        if "back" in row:
+            amount = _bump(f, *row["back"])[0]
+            heading = row["heading_from"] + float((0.0 - row["heading_from"] + 180) % 360 - 180) * amount
+            feet = {key: row["feet_from"][key] + (row["feet_to"][key] - row["feet_from"][key]) * amount for key in feet}
+            hands = {key: hands[key] + (_READY_HANDS[key] - hands[key]) * amount for key in hands}
+            shift, lift = shift * (1.0 - amount), {}
+            continue
         if "turn" in row:
             heading = row["heading_from"] + float((row["heading_to"] - row["heading_from"] + 180) % 360 - 180) * _bump(f, *row["turn"])[0]
         else:
@@ -294,6 +334,6 @@ def _state_at(events: list[dict[str, Any]], frame: float):
         hands[other] = hands[other] + (hip - hands[other]) * strike
     pelvis = (feet["left"] + feet["right"]) / 2.0
     if events and frame >= events[0]["start"]:
-        lead_xy = feet[[row for row in events if row["start"] <= frame][-1]["lead"]]
+        lead_xy = feet[[row for row in events if row["start"] <= frame][-1].get("lead", "left")]
         pelvis = pelvis + (lead_xy - pelvis) * shift
     return heading, pelvis, feet, hands, lift

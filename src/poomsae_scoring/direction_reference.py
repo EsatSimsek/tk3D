@@ -1,8 +1,9 @@
 """Where the athlete's form faces: the session-bound forward direction.
 
 Read from the planted ready stance before M01, or from M01's opening window when that
-stance is too short. Direction rules measure against it; without M01 there is none and
-they stay silent. Its quality settings come from ``config/scoring/engineering/
+stance is too short. When M01 was left out, the ready stance before the first movement
+found is read instead, if the detector saw one (AD-097). Direction rules measure against
+it; without any ready stance there is none and they stay silent. Its quality settings come from ``config/scoring/engineering/
 athlete_direction_reference_v1.yaml``. Moved unchanged from the retired v3 rule layer
 (AD-077), which kept these settings inside its own profile.
 """
@@ -176,12 +177,17 @@ def derive_athlete_local_direction_reference(
         "reference": None,
     }
 
+    after_left_out = anchor_movement_id == DIRECTION_REFERENCE_ANCHOR_MOVEMENT and timeline["coverage"].get("ready_before_movement_id")
+    if after_left_out:
+        anchor_movement_id = after_left_out
+        envelope["anchor"]["movement_id"] = anchor_movement_id
     segment = next(
         (item for item in timeline["segments"] if item["movement_id"] == anchor_movement_id),
         None,
     )
     if segment is None:
-        envelope["reason"] = "movement_not_present_in_timeline"
+        # Another movement's trunk is twisted by its technique, so it cannot stand in for the ready stance.
+        envelope["reason"] = "first_movement_missing_and_no_ready_stance_seen"
         return envelope
     anchors = segment["anchors"]
     if anchor_phase not in anchors:
@@ -221,6 +227,10 @@ def derive_athlete_local_direction_reference(
                 "window": [int(ready_frames[0]), int(ready_frames[-1])], "sample_count": int(len(ready_frames)),
                 "cue_offsets_deg": offsets,
             })
+    if forward is None and after_left_out:
+        # Only M01 opens facing forward; this movement's own first frames do not show it.
+        envelope["reason"] = "ready_stance_too_short_or_not_seen"
+        return envelope
     if forward is None:
         forward = measure_athlete_forward_vector(arrays, frames, int(gates["min_valid_samples"]))
     if forward is None:

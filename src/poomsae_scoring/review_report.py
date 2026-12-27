@@ -907,7 +907,7 @@ def _technique_rules_html(
     events = evidence.get("events", [])
     stat = (
         '<div class="stat"><span>Hata adayı olayı</span>'
-        f'<b>{int(summary["candidate_group_count"])}</b><small>{int(summary["deviation_group_count"])} sapma · '
+        f'<b>{int(summary["candidate_group_count"]) + int(summary.get("form_candidate_count", 0))}</b><small>{int(summary["deviation_group_count"])} sapma · '
         f'{int(counts.get("boundary", 0))} sınırda · {int(counts.get("conforms", 0))} uygun</small></div>'
     )
     lists = {

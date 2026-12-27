@@ -48,6 +48,7 @@ REASON_LABELS = {
     "limit_beyond_body_reach": "hata resminin sınırı, ölçüm payıyla bedenin ulaşamayacağı kadar uzak",
     "local_foot_scale_not_measurable": "kayıttaki ayak ölçeği ölçülemedi",
     "end_moment_not_seen": "tekniğin bitişi görülemedi; noktalar o anda kayıp",
+    "kick_not_seen": "tekme görülmedi; bacak görünüyor ama ayak adımdakinden fazla kalkmadı",
     "movement_not_in_recording": "kayıtta yok",
     "movement_not_found": "kayıtta bulunamadı; yapılmamış olabilir, videoda kontrol edin",
     "needs_audio": "ses gerekir",
@@ -87,12 +88,15 @@ def build_rule_events(report: dict[str, Any], timeline: dict[str, Any]) -> dict[
     A candidate or deviation group shows its clearest result (furthest outside its
     limit, in units of its own measurement allowance) and names the others with it.
     Boundary results decide nothing; they are listed together so a reviewer can look.
+    A movement left out, done twice or done without its kick has an event of its own.
     Nothing carries points. An event without a measured frame range is not drawn.
     """
     if report["movement_timeline_id"] != timeline["timeline_id"]:
         raise ValueError("technique rule report belongs to another movement timeline")
     sections = {section["movement_id"]: section for section in report["sections"]}
-    events = [
+    # What was left out or done again comes first: it is about the whole movement.
+    events = [_form_event(finding, timeline) for finding in report.get("form_findings", [])]
+    events += [
         _group_event(state, group, sections[group["movement_id"]], timeline)
         for state, groups in (("candidate", report["candidate_groups"]), ("deviation", report["deviation_groups"]))
         for group in groups
@@ -163,6 +167,90 @@ def _group_event(
             "source_note": f"Kaynak: {main['source']} · {main['basis_label']}",
         },
         "source": {"source_id": main["source"]},
+    }
+
+
+_LEG = {"left": (11, 13, 15), "right": (12, 14, 16)}
+_LEFT_OUT = {
+    "before_first": "Sporcu hazır duruştan sonraki bir hareketle başladı.",
+    "between": "Önceki hareketin bitişi ile sonrakinin başlangıcı arasında görülmedi.",
+    "after_last": "Son bulunan hareketten sonra kayıt sürüyor ama bu hareket gelmiyor.",
+    "not_in_view": "Eller ya da ayaklar bu arada görünmüyor; hareket yapılmış olabilir.",
+    "unclear": "Buradaki hareket komşusunun hazırlığı da olabilir.",
+}
+
+
+def _form_text(finding: dict[str, Any]) -> tuple[str, str, str, str]:
+    """Title, what was seen, what is expected, and what else it could be."""
+    names, sure = ", ".join(finding["movement_ids"]), finding["state"] == "candidate"
+    kind = finding["kind"]
+    if kind == "repeated":
+        return (f"{names} tekrarlanmış görünüyor", "Aynı teknik ikinci kez bitirildi", "Her hareket bir kez yapılır",
+                "El yerinden ayrılıp aynı bitişe döndü. Yeniden başlama da olabilir." if names == "M01" else
+                "El yerinden ayrılıp aynı bitişe döndü.")
+    if kind == "restarted":
+        return ("Poomsae'ye yeniden başlanmış görünüyor", f"En az {finding['after_movement']} yapıldıktan sonra yine {names}",
+                "Poomsae baştan sona tek seferde yapılır", "İlk deneme ile ikinci deneme aynı kayıtta görünüyor.")
+    if kind == "extra":
+        like = ", ".join(finding["looks_like"])
+        return (f"{names} yanında fazladan hareket olabilir", "Hiçbir hareketin yerine oturmayan bir teknik",
+                "18 hareket kitaptaki sırayla yapılır",
+                f"En çok {like} hareketine benziyor; sırası değişmiş de olabilir." if like else "Formdaki hiçbir harekete benzemiyor.")
+    if kind == "left_out":
+        return (f"{names} atlanmış görünüyor" if sure else f"{names} yapıldı mı belli değil",
+                "Hareket görülmedi" if sure else "Yapıldığı söylenemiyor", "18 hareket kitaptaki sırayla yapılır",
+                _LEFT_OUT[finding["where"]])
+    rise = round(100 * finding["evidence"]["front_rise"])
+    return (f"{names} tekmesi görülmedi" if sure else f"{names} tekmesi belli değil", f"Ayak kalkışı: %{rise} bacak boyu",
+            "Hareketin içinde ön tekme vardır",
+            "Bacak bütün hareket boyunca görünüyor; kalkış adımdakinden fazla değil." if sure else
+            "Alçak bir tekme ya da yeri karışmış bir hareket olabilir.")
+
+
+def _form_event(finding: dict[str, Any], timeline: dict[str, Any]) -> dict[str, Any]:
+    """A movement left out, done again or done without its kick: about the form, not one measured value."""
+    state = finding["state"]
+    title, measured, expected, note = _form_text(finding)
+    start, end, fps = int(finding["start_frame"]), int(finding["end_frame"]), float(timeline["fps"])
+    label, color = _PRESENTATION[state]
+    side = finding["evidence"]["side"] if finding["kind"] == "kick_missing" else None
+    related = "" if finding["related_rule_id"] is None else f" ({finding['related_rule_id']})"
+    return {
+        "event_id": f"{_ID_PREFIXES[state]}-{finding['movement_id']}-{finding['finding_id']}",
+        "event_kind": EVENT_KINDS[state],
+        "movement_id": finding["movement_id"],
+        "movement_name": finding["movement_label"],
+        "rule_ids": [finding["rule_id"]],
+        "decision_status": "diagnostic_review_candidate",
+        "display_status": "review_candidate",
+        "display_label": label,
+        "display_color": color,
+        "application_status": "review_only",
+        "deduction_points": None,
+        "evidence_window": {
+            "start_frame": start, "anchor_frame": end, "end_frame": end,
+            "start_time_sec": start / fps, "anchor_time_sec": end / fps, "end_time_sec": end / fps,
+            "scope": "form_finding_window",
+        },
+        "visual_geometry": {"joint_indices": list(_LEG.get(side, ())), "label": title},
+        "reason": finding["kind"],
+        "review": {"status": "pending", "allowed_values": ["confirmed", "rejected", "uncertain"]},
+        "timeline_review": timeline_review_status(timeline),
+        "metric_id": None,
+        "rule_id": finding["rule_id"],
+        "description": note,
+        "measurement": {"value": len(finding["movement_ids"]), "unit": "movement"},
+        "user_explanation": {
+            "title": f"{finding['rule_id']}{related} · {title}",
+            "measured": measured,
+            "expected": f"Kaynağın istediği: {expected}",
+            "interval": f"Videoda {start / fps:.1f}–{end / fps:.1f} sn arası.".replace(".", ",", 2),
+            "comparison": note,
+            "result": _RESULTS["candidate"] if state == "candidate" else "Sistem karar vermedi. Görüntüden kontrol edin.",
+            "correction": "Otomatik bulundu; hareket videoda görülmeden hata sayılmaz.",
+            "source_note": f"Kaynak: {finding['source']} · {finding['basis_label']}",
+        },
+        "source": {"source_id": finding["source"]},
     }
 
 
