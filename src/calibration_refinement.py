@@ -143,6 +143,16 @@ def refine_relative_rotation(
     return refined, report
 
 
+def consistency_limits(model_config: dict[str, Any]) -> dict[str, Any]:
+    """Limits of ``calibration_consistency_report`` as the model configuration sets them."""
+    limits = model_config.get("calibration_consistency", {})
+    return {
+        "min_keypoint_score": float(limits.get("min_keypoint_score", 0.80)),
+        "max_abs_signed_median_px": float(limits.get("max_abs_signed_epipolar_median_px", 3.0)),
+        "min_correspondences": int(limits.get("min_correspondences", 200)),
+    }
+
+
 def calibration_consistency_report(
     poses_2d_by_frame: dict[int, dict[str, Any]],
     calibrations: dict[str, CameraCalibration],

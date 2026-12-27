@@ -117,7 +117,7 @@ def test_timestamp_sync_rejects_nonfinite_camera_fps() -> None:
 
 
 def _failure(mode: str = "zed_fusion_multiview", *, shifted: bool = True, ratio: float = 0.72,
-             edges: tuple[float, float, float] = (0.0, 12.0, 12.0)) -> str:
+             edges: tuple[float, float, float] = (0.0, 12.0, 12.0), clips_start_sec: float | None = None) -> str:
     return quality_failure_message(
         {
             "production_ready_calibration": True,
@@ -134,6 +134,7 @@ def _failure(mode: str = "zed_fusion_multiview", *, shifted: bool = True, ratio:
         calibration_mode=mode,
         calibration_path=Path("outputs/s/calibration/cameras.json"),
         run_root=Path("outputs/s/runs/first-01"),
+        clips_start_sec=clips_start_sec,
     )
 
 
@@ -161,6 +162,9 @@ def test_failure_names_the_seconds_in_which_the_athlete_is_not_in_view() -> None
     message = _failure(shifted=False, edges=(first, last, duration))
     assert "--start-sec" in message and "2.0. saniyeden önce" in message and "8.0. saniyeden sonra" in message
     assert "--start-sec" not in _failure(shifted=False)
+    phones = _failure("multiview_common_reference", shifted=False, edges=(first, last, duration), clips_start_sec=41.0)
+    seconds = [float(value) for value in phones.split("--performance ")[1].split()[:2]]
+    assert seconds == pytest.approx([43.0, 49.0], abs=0.11) and "--start-sec" not in phones
     both = _failure(edges=(first, last, duration))
     assert "Önce kaydı kısaltıp" in both and "refine_calibration_from_keypoints.py" not in both
     assert "hiçbir yerinde" in _failure(shifted=False, edges=empty_recording_edges(np.zeros((10, 17), bool), 60.0))

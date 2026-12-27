@@ -76,6 +76,7 @@ def load_session(session_path: str | Path) -> Session:
         fps=float(fps) if fps is not None else None,
         sync_method=str(sync.get("method", "timestamp")),
         image_time_errors_sec=_image_time_errors(root_dir, sync, camera_ids),
+        clips_start_sec=float(sync["clips_start_sec"]) if sync.get("clips_start_sec") is not None else None,
     )
 
 

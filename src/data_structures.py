@@ -95,6 +95,8 @@ class Session:
     sync_method: str = "timestamp"
     # Per camera and frame: when the image was really taken, relative to the frame's own instant.
     image_time_errors_sec: dict[str, np.ndarray] | None = None
+    # Clips cut by align_cameras.py: where they begin, in seconds of the first camera's own video.
+    clips_start_sec: float | None = None
 
 
 @dataclass(slots=True)

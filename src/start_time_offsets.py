@@ -11,16 +11,17 @@ Offsets follow ``multiview_sync``: common time = the video's own time + offset.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from itertools import combinations
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping, Sequence
 
 import cv2
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
 from scipy.signal import fftconvolve
 
-from .data_structures import CameraCalibration
+from .data_structures import COCO_WHOLEBODY_KEYPOINTS, CameraCalibration, PersonPose2D
 
 GRID_HZ = 120.0
 _MIN_SCORE = 0.4
@@ -51,9 +52,24 @@ _MAX_FINE_LOOP_SEC = 0.015
 # Early and late movement must lie this far apart before a change between them says anything about the clocks.
 _DRIFT_MIN_SPAN_SEC = 2.5
 _MAX_DRIFT_SEC = 0.03
+# A clock that is wrong by a little may be seconds off by the time the performance begins.
+_LATER_RANGE_SEC = 5.0
+_LATER_STEP_SEC = 1.0 / 60.0
 
 
-class VideoClockError(ValueError):
+class SuspectCameraError(ValueError):
+    """The cameras contradict each other; ``suspects`` are the ones most of the contradictions share."""
+
+    def __init__(self, message: str, suspects: Sequence[str] = ()) -> None:
+        super().__init__(message)
+        self.suspects = tuple(suspects)
+
+
+class CameraMovedError(SuspectCameraError):
+    """A camera does not stand where the calibration says."""
+
+
+class VideoClockError(SuspectCameraError):
     """The frame times stored in a video are not the times at which its images were taken."""
 
 
@@ -104,6 +120,8 @@ def offsets_from_motion(
             "accepted": accepted,
         }
     advice = "The athlete must raise one hand quickly above the head while these cameras see it."
+    if without:
+        advice += f" No hand raise was seen by: {', '.join(without)}."
     offsets, report["largest_disagreement_ms"] = _solve_offsets(
         list(tracks), reference, pairs, _MAX_MOTION_LOOP_SEC, advice
     )
@@ -154,33 +172,120 @@ def refine_offsets_with_calibration(
         report["pairs"][f"{first}-{second}"] = entry
     advice = "Check that the calibration belongs to these cameras and that none of them was moved."
     if misfits:
-        counts = {name: sum(name in pair for pair in misfits) for name in tracks}
-        suspects = [name for name, count in counts.items() if count == max(counts.values())]
-        listing = ", ".join(f"{first}-{second}" for first, second in misfits)
-        raise ValueError(f"The calibration does not fit the athlete between {listing}; suspected: {', '.join(suspects)}. {advice}")
-    drifts = clock_drifts(tracks, calibrations, offsets_sec)
-    report["clock_drift_ms"] = {pair: drift * 1000.0 for pair, drift in drifts.items()}
-    drifting = [f"{pair}: {drift * 1000:.0f} ms" for pair, drift in drifts.items() if abs(drift) > _MAX_DRIFT_SEC]
-    if drifting:
-        raise VideoClockError(
-            f"The start-time difference changes during the recording ({', '.join(drifting)}); "
-            "at least one video does not hold the true time of its frames."
+        suspects = suspected_cameras(misfits)
+        raise CameraMovedError(
+            f"The calibration does not fit the athlete between {_listing(misfits)}; suspected: {', '.join(suspects)}. {advice}",
+            suspects,
         )
+    drifts = clock_drifts(tracks, calibrations, offsets_sec)
+    report["clock_drift_ms"] = {_listing([pair]): drift * 1000.0 for pair, drift in drifts.items()}
+    _refuse_changed_times(drifts)
     offsets, report["largest_disagreement_ms"] = _solve_offsets(
         list(tracks), reference, pairs, _MAX_FINE_LOOP_SEC, advice
     )
     return offsets, report
 
 
+def check_later_movement(
+    tracks: Mapping[str, PoseTrack],
+    calibrations: Mapping[str, CameraCalibration],
+    offsets_sec: Mapping[str, float],
+    reference: str,
+) -> dict[str, Any]:
+    """Whether calibration and start times found early in the recording still hold for a later part of it.
+
+    ``tracks`` show the later part. A camera moved in between raises CameraMovedError; a video whose
+    clock ran away from the others raises VideoClockError. When the later movement cannot be compared,
+    that is an error too: nothing would then be known about it.
+    """
+    # First far around the known times: a clock that ran away must not look like a moved camera.
+    # Never so far that the two cameras share less than half of the part: a short rest can fit by chance.
+    longest = min(float(track.times_sec[-1] - track.times_sec[0]) for track in tracks.values())
+    far_sec = min(_LATER_RANGE_SEC, longest / 2.0)
+    change = np.arange(-far_sec, far_sec + 1e-9, _LATER_STEP_SEC)
+    far: dict[tuple[str, str], float] = {}
+    for first, second in combinations(tracks, 2):
+        errors, constants = _epipolar_errors(
+            tracks[first], tracks[second], calibrations[first], calibrations[second],
+            float(offsets_sec[second]) - float(offsets_sec[first]) + change,
+        )  # fmt: skip
+        if not np.any(np.isfinite(errors)):
+            continue
+        best = int(np.nanargmin(errors))
+        focal = _mean_focal(calibrations[first], calibrations[second])
+        if (
+            errors[best] <= _FINE_MAX_ERROR * focal
+            and constants[best] <= _FINE_MAX_CONSTANT * focal
+            and errors[best] <= _FINE_MAX_ERROR_RATIO * np.nanmedian(errors)
+            and abs(change[best]) > _FINE_RANGE_SEC / 2.0
+        ):
+            far[first, second] = float(change[best])
+    _refuse_changed_times(far)
+    offsets, report = refine_offsets_with_calibration(tracks, calibrations, offsets_sec, reference)
+    changes = {name: offsets[name] - float(offsets_sec[name]) for name in tracks}
+    _refuse_changed_times({
+        (first, second): changes[second] - changes[first] for first, second in combinations(tracks, 2)
+    })  # fmt: skip
+    return report | {"offsets_sec": offsets, "change_ms": {name: change * 1000.0 for name, change in changes.items()}}
+
+
+def poses_at_common_times(tracks: Mapping[str, PoseTrack], offsets_sec: Mapping[str, float]) -> dict[int, dict[str, PersonPose2D]]:
+    """Joints of every camera at the image times of the first one, for checks that compare images of one instant."""
+    names = list(tracks)
+    instants = tracks[names[0]].times_sec + float(offsets_sec[names[0]])
+    poses: dict[int, dict[str, PersonPose2D]] = {index: {} for index in range(len(instants))}
+    for name, track in tracks.items():
+        measured = np.concatenate([track.keypoints_xy, track.scores[..., None]], axis=2).astype(float)
+        between, inside = _interpolated(track, measured, instants - float(offsets_sec[name]))
+        body = between.shape[1]
+        for index in np.flatnonzero(inside):
+            whole = np.full((COCO_WHOLEBODY_KEYPOINTS, 3), np.nan)
+            whole[:body] = between[index]
+            valid = np.isfinite(whole).all(axis=1)
+            poses[index][name] = PersonPose2D(name, int(index), whole[:, :2], np.where(valid, whole[:, 2], 0.0), valid)
+    return poses
+
+
+def _interpolated(track: PoseTrack, values: np.ndarray, wanted_sec: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Values between the two images around every wanted time, and where the images are close enough for that."""
+    after = np.clip(np.searchsorted(track.times_sec, wanted_sec), 1, len(track.times_sec) - 1)
+    gap = track.times_sec[after] - track.times_sec[after - 1]
+    inside = (wanted_sec >= track.times_sec[0]) & (wanted_sec <= track.times_sec[-1]) & (gap <= _LONGEST_GAP_SEC)
+    weight = ((wanted_sec - track.times_sec[after - 1]) / gap)[:, None, None]
+    return values[after - 1] * (1.0 - weight) + values[after] * weight, inside
+
+
+def _refuse_changed_times(changes_sec: Mapping[tuple[str, str], float]) -> None:
+    drifting = {pair: change for pair, change in changes_sec.items() if abs(change) > _MAX_DRIFT_SEC}
+    if drifting:
+        listing = ", ".join(f"{_listing([pair])}: {change * 1000:.0f} ms" for pair, change in drifting.items())
+        suspects = suspected_cameras(drifting)
+        raise VideoClockError(
+            f"The start-time difference changes during the recording ({listing}); at least one video does not hold "
+            f"the true time of its frames; suspected: {', '.join(suspects)}.",
+            suspects,
+        )
+
+
+def _listing(pairs: Iterable[tuple[str, str]]) -> str:
+    return ", ".join(f"{first}-{second}" for first, second in pairs)
+
+
+def suspected_cameras(pairs: Iterable[tuple[str, str]]) -> list[str]:
+    """The cameras that most of the contradicting pairs share; both when two cameras contradict each other."""
+    counts = Counter(name for pair in pairs for name in pair)
+    return [name for name, count in counts.items() if count == max(counts.values())]
+
+
 def clock_drifts(
     tracks: Mapping[str, PoseTrack], calibrations: Mapping[str, CameraCalibration], offsets_sec: Mapping[str, float]
-) -> dict[str, float]:
+) -> dict[tuple[str, str], float]:
     """Per camera pair: by how many seconds the start-time difference changes from the early to the late movement.
 
     Two videos with true frame times keep one difference to the end. It changes when the times stored
     in a file are not the times at which its images were taken.
     """
-    drifts: dict[str, float] = {}
+    drifts: dict[tuple[str, str], float] = {}
     for first, second in combinations(tracks, 2):
         track = tracks[first]
         coarse = float(offsets_sec[second]) - float(offsets_sec[first])
@@ -203,7 +308,7 @@ def clock_drifts(
                 break
             found.append(float(shifts[int(np.argmin(errors))]))
         if len(found) == 2:
-            drifts[f"{first}-{second}"] = found[1] - found[0]
+            drifts[first, second] = found[1] - found[0]
     return drifts
 
 
@@ -320,12 +425,7 @@ def _epipolar_errors(
     errors = np.full(len(shifts_sec), np.nan)
     constants = np.full(len(shifts_sec), np.nan)
     for index, shift in enumerate(shifts_sec):
-        wanted = first.times_sec - shift
-        after = np.clip(np.searchsorted(second.times_sec, wanted), 1, len(second.times_sec) - 1)
-        gap = second.times_sec[after] - second.times_sec[after - 1]
-        inside = (wanted >= second.times_sec[0]) & (wanted <= second.times_sec[-1]) & (gap <= _LONGEST_GAP_SEC)
-        weight = ((wanted - second.times_sec[after - 1]) / gap)[:, None, None]
-        other = points_second[after - 1] * (1.0 - weight) + points_second[after] * weight
+        other, inside = _interpolated(second, points_second, first.times_sec - shift)
         other[~inside] = np.nan
         lines_second = points_first @ essential.T
         lines_first = other @ essential

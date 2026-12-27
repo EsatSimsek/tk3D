@@ -68,7 +68,8 @@ def write_synchronized_clips(
         "task_name": session.task_name,
         "fps": _video_header(clips[0])[0],
         "cameras": [{"camera_id": name, "video_path": path.name} for name, path in zip(names, clips, strict=True)],
-        "sync": {"method": "synchronized_clips", "image_time_errors": IMAGE_TIMES_NAME},
+        "sync": {"method": "synchronized_clips", "image_time_errors": IMAGE_TIMES_NAME,
+                 "clips_start_sec": round(timeline[0].timestamp_sec, 3)},
     }
     session_path = directory / "session.yaml"
     session_path.write_text(yaml.safe_dump(payload, sort_keys=False, allow_unicode=True), encoding="utf-8")

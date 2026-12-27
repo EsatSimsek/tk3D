@@ -124,16 +124,20 @@ def offsets_of_part(tracks: dict[str, PoseTrack], calibrations, reference: str, 
 
 
 def read_poses(
-    session: Session, windows: list[tuple[float, float]], sample_fps: float, model_config: Path
+    session: Session, windows: list[tuple[float, float]], sample_fps: float, model_config: Path,
+    offsets_sec: dict[str, float] | None = None,
 ) -> list[dict[str, PoseTrack]]:
+    """Body points of every camera in every window: seconds of each video, or common time with ``offsets_sec``."""
     from src.reframed_pose2d import estimator_from_config
 
     parts: list[dict[str, PoseTrack]] = []
-    for start, end in windows:
+    for window in windows:
         # A fresh person tracker for every part: the athlete may stand elsewhere by then.
         estimator = estimator_from_config(model_config, sample_fps)
         tracks = {}
         for camera in session.cameras:
+            shift = offsets_sec[camera.camera_id] if offsets_sec else 0.0
+            start, end = max(window[0] - shift, 0.0), window[1] - shift
             times, points, scores = [], [], []
             progress = ProgressBar(f"{camera.camera_id} {start:g}-{end:g} s", max(int((end - start) * sample_fps), 1))
             for frame_index, seconds, frame in _frames(camera.video_path, start, end, sample_fps):

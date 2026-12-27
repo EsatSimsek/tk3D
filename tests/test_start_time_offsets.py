@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -9,9 +10,18 @@ import pytest
 import yaml
 
 from scripts import find_start_offsets
+from src.calibration_refinement import calibration_consistency_report
 from src.camera_calibration import save_calibrations
 from src.data_structures import CameraCalibration
-from src.start_time_offsets import PoseTrack, VideoClockError, offsets_from_motion, refine_offsets_with_calibration
+from src.start_time_offsets import (
+    CameraMovedError,
+    PoseTrack,
+    VideoClockError,
+    check_later_movement,
+    offsets_from_motion,
+    poses_at_common_times,
+    refine_offsets_with_calibration,
+)
 
 # Four phones around the athlete: angle, focal length in pixels, frame rate, true start on the common clock.
 PHONES = {
@@ -65,11 +75,15 @@ def _camera(name: str) -> CameraCalibration:
     )
 
 
-def _track(name: str, raises: tuple[float, ...], seconds: float = 24.0, noise_px: float = 1.5) -> PoseTrack:
-    _, _, fps, start = PHONES[name]
+def _track(
+    name: str, raises: tuple[float, ...], seconds: float = 24.0, noise_px: float = 1.5, first: float = 0.0,
+    camera: CameraCalibration | None = None, start: float | None = None,
+) -> PoseTrack:  # fmt: skip
+    """What a phone sees from second ``first`` of its video on; ``camera`` when it no longer stands at its place."""
+    fps, start = PHONES[name][2], PHONES[name][3] if start is None else start
     rng = np.random.default_rng(int(start * 1000) + 1)
-    local = np.arange(int(seconds * fps)) / fps
-    camera = _camera(name)
+    local = first + np.arange(int(seconds * fps)) / fps
+    camera = camera or _camera(name)
     pixels = cv2.projectPoints(
         _body(local + start, raises).reshape(-1, 3),
         camera.rotation_vector,
@@ -172,6 +186,103 @@ def test_a_phone_that_moved_a_little_after_the_boards_is_named(turn_deg, aside_m
 
     with pytest.raises(ValueError, match="does not fit the athlete between p2-p4; suspected: p2"):
         refine_offsets_with_calibration(tracks, cameras, offsets, "p1")
+
+
+TRUE_OFFSETS = {name: PHONES[name][3] - PHONES["p1"][3] for name in PHONES}
+
+
+def later_tracks(moved: str = "", turn_deg=(0.0, 0.0, 0.0), aside_m=(0.0, 0.0, 0.0), late: str = "", late_sec: float = 0.0,
+                 raises: tuple[float, ...] = (92.0, 94.5, 97.7, 101.0)) -> dict[str, PoseTrack]:  # fmt: skip
+    """Fifteen seconds of the poomsae, a minute and a half after the first phone started."""
+    tracks = {}
+    for name in PHONES:
+        camera = _camera(name)
+        if name == moved:
+            rotation = cv2.Rodrigues(camera.rotation_vector)[0]
+            centre = -rotation.T @ camera.translation_vector + rotation.T @ np.array(aside_m)
+            rotation = cv2.Rodrigues(np.radians(np.array(turn_deg)))[0] @ rotation
+            camera.rotation_vector, camera.translation_vector = cv2.Rodrigues(rotation)[0].reshape(-1), -rotation @ centre
+        track = _track(name, raises, seconds=15.0, first=90.0 - TRUE_OFFSETS[name], camera=camera)
+        read = slice(None, None, round(PHONES[name][2] / 15.0))  # the command reads 15 images a second here
+        times = track.times_sec[read] + (late_sec if name == late else 0.0)
+        tracks[name] = PoseTrack(times, track.keypoints_xy[read], track.scores[read])
+    return tracks
+
+
+def _check(tracks: dict[str, PoseTrack]) -> dict:
+    return check_later_movement(tracks, {name: _camera(name) for name in PHONES}, TRUE_OFFSETS, "p1")
+
+
+def test_phones_that_stayed_where_they_were_pass_the_later_check() -> None:
+    report = _check(later_tracks())
+    assert max(abs(change) for change in report["change_ms"].values()) < 5.0
+    json.dumps(report, allow_nan=False)
+
+
+@pytest.mark.parametrize(
+    ("change", "suspects"),
+    [
+        ({"turn_deg": (1.5, 0.0, 0.0)}, ("p2",)),
+        ({"aside_m": (0.0, -0.10, 0.0)}, ("p2",)),
+        # Sideways movement runs along most lines of sight and shows only against the phone opposite.
+        ({"turn_deg": (0.0, 4.0, 0.0)}, ("p2", "p4")),
+        ({"aside_m": (0.4, 0.0, 0.0)}, ("p2", "p4")),
+    ],
+)
+def test_a_phone_that_moved_after_the_boards_is_named(change, suspects) -> None:
+    with pytest.raises(CameraMovedError) as failure:
+        _check(later_tracks(moved="p2", **change))
+    assert failure.value.suspects == suspects
+
+
+@pytest.mark.parametrize("late_sec", [0.05, -0.2, 0.7, -3.0])
+def test_a_clock_that_ran_away_before_the_poomsae_is_named(late_sec) -> None:
+    """Seconds away is still the clock's fault and not reported as a moved phone."""
+    with pytest.raises(VideoClockError) as failure:
+        _check(later_tracks(late="p3", late_sec=late_sec))
+    assert failure.value.suspects == ("p3",)
+
+
+def test_a_later_part_without_movement_is_not_passed_silently() -> None:
+    with pytest.raises(ValueError, match="No reliable start-time difference"):
+        _check(later_tracks(raises=()))
+
+
+def test_images_are_compared_at_one_instant() -> None:
+    tracks = {name: _track(name, raises=(15.0,), noise_px=0.0) for name in PHONES}
+    poses = poses_at_common_times(tracks, TRUE_OFFSETS)
+    limits = {"min_keypoint_score": 0.8, "max_abs_signed_median_px": 3.0, "min_correspondences": 200}
+    cameras = {name: _camera(name) for name in PHONES}
+    report = calibration_consistency_report(poses, cameras, **limits)
+    assert report["passed"] and max(pair["abs_p95_px"] for pair in report["pairs"]) < 1.0
+    assert "p3" not in poses[0], "p3 started later than p1's first image"
+
+
+def test_phones_may_start_as_far_apart_as_the_searched_part_is_long() -> None:
+    tracks = {"p1": _track("p1", (52.0,), 60.0), "p2": _track("p2", (52.0,), 60.0, start=47.0)}
+    offsets, _ = offsets_from_motion(tracks, "p1", 60.0)
+    assert offsets["p2"] == pytest.approx(47.0, abs=0.02)
+    tracks["p1"] = _track("p1", (75.0,), 60.0)
+    with pytest.raises(ValueError, match="No hand raise was seen by: p1"):
+        offsets_from_motion(tracks, "p1", 60.0)
+
+
+def test_every_video_is_read_at_the_same_common_seconds(monkeypatch) -> None:
+    class Estimator:
+        def predict(self, frame, camera_id, frame_idx):
+            return SimpleNamespace(keypoints_xy=np.zeros((133, 2)), scores=np.ones(133))
+
+    asked = {}
+
+    def frames(video_path, start, end, sample_fps):
+        asked[video_path] = (start, end)
+        return ((index, start + index / 15.0, None) for index in range(20))
+
+    monkeypatch.setattr("src.reframed_pose2d.estimator_from_config", lambda config, fps: Estimator())
+    monkeypatch.setattr(find_start_offsets, "_frames", frames)
+    session = SimpleNamespace(cameras=[SimpleNamespace(camera_id=name, video_path=name) for name in ("a", "b")])
+    find_start_offsets.read_poses(session, [(3.0, 9.0)], 15.0, None, offsets_sec={"a": 0.0, "b": 4.5})
+    assert asked == {"a": (3.0, 9.0), "b": (0.0, 4.5)}
 
 
 def _write_inputs(tmp_path, second_raise_change_sec: float = 0.0):

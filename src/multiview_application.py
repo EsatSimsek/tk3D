@@ -19,7 +19,7 @@ from src.artifact_contracts import (
     validate_artifact_manifest_binding,
     validate_run_quality_artifact,
 )
-from src.calibration_refinement import REFINED_CALIBRATION_MODE, calibration_consistency_report
+from src.calibration_refinement import REFINED_CALIBRATION_MODE, calibration_consistency_report, consistency_limits
 from src.camera_calibration import PRODUCTION_CALIBRATION_MODES, load_calibration_bundle, save_calibrations
 from src.coordinate_system import (
     ANALYSIS_COORDINATE_SYSTEM,
@@ -1037,13 +1037,8 @@ def _execute_multiview_pose(
         "body17": _distribution_px(body_errors[np.isfinite(body_errors)]),
         "all_133": _distribution_px(finite_errors),
     }
-    consistency_config = model_config.get("calibration_consistency", {})
     calibration_consistency = calibration_consistency_report(
-        poses_2d_by_frame,
-        selected_calibrations,
-        min_keypoint_score=float(consistency_config.get("min_keypoint_score", 0.80)),
-        max_abs_signed_median_px=float(consistency_config.get("max_abs_signed_epipolar_median_px", 3.0)),
-        min_correspondences=int(consistency_config.get("min_correspondences", 200)),
+        poses_2d_by_frame, selected_calibrations, **consistency_limits(model_config)
     )
     minimum_body_valid_ratio = float(reliability_config.get("min_output_valid_body_ratio", 0.90))
     quality_checks = {
@@ -1317,6 +1312,7 @@ def _execute_multiview_pose(
                 calibration_mode=calibration_mode,
                 calibration_path=calibrations_path,
                 run_root=output_paths["root"],
+                clips_start_sec=session.clips_start_sec,
             ),
             result,
         )
@@ -1353,8 +1349,13 @@ def quality_failure_message(
     calibration_mode: str,
     calibration_path: Path,
     run_root: Path,
+    clips_start_sec: float | None = None,
 ) -> str:
-    """Name the gates that failed and, for a shifted calibration, the next command."""
+    """Name the gates that failed and, for a shifted calibration, the next command.
+
+    ``clips_start_sec`` is where in the first phone's video clips written by align_cameras.py begin;
+    None for recordings that were prepared in another way.
+    """
     lines = [
         "3B çıktı kalite kapısından geçemedi. Dosyalar incelenmek üzere saklandı, sonuç olarak kullanılmadı.",
     ]
@@ -1373,9 +1374,17 @@ def quality_failure_message(
             needs_trim = True
             lines += [
                 f"  Sporcu yaklaşık {first:.1f}. saniyeden önce ve {last:.1f}. saniyeden sonra iki kamerada birden",
-                f"  yeterince görünmüyor (video {duration:.1f} sn). Kaydı yeni bir oturum adıyla, --start-sec ve --end-sec ile",
-                "  yalnız poomsae kısmını alarak yeniden hazırlayın.",
+                f"  yeterince görünmüyor (video {duration:.1f} sn).",
             ]
+            if clips_start_sec is None:
+                lines += [
+                    "  Kaydı yeni bir oturum adıyla, --start-sec ve --end-sec ile yalnız poomsae kısmını alarak yeniden hazırlayın.",
+                ]
+            else:
+                lines += [
+                    "  align_cameras.py komutunu yalnız poomsae kısmıyla yeniden çalıştırın (ilk telefonun videosunun saniyeleri):",
+                    f"  --performance {clips_start_sec + first:.1f} {clips_start_sec + last:.1f}",
+                ]
     if not quality_checks["calibration_consistent_with_recording"]:
         failed = [pair for pair in calibration_consistency["pairs"] if not pair["passed"]]
         for pair in failed:

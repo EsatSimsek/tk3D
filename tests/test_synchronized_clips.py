@@ -56,6 +56,7 @@ def test_clips_run_together_and_remember_when_each_image_was_taken(tmp_path: Pat
 def test_the_3d_step_reads_the_stored_image_times(tmp_path: Path) -> None:
     path, _ = write_synchronized_clips(_session(tmp_path), OFFSETS, (1.0, 3.0), tmp_path / "clips")
     recorded = load_session(path).image_time_errors_sec
+    assert load_session(path).clips_start_sec == pytest.approx(1.0, abs=0.04)
     counts = {name: 61 for name in recorded}
     frames = with_recorded_image_times(synchronized_frame_map(counts, {name: 30.0 for name in counts}), recorded, counts)
     assert len(frames) == 61

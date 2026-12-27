@@ -295,16 +295,20 @@ Set-Location "$env:USERPROFILE\Desktop\tk3D"
 
 Çekim, her telefonda tek ve kesintisiz kayıttır; telefonlar sabit durur:
 
-1. Bütün telefonları kayda alın. Sporcu bir elini hızla başının üstüne kaldırıp indirsin; görüntüde başka kimse olmasın.
+1. Bütün telefonları kayda alın. Sporcu bir elini hızla başının üstüne kaldırıp indirsin; görüntüde başka kimse olmasın. El, ilk telefon
+   başladıktan sonraki bir dakika içinde ve son telefon da kayda girdikten sonra kalkmalıdır. Daha geç kaldıysa yeniden çekmeden
+   `--window 0 120` ile deneyin; program her videonun yalnız bu saniyelerinde el kaldırma arar.
 2. Tahtayı her telefona yakından 15-20 farklı eğimde gösterin.
 3. Tahtayı her komşu telefon çiftinin birlikte gördüğü 8-10 yerde 2 saniye sabit tutun.
 4. Tahtayı yerde 3 ayrı yere 5'er saniye bırakın, sonra bütün telefonların görüşünden çıkarın.
 5. Sporcu hazır duruşunda 3 saniye hiç kıpırdamadan durur, poomsae'yi yapar, bitişte yine 3 saniye durur. Program poomsae'nin başını ve
-   sonunu bu iki duruştan bulur; bütün telefonlar sporcuyu baştan ayağa görmelidir. Sonra kayıtları durdurun.
+   sonunu bu iki duruştan bulur; bütün telefonlar sporcuyu baştan ayağa görmelidir. Sonra kayıtları durdurun. Tahta kaldırıldıktan
+   sonra telefonlara dokunmayın.
 
 Videoların **asıl dosyalarını** USB kablosuyla ya da dosya olarak aktarın. WhatsApp'tan geçen, düzenlenen veya başka biçime çevrilen
-videonun içindeki kare zamanları bozulabilir; program el kaldırma ile tahta arasında başlama farkının değiştiğini görürse böyle bir
-videoyu reddeder. Her telefonun videosunu aynı klasöre koyun; dosya adı kamera adı olur. 7,5 cm kareli tahta için:
+videonun içindeki kare zamanları bozulabilir. Program başlama farkını el kaldırmanın olduğu bölümde bulur, poomsae'nin son 15 saniyesinde
+bütün telefonlarla yeniden ölçer; fark 30 milisaniyeden çok değiştiyse kaydı reddeder ve şüpheli telefonu yazar. Her telefonun
+videosunu aynı klasöre koyun; dosya adı kamera adı olur. 7,5 cm kareli tahta için:
 
 ```powershell
 Set-Location "$env:USERPROFILE\Desktop\tk3D"
@@ -315,8 +319,13 @@ Komut bitince sıradaki iki komutu (kaydın profili, sonra 3B ve kural analizi) 
 videolar kayıpsızdır ve büyük yer tutar (1080p, 30 kare, dört telefonda dakikada yaklaşık 7 GB). Poomsae yanlış yerden kesildiyse saniyeleri
 `--performance BAŞLANGIÇ BİTİŞ` ile verin; ilk telefonun videosunun saniyeleridir. `--poses` önceki koşunun
 `json\start_time_poses.npz` dosyasını kullanır ve ilk adımı yeniden çalıştırmaz. Bir adım güvenilir değilse oturum ve kalibrasyon yazılmaz; nedeni ve neyin yeniden çekileceği
-söylenir. Tahtadan sonra oynayan telefon adıyla bildirilir; birkaç santimetrelik kayma fark edilmeyebilir. Kare ölçüsünün yanlış
-girildiğini program anlayamaz: yazdığı telefon yüksekliklerini ve aralarındaki mesafeyi mezurayla karşılaştırın.
+söylenir.
+
+Aynı 15 saniyede telefonların hâlâ tahtadaki yerlerinde olup olmadığı da denetlenir. Belirgin oynayan telefon kaydı durdurur ve adı yazılır;
+iki aday ayırt edilemiyorsa ikisi de yazılır (iki telefonla hep böyledir). Birkaç santimetrelik yukarı-aşağı kayma ya da yarım derecelik
+yukarı-aşağı dönme yalnız `UYARI` verir: 3B adımı bu kaydı reddedebilir. Yana doğru küçük kayma ve dönme (yaklaşık 10 cm ya da 2 derece) çoğu
+zaman fark edilmez; oynayıp yerine dönen telefon da görülmez. Kare ölçüsünün yanlış girildiğini program anlayamaz: yazdığı telefon
+yüksekliklerini ve aralarındaki mesafeyi mezurayla karşılaştırın.
 
 Aşağıdaki iki bölüm aynı adımları tek tek çalıştırmak içindir.
 
@@ -356,7 +365,8 @@ Set-Location "$env:USERPROFILE\Desktop\tk3D"
 .\.venv312\Scripts\python.exe scripts\find_start_offsets.py --session "<oturum.yaml>" --window 0 60 --run-id baslama-YYYYMMDD-01
 ```
 
-`--window` her videonun kendi saatiyle aranacak saniyelerdir; sondaki el için ikinci bir `--window` eklenir. Komut, çıktı klasörüne
+`--window` her videonun kendi saatiyle aranacak saniyelerdir; sondaki el için ikinci bir `--window` eklenir. Bu komut 30 saniyeden büyük
+başlama farkını aramaz; telefonlar daha uzun arayla başladıysa `--max-offset-sec 60` ekleyin. Komut, çıktı klasörüne
 `session_synced.yaml` yazar: aynı oturum, bulunan `sync.offsets_sec` ile. Kalibrasyon ve analiz bu dosyayla çalıştırılır.
 
 Kalibrasyondan sonra fark daha ince ölçülür. Modeli yeniden çalıştırmamak için ilk koşunun okumaları kullanılır:
