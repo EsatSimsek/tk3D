@@ -16,6 +16,7 @@ from typing import Any
 import numpy as np
 import yaml
 
+from src.frame_windows import radius_at_rate
 from src.poomsae_scoring.contracts import ScoringContractError, validate_movement_timeline, validate_poomsae_spec
 from src.poomsae_scoring.pose_geometry import measure_athlete_forward_vector, measure_ready_forward_vector, planted_ready_frames
 from src.poomsae_scoring.wholebody_diagnostics import _pose_arrays
@@ -204,7 +205,7 @@ def derive_athlete_local_direction_reference(
         },
     )
     anchor_frame = int(anchors[anchor_phase])
-    radius = int(gates["anchor_window_radius_frames"])
+    radius = radius_at_rate(int(gates["anchor_window_radius_frames"]), float(timeline["fps"]))
     start = max(int(segment["start_frame"]), anchor_frame - radius)
     end = min(int(segment["end_frame"]), anchor_frame + radius)
     frames = np.arange(start, end + 1, dtype=int)

@@ -233,13 +233,13 @@ def detect_automatic_segments(
         for side in ("left", "right"):
             block = side_speeds[side][int(row["start_frame"]):int(row["end_frame"]) + 1]
             hand_peaks[side] = float(np.nanmax(block)) if np.any(np.isfinite(block)) else None
-        cue = atom_cues(observed, int(completion_frame), max(0, int(row["start_frame"]) - ready_offset), hand_peaks)
+        cue = atom_cues(observed, int(completion_frame), max(0, int(row["start_frame"]) - ready_offset), hand_peaks, fps)
         # Before the form both feet stand side by side and both fists are alike; one foot
         # and one hand in front is the end of a technique. Read where the body is stillest
         # before this motion: the hands leave that pose early.
         search = smoothed[max(0, int(row["peak_frame"]) - int(round(FIRST_MOVEMENT_SEARCH_SEC * fps))):int(row["peak_frame"]) + 1]
         still = int(row["peak_frame"]) - len(search) + 1 + int(np.nanargmin(search))
-        before = atom_cues(observed, still, still)
+        before = atom_cues(observed, still, still, fps=fps)
         cue["starts_from_technique"] = before["lead_foot"] is not None and before["active_hand"] is not None
         following = next((other for other in episode_rows if other["start_frame"] > row["end_frame"]), None)
         cue["continues_into_next"] = following is not None and (
@@ -285,7 +285,7 @@ def detect_automatic_segments(
             low = max(0, peak_frame - int(round(FIRST_MOVEMENT_SEARCH_SEC * fps)))
         else:
             low = completion_of(groups[position - 1][1])
-        found = movement_start(smoothed, min(low, peak_frame - 1), peak_frame)
+        found = movement_start(smoothed, min(low, peak_frame - 1), peak_frame, fps)
         if found is None:
             found = {"onset_frame": int(episode_rows[low_atom]["start_frame"]), "method": "motion_episode_start_fallback"}
         if position > 0:

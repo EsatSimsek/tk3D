@@ -19,6 +19,8 @@ from typing import Any
 
 import numpy as np
 
+from src.frame_windows import frames_at_rate
+
 from .contracts import ScoringContractError
 from .fixation_validation import recording_binding
 from .report_style import REPORT_CSS
@@ -26,7 +28,8 @@ from .report_style import REPORT_CSS
 PROTOCOL = "end-moment-strip-v1"
 STATUSES = ("marked", "uncertain", "not_visible")
 # The final strike peaks before the end: the window starts just before it and is long
-# enough for the slowest end seen so far (18 frames from strike to end).
+# enough for the slowest end seen so far (18 frames from strike to end). Frames of a
+# 60 fps recording; at another rate the strip lasts as long.
 BEFORE_STRIKE = 4
 WINDOW_FRAMES = 30
 WRIST_JOINTS = {"left": 9, "right": 10}
@@ -38,6 +41,8 @@ THUMB_PIXELS = 130
 def strip_windows(report: dict[str, Any]) -> list[dict[str, Any]]:
     """One window per automatically found movement, placed from its final strike."""
     count = int(report["frame_count"])
+    fps = float(report["fps"])
+    before, length = frames_at_rate(BEFORE_STRIKE, fps), frames_at_rate(WINDOW_FRAMES, fps)
     windows = []
     for segment in report["segments"]:
         anchors = segment.get("anchors", {})
@@ -48,18 +53,18 @@ def strip_windows(report: dict[str, Any]) -> list[dict[str, Any]]:
             last = (segment.get("technique_completion") or {}).get("last_hand") or ""
             side = last.removesuffix("_hand") if last.removesuffix("_hand") in WRIST_JOINTS else None
         if strike_phase is not None:
-            first = int(anchors[strike_phase]) - BEFORE_STRIKE
+            first = int(anchors[strike_phase]) - before
             placed_from = strike_phase
         elif anchors.get("fixation") is not None:
             # No strike was found: the window can only be placed around the automatic end.
-            first = int(anchors["fixation"]) - WINDOW_FRAMES // 2
+            first = int(anchors["fixation"]) - length // 2
             placed_from = "automatic_end_moment"
         else:
             continue
-        first = max(0, min(first, count - WINDOW_FRAMES))
+        first = max(0, min(first, count - length))
         windows.append({
             "movement_id": segment["movement_id"], "side": side, "placed_from": placed_from,
-            "start_frame": first, "end_frame": min(count - 1, first + WINDOW_FRAMES - 1),
+            "start_frame": first, "end_frame": min(count - 1, first + length - 1),
         })
     return windows
 

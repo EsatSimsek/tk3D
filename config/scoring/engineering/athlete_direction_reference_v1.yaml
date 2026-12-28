@@ -7,6 +7,7 @@ version: 1.0.0
 min_used_cameras: 2
 max_reprojection_error_px: 8.0
 min_group_valid_ratio: 0.75
+# Frames of a 60 fps recording; at another rate the window lasts as long (src/frame_windows.py, AD-099).
 anchor_window_radius_frames: 5
 min_valid_samples: 3
 # A foot that stays within this share of the leg length counts as standing still.

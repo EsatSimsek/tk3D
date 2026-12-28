@@ -18,7 +18,7 @@ import csv
 import json
 from collections import Counter
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +36,7 @@ from src.data_structures import COCO_WHOLEBODY_KEYPOINTS, CameraCalibration, Per
 from src.exporter import _json_ready
 from src.multiview_pose_optimization import optimization_config_from_mapping, optimize_body_sequence
 from src.multiview_sync import align_poses_to_timeline
+from src.frame_windows import frames_at_rate
 from src.pose2d_stabilization import Pose2DStabilizationConfig, stabilize_pose2d_sequence
 from src.pose3d_stability import pose3d_stability_metrics
 from src.pose_reliability import filter_unreliable_pose
@@ -144,7 +145,14 @@ def load_replay_context(run_root: str | Path, pose_payload: dict[str, Any]) -> R
     offline = model["pose2d"].get("offline_stabilization", {})
     triangulation = model["triangulation"]
     smoothing = model.get("smoothing", {})
+    # The pose file names the windows it was made with; the settings hold those of a 60 fps recording.
     smoothing_window = int(pose_payload.get("smoothing_window", smoothing.get("window_size", 11)))
+    configured_window = int(offline.get("window_size", 9))
+    stabilizer_window = int((pose_payload.get("pose2d_offline_stabilization") or {}).get("window_size", configured_window))
+    optimization = optimization_config_from_mapping(model.get("global_optimization"))
+    if stabilizer_window != configured_window:  # runs before AD-099 read every window as plain frames
+        optimization = replace(optimization, max_gap_frames=frames_at_rate(
+            optimization.max_gap_frames, float(pose_payload["sample_fps"]), minimum=0))
     return ReplayContext(
         run_root=root,
         # Depth source paths in the snapshot are relative to the original session file.
@@ -156,7 +164,7 @@ def load_replay_context(run_root: str | Path, pose_payload: dict[str, Any]) -> R
         timestamps_sec=np.asarray(pose_payload["timestamps_sec"], dtype=float),
         stabilization=Pose2DStabilizationConfig(
             enabled=bool(offline.get("enabled", True)),
-            window_size=int(offline.get("window_size", 9)),
+            window_size=stabilizer_window,
             polynomial_order=int(offline.get("polynomial_order", 2)),
             min_outlier_distance_px=float(offline.get("min_outlier_distance_px", 6.0)),
         ),
@@ -165,7 +173,7 @@ def load_replay_context(run_root: str | Path, pose_payload: dict[str, Any]) -> R
         max_reprojection_error_px=float(triangulation.get("max_reprojection_error_px", 25.0)),
         max_hypotheses=int(triangulation.get("max_hypotheses", 16)),
         min_triangulation_score=float(triangulation.get("min_triangulation_score", 0.20)),
-        global_optimization=optimization_config_from_mapping(model.get("global_optimization")),
+        global_optimization=optimization,
         depth_fusion=depth_fusion_config_from_mapping(model.get("zed_depth_fusion")),
         crossview_feedback=feedback_config_from_mapping(model.get("crossview_2d_feedback")),
         reliability=dict(model.get("reliability", {})),

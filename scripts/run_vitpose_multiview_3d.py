@@ -39,7 +39,7 @@ def _parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         help=(
-            "Optional odd smoothing window. By default the configured window is used for stride=1, "
+            "Optional odd smoothing window, in frames of a 60 fps recording; at another rate it lasts as long. By default the configured window is used for stride=1, "
             "while sparse stride runs use window=1 to avoid blending distant moments."
         ),
     )

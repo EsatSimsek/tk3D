@@ -129,7 +129,7 @@ def test_windows_run_from_the_strike_to_the_next_movement():
     segments = [{"movement_id": "M01", "end_frame": 80, "anchors": {"execution": 33, "fixation": 41},
                  "phase_evidence": {"execution": {"side": "left"}}},
                 {"movement_id": "M02", "end_frame": 119, "anchors": {}}]
-    [window] = hold_windows({"frame_count": 120, "segments": segments})
+    [window] = hold_windows({"frame_count": 120, "fps": 60.0, "segments": segments})
     assert (window["first_frame"], window["last_frame"], window["side"], window["recording_ends"]) == (31, 80, "left", False)
     assert BODY_AND_FEET_JOINTS > max(joint for lines in PARTS.values() for line in lines for joint in line)
 

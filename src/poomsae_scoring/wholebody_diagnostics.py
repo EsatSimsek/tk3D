@@ -18,6 +18,7 @@ from src.data_structures import (
     COCO_WHOLEBODY_KEYPOINTS,
     coco_hand_joint,
 )
+from src.frame_windows import radius_at_rate
 from src.poomsae_scoring.contracts import (
     ScoringContractError,
     load_yaml_mapping,
@@ -193,6 +194,9 @@ def build_wholebody_diagnostics(
     profile = validate_wholebody_diagnostic_profile(diagnostic_profile)
     if profile["poomsae_id"] != spec["poomsae_id"]:
         raise ScoringContractError("WholeBody profile Poomsae id does not match")
+    # Written as frames of a 60 fps recording, read as the same time.
+    profile["quality_gates"]["anchor_window_radius_frames"] = radius_at_rate(
+        profile["quality_gates"]["anchor_window_radius_frames"], timeline["fps"])
     arrays = _pose_arrays(pose_payload, timeline, profile["quality_gates"])
     movements = {movement["movement_id"]: movement for movement in spec["movements"]}
     movement_reports = [

@@ -421,6 +421,9 @@ aynı ana denk gelmediği için eklemler 3B hesaptan önce komşu iki kareden or
 Bir kamerada o ana ait görüntü yoksa (kare düşmüşse) o kamera o an için kullanılmaz. Koşunun ekran çıktısı ve
 `vitpose_session_3d.json` içindeki `frame_times` bölümü her kamera için bunları bildirir.
 
+Okuma ve yumuşatma pencereleri 60 kare/sn'de seçildi; 30 karelik kayıtta aynı süreye çevrilir (`src\frame_windows.py`). 30 karede her pencerede daha az
+örnek vardır: nokta kaybı daha çok satırı "ölçülemedi" yapar ve bir hareketin bitişi genellikle bir kare, bazen üç dört kare geç bulunur. Telefonlar destekliyorsa 60 kare çekin.
+
 ## 7. Mevcut doğrulanmış pose ile Poomsae analizi
 
 Bu komut paketle gelen referans pose'u kullanır; ViTPose inference'ı yeniden

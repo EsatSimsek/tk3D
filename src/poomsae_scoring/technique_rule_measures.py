@@ -28,6 +28,7 @@ from typing import Any
 
 import numpy as np
 
+from src.frame_windows import frames_at_rate, radius_at_rate
 from src.poomsae_scoring.pose_geometry import (
     FACE_OFFSET,
     _angle,
@@ -733,7 +734,9 @@ def punch_path_deviation(ctx: RuleContext) -> float | None:
     return None if chamber is None else _path_deviation(_series(ctx, chamber[0], ctx.fixation, relative))
 
 
-def _median_position(ctx: RuleContext, centre: int, name: str, radius: int = 3) -> np.ndarray | None:
+def _median_position(ctx: RuleContext, centre: int, name: str) -> np.ndarray | None:
+    # At the first frame of a movement only one side of the window exists, and three points are needed.
+    radius = radius_at_rate(3, ctx.fps, minimum=2)
     points = [
         point for frame in range(max(ctx.start, centre - radius), min(ctx.end, centre + radius) + 1)
         if (point := _point(ctx, frame, name)) is not None
@@ -802,11 +805,11 @@ def _settled(ctx: RuleContext, fn: Callable[[int], Any], threshold: float = SETT
 
     The start of the movement means it never left that place; None means it was not seen.
     """
-    series = _series(ctx, ctx.start, min(ctx.end, ctx.fixation + 5), fn)
+    series = _series(ctx, ctx.start, min(ctx.end, ctx.fixation + frames_at_rate(5, ctx.fps)), fn)
     if series is None:
         return None
     frames, points = series
-    final = points[frames >= ctx.fixation - 2]
+    final = points[frames >= ctx.fixation - frames_at_rate(2, ctx.fps)]
     if not len(final):
         return None
     away = np.linalg.norm(points - np.median(final, axis=0), axis=1) > threshold

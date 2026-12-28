@@ -23,6 +23,7 @@ quality_gates:
   max_reprojection_error_px: 8.0
   min_valid_ratio: 0.75
   min_valid_samples: 3
+  # 60 kare/sn'lik kaydın karesi olarak yazılır; başka kare hızında aynı süreye çevrilir (src/frame_windows.py, AD-099).
   window_radius_frames: 5
   anchor_shift_frames: 4
   ready_window_sec: 0.5

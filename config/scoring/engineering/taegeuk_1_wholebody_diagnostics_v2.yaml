@@ -12,6 +12,7 @@ quality_gates:
   min_used_cameras: 2.0
   max_reprojection_error_px: 8.0
   min_segment_group_valid_ratio: 0.75
+  # Frames of a 60 fps recording; at another rate the window lasts as long (src/frame_windows.py, AD-099).
   anchor_window_radius_frames: 5
   min_anchor_window_valid_samples: 3
   face_eye_separation_body_scale_min: 0.04

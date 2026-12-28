@@ -39,6 +39,8 @@ from typing import Any
 
 import numpy as np
 
+from src.frame_windows import REFERENCE_FPS, frames_at_rate, odd_window_at_rate, radius_at_rate
+
 ONSET_RISE_FRACTION = 0.25
 BASELINE_FRACTION = 0.05
 # Search this far before the first movement's motion peak for its start valley.
@@ -46,6 +48,7 @@ FIRST_MOVEMENT_SEARCH_SEC = 1.5
 # A heading change within this many degrees of the spec change matches; the spec
 # changes are multiples of 90 degrees, so a match is unambiguous.
 DIRECTION_MATCH_TOLERANCE_DEG = 45.0
+# Every ``..._FRAMES`` below is written for 60 frames per second and read as the same time.
 HEADING_WINDOW_FRAMES = 3
 _DIRECTION_ANGLES = {"initial_forward": 0.0, "initial_left": 90.0, "initial_backward": 180.0, "initial_right": -90.0}
 
@@ -151,7 +154,7 @@ def centered_median(values: np.ndarray, window: int) -> np.ndarray:
     return result
 
 
-def heading_deg(points: np.ndarray, frame: int) -> float | None:
+def heading_deg(points: np.ndarray, frame: int, fps: float = REFERENCE_FPS) -> float | None:
     """Body facing (yaw, degrees, counter-clockwise from +y) around ``frame``.
 
     Facing = up x (right - left) of the shoulders, from the anatomical labels only,
@@ -159,15 +162,16 @@ def heading_deg(points: np.ndarray, frame: int) -> float | None:
     frames resists a single bad frame.
     """
     for left_joint, right_joint in ((5, 6), (11, 12)):
-        value = _line_heading(points, frame, left_joint, right_joint)
+        value = _line_heading(points, frame, left_joint, right_joint, fps)
         if value is not None:
             return value
     return None
 
 
-def _line_heading(points: np.ndarray, frame: int, left_joint: int, right_joint: int) -> float | None:
+def _line_heading(points: np.ndarray, frame: int, left_joint: int, right_joint: int, fps: float) -> float | None:
     rows = []
-    for index in range(max(0, frame - HEADING_WINDOW_FRAMES), min(len(points), frame + HEADING_WINDOW_FRAMES + 1)):
+    radius = radius_at_rate(HEADING_WINDOW_FRAMES, fps)
+    for index in range(max(0, frame - radius), min(len(points), frame + radius + 1)):
         left, right = points[index, left_joint], points[index, right_joint]
         if not (np.all(np.isfinite(left)) and np.all(np.isfinite(right))):
             continue
@@ -197,7 +201,7 @@ def direction_check(measured: float | None, expected: float | None) -> dict[str,
     }
 
 
-def movement_start(energy: np.ndarray, low: int, peak: int) -> dict[str, Any] | None:
+def movement_start(energy: np.ndarray, low: int, peak: int, fps: float = REFERENCE_FPS) -> dict[str, Any] | None:
     """First sustained departure from the stillest frame in ``[low, peak]``.
 
     A movement often begins with a small chambering motion that pauses before the
@@ -213,12 +217,22 @@ def movement_start(energy: np.ndarray, low: int, peak: int) -> dict[str, Any] | 
     if floor_info is None:
         return None
     base, rise, threshold, floor = floor_info
+    sustained = frames_at_rate(SUSTAINED_FRAMES, fps, minimum=2)
     for frame in range(valley, peak + 1):
-        block = energy[frame:frame + SUSTAINED_FRAMES]
-        if len(block) == SUSTAINED_FRAMES and np.all(np.isfinite(block)) and np.all(block > floor):
+        block = energy[frame:frame + sustained]
+        if len(block) == sustained and np.all(np.isfinite(block)) and np.all(block > floor):
             return {"onset_frame": int(frame), "peak_frame": int(peak), "valley_frame": valley, "base": base,
                     "floor": float(floor), "method": "whole_body_first_sustained_departure_from_valley"}
     return None
+
+
+# The speeds are read over this many frames around each frame when the phases are placed.
+PHASE_WINDOW_FRAMES = 7
+
+
+def _signal_fps(signals: dict[str, Any]) -> float:
+    times = np.asarray(signals["times"], dtype=float)
+    return REFERENCE_FPS if len(times) < 2 else float((len(times) - 1) / (times[-1] - times[0]))
 
 
 def phase_anchors(
@@ -244,7 +258,8 @@ def phase_anchors(
     """
     end = fixation if end is None else int(end)
     phases = list(movement["phases"])
-    window = max(3, int(signals["signal_window_frames"]) * 2 + 1)
+    fps = _signal_fps(signals)
+    window = odd_window_at_rate(PHASE_WINDOW_FRAMES, fps)
     # Every phase lies before the technique completion; motion after it belongs to
     # the hold or to the next movement.
     bound = fixation
@@ -269,7 +284,7 @@ def phase_anchors(
                     turn_end += 1
                 found.update(method="pelvis_yaw_rotation_onset", turn_end_frame=turn_end)
         elif phase == "step":
-            foot = _moving_foot(points, start, bound)
+            foot = _moving_foot(points, start, bound, fps)
             found = None if foot is None else rise_onset(
                 centered_median(signals["foot_observations"][f"{foot}_foot"], window), start, bound)
             if found is not None:
@@ -279,7 +294,7 @@ def phase_anchors(
             # (and the turn has ended): the pelvis keeps travelling over the planted
             # foot. Without a step, the onset of the hip-midpoint translation.
             low = turn_end if turn_end is not None else start
-            foot = _moving_foot(points, start, bound)
+            foot = _moving_foot(points, start, bound, fps)
             landing = None if foot is None else _burst_end(
                 centered_median(signals["foot_observations"][f"{foot}_foot"], window), start, bound)
             if landing is not None:
@@ -290,7 +305,7 @@ def phase_anchors(
                 if found is not None:
                     found["method"] = "hip_midpoint_translation_onset_after_turn"
         elif phase in {"kick_execution", "kick_apex", "rechamber", "landing"}:
-            found = _kick_phase(phase, points, movement, found_rows, start=start, end=end, window=window)
+            found = _kick_phase(phase, points, movement, found_rows, start=start, end=end, window=window, fps=fps)
         elif phase in {"execution", "punch_execution"}:
             side = _technique_side(movement, final=True)
             low = max([row["frame"] for key, row in found_rows.items()
@@ -364,13 +379,14 @@ def end_moment_evidence(
     top = float(np.nanmax(speed[start:fixation + 1]))
     fast = int(start + np.flatnonzero(np.nan_to_num(speed[start:fixation + 1], nan=-1.0) >= FINAL_PEAK_FRACTION * top)[-1])
     result["last_fast_frame"] = fast
-    if int((~seen[fast:fixation + 1]).sum()) > MAX_UNSEEN_END_FRAMES:
+    unseen_allowed = frames_at_rate(MAX_UNSEEN_END_FRAMES, _signal_fps(signals))
+    if int((~seen[fast:fixation + 1]).sum()) > unseen_allowed:
         return {**result, "status": "not_seen", "reason": "finishing_hand_lost_at_the_end"}
     limit = float(signals["parameters"]["completion_peak_fraction"]) * top
     scale, times, wrist = signals["body_scale_m"], signals["times"], points[:, 9 if side == "left" else 10]
     known = fixation + np.flatnonzero(np.all(np.isfinite(wrist[fixation:end + 1]), axis=1))
     for before, after in zip(known, known[1:], strict=False):
-        if after - before - 1 > MAX_UNSEEN_END_FRAMES and scale:
+        if after - before - 1 > unseen_allowed and scale:
             travel = float(np.linalg.norm(wrist[after] - wrist[before])) / scale / float(times[after] - times[before])
             if travel > limit:
                 return {**result, "status": "not_seen", "reason": "finishing_hand_moved_while_unseen"}
@@ -432,6 +448,7 @@ def _kick_phase(
     start: int,
     end: int,
     window: int,
+    fps: float,
 ) -> dict[str, Any] | None:
     """Kick events from the kicking ankle's height above its standing height.
 
@@ -445,7 +462,7 @@ def _kick_phase(
         return None
     events = found_rows.get("_kick_events")
     if events is None:
-        events = _kick_events(points, 15 if side == "left" else 16, start, end, window)
+        events = _kick_events(points, 15 if side == "left" else 16, start, end, window, fps)
         found_rows["_kick_events"] = events
     row = events.get(phase)
     return None if row is None else {**row, "side": side}
@@ -454,10 +471,11 @@ def _kick_phase(
 KICK_RECHAMBER_FRACTION = 0.10
 
 
-def _kick_events(points: np.ndarray, joint: int, start: int, end: int, window: int) -> dict[str, Any]:
+def _kick_events(points: np.ndarray, joint: int, start: int, end: int, window: int, fps: float) -> dict[str, Any]:
     height = centered_median(points[:, joint, 2], window)
     span = height[start:end + 1]
-    before = height[max(0, start - 3):start + 4]
+    radius, down = radius_at_rate(3, fps), frames_at_rate(4, fps, minimum=2)
+    before = height[max(0, start - radius):start + radius + 1]
     if not np.any(np.isfinite(span)) or not np.any(np.isfinite(before)):
         return {}
     standing = float(np.nanmedian(before))
@@ -470,8 +488,8 @@ def _kick_events(points: np.ndarray, joint: int, start: int, end: int, window: i
         lift -= 1
     drop = height[apex] - KICK_RECHAMBER_FRACTION * (height[apex] - standing)
     rechamber = next((frame for frame in range(apex, end + 1) if np.isfinite(height[frame]) and height[frame] <= drop), None)
-    landing = next((frame for frame in range(apex, end - 2)
-                    if np.all(np.isfinite(height[frame:frame + 4])) and np.all(height[frame:frame + 4] <= lifted)), None)
+    landing = next((frame for frame in range(apex, end - down + 2)
+                    if np.all(np.isfinite(height[frame:frame + down])) and np.all(height[frame:frame + down] <= lifted)), None)
     common = {"standing_height_m": standing, "apex_height_m": float(height[apex])}
     events: dict[str, Any] = {
         "kick_execution": {"onset_frame": lift, "peak_frame": apex, "method": "kicking_ankle_leaves_floor", **common},
@@ -495,19 +513,20 @@ def _burst_end(values: np.ndarray, low: int, high: int) -> int | None:
     return None
 
 
-def _moving_foot(points: np.ndarray, start: int, end: int) -> str | None:
+def _moving_foot(points: np.ndarray, start: int, end: int, fps: float) -> str | None:
     """The foot whose ankle moved further horizontally between start and end."""
     moved = {}
     for side, joint in (("left", 15), ("right", 16)):
-        first = _median_point(points, joint, start)
-        last = _median_point(points, joint, end)
+        first = _median_point(points, joint, start, fps)
+        last = _median_point(points, joint, end, fps)
         if first is not None and last is not None:
             moved[side] = float(np.hypot(*(last - first)[:2]))
     return max(moved, key=moved.get) if moved else None
 
 
-def _median_point(points: np.ndarray, joint: int, frame: int) -> np.ndarray | None:
-    block = points[max(0, frame - HEADING_WINDOW_FRAMES):frame + HEADING_WINDOW_FRAMES + 1, joint]
+def _median_point(points: np.ndarray, joint: int, frame: int, fps: float = REFERENCE_FPS) -> np.ndarray | None:
+    radius = radius_at_rate(HEADING_WINDOW_FRAMES, fps)
+    block = points[max(0, frame - radius):frame + radius + 1, joint]
     block = block[np.all(np.isfinite(block), axis=1)]
     return None if len(block) < 2 else np.median(block, axis=0)
 
@@ -636,12 +655,13 @@ def _deepest_valley(
 
 def atom_cues(
     points: np.ndarray, completion_frame: int, ready_frame: int, hand_peaks: dict[str, float | None] | None = None,
+    fps: float = REFERENCE_FPS,
 ) -> dict[str, Any]:
     """Heading, front foot and finishing hand at a technique completion."""
-    heading = heading_deg(points, completion_frame)
-    ready = heading_deg(points, ready_frame)
+    heading = heading_deg(points, completion_frame, fps)
+    ready = heading_deg(points, ready_frame, fps)
     lead = None
-    left, right = _median_point(points, 15, completion_frame), _median_point(points, 16, completion_frame)
+    left, right = _median_point(points, 15, completion_frame, fps), _median_point(points, 16, completion_frame, fps)
     if heading is not None and left is not None and right is not None:
         facing = np.asarray([-np.sin(np.radians(heading)), np.cos(np.radians(heading))])
         ahead = float(np.dot((left - right)[:2], facing))
@@ -652,26 +672,26 @@ def atom_cues(
     # not separate a low block, whose fist ends near the thigh.
     active = None
     reach = {}
-    left_hip, right_hip = _median_point(points, 11, completion_frame), _median_point(points, 12, completion_frame)
+    left_hip, right_hip = _median_point(points, 11, completion_frame, fps), _median_point(points, 12, completion_frame, fps)
     if heading is not None and left_hip is not None and right_hip is not None:
         facing = np.asarray([-np.sin(np.radians(heading)), np.cos(np.radians(heading))])
         pelvis = (left_hip + right_hip) / 2.0
         for side, wrist in (("left", 9), ("right", 10)):
-            hand = _median_point(points, wrist, completion_frame)
+            hand = _median_point(points, wrist, completion_frame, fps)
             if hand is not None:
                 reach[side] = float(np.dot((hand - pelvis)[:2], facing))
     if len(reach) == 2 and abs(reach["left"] - reach["right"]) > ACTIVE_HAND_MARGIN_M:
         active = max(reach, key=reach.get)
     return {"heading_deg": heading, "ready_heading_deg": ready, "lead_foot": lead, "active_hand": active,
-            "level": None if active is None else _hand_level(points, completion_frame, active),
+            "level": None if active is None else _hand_level(points, completion_frame, active, fps),
             "completion_frame": int(completion_frame), "hand_peaks": dict(hand_peaks or {})}
 
 
-def _hand_level(points: np.ndarray, frame: int, side: str) -> str | None:
+def _hand_level(points: np.ndarray, frame: int, side: str, fps: float = REFERENCE_FPS) -> str | None:
     """Height band of one wrist (see ``LEVEL_BANDS``), or None between bands or unseen."""
-    wrist = _median_point(points, 9 if side == "left" else 10, frame)
-    hips = [_median_point(points, joint, frame) for joint in (11, 12)]
-    shoulders = [_median_point(points, joint, frame) for joint in (5, 6)]
+    wrist = _median_point(points, 9 if side == "left" else 10, frame, fps)
+    hips = [_median_point(points, joint, frame, fps) for joint in (11, 12)]
+    shoulders = [_median_point(points, joint, frame, fps) for joint in (5, 6)]
     if wrist is None or any(point is None for point in hips + shoulders):
         return None
     hip, shoulder = (hips[0][2] + hips[1][2]) / 2.0, (shoulders[0][2] + shoulders[1][2]) / 2.0

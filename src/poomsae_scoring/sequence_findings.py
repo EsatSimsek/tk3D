@@ -211,13 +211,13 @@ def stands_ready(points: np.ndarray, frame: int, fps: float) -> bool:
     first = frame - max(3, int(round(READY_SEC * fps)))
     if first < 0:
         return False
-    return all(_feet_and_fists_alike(points, item) for item in np.linspace(first, frame - 1, 5).round().astype(int))
+    return all(_feet_and_fists_alike(points, item, fps) for item in np.linspace(first, frame - 1, 5).round().astype(int))
 
 
-def _feet_and_fists_alike(points: np.ndarray, frame: int) -> bool:
-    heading = heading_deg(points, frame)
-    feet = [_median_point(points, joint, frame) for joint in (15, 16)]
-    fists = [_median_point(points, joint, frame) for joint in (9, 10)]
+def _feet_and_fists_alike(points: np.ndarray, frame: int, fps: float) -> bool:
+    heading = heading_deg(points, frame, fps)
+    feet = [_median_point(points, joint, frame, fps) for joint in (15, 16)]
+    fists = [_median_point(points, joint, frame, fps) for joint in (9, 10)]
     if heading is None or any(point is None for point in feet + fists):
         return False
     forward = np.asarray([-np.sin(np.radians(heading)), np.cos(np.radians(heading))])

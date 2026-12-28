@@ -12,6 +12,8 @@ pose2d:
   temporal_stabilize_left_right: true
   offline_stabilization:
     enabled: true
+    # Frames of a 60 fps recording, as in smoothing and max_gap_frames below; at another rate they last
+    # as long (src/frame_windows.py, AD-099).
     window_size: 9
     polynomial_order: 2
     min_outlier_distance_px: 6.0

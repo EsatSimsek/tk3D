@@ -31,6 +31,7 @@ from typing import Any
 import numpy as np
 
 from src.data_structures import COCO_FOOT_JOINTS
+from src.frame_windows import frames_at_rate, radius_at_rate
 from src.poomsae_scoring.contracts import (
     ScoringContractError,
     load_yaml_mapping,
@@ -294,7 +295,12 @@ def evaluate_technique_rules(
         raise ScoringContractError("technique rule catalogue Poomsae id does not match")
     check_catalogue_matches_spec(catalogue, spec)
     foot_length = parse_foot_length(foot_length_m)
-    gates = catalogue["quality_gates"]
+    # The catalogue writes its windows as frames of a 60 fps recording; here they become this one's.
+    gates = {
+        **catalogue["quality_gates"],
+        "window_radius_frames": radius_at_rate(catalogue["quality_gates"]["window_radius_frames"], timeline["fps"]),
+        "anchor_shift_frames": frames_at_rate(catalogue["quality_gates"]["anchor_shift_frames"], timeline["fps"], minimum=0),
+    }
     arrays = _pose_arrays(pose_payload, timeline, {
         "min_used_cameras": gates["min_used_cameras"],
         "max_reprojection_error_px": gates["max_reprojection_error_px"],

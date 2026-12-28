@@ -54,6 +54,7 @@ from src.exporter import (
     export_session_json,
 )
 from src.frame_times import has_constant_rate, missing_tail_sec, typical_frame_rate, video_frame_times
+from src.frame_windows import frames_at_rate, odd_window_at_rate
 from src.multiview_pose_optimization import (
     PROVENANCE_OBSERVED,
     PROVENANCE_TEMPORALLY_RECOVERED,
@@ -369,6 +370,15 @@ def _execute_multiview_pose(
         camera_id: not has_constant_rate(frame_times[camera_id], rate) for camera_id, rate in header_fps.items()
     }
     fps = _effective_timeline_fps(session.fps, fps_by_camera.values())
+    # The settings write these windows as frames of a 60 fps recording; keep their time (AD-099).
+    smoothing_window = window_at_rate(smoothing_window, smoothing_polynomial_order, fps / max(args.stride, 1))
+    pose2d_stabilization_config = replace(
+        pose2d_stabilization_config,
+        window_size=window_at_rate(pose2d_stabilization_config.window_size, pose2d_stabilization_config.polynomial_order, fps),
+    )
+    global_optimization_config = replace(
+        global_optimization_config, max_gap_frames=frames_at_rate(global_optimization_config.max_gap_frames, fps, minimum=0),
+    )
     print("=" * 72, flush=True)
     print("TK3D VITPOSE MULTI-VIEW 3D", flush=True)
     print("=" * 72, flush=True)
@@ -1996,6 +2006,16 @@ def _effective_smoothing_window(configured_window: int, stride: int, override: i
     if window < 1 or window % 2 == 0:
         raise SystemExit("--smoothing-window must be a positive odd integer")
     return window
+
+
+def window_at_rate(reference_window: int, polynomial_order: int, fps: float) -> int:
+    """Odd smoothing window that lasts as long as ``reference_window`` frames at 60 fps.
+
+    A window of ``polynomial_order + 1`` points passes through every point and smooths
+    nothing, so it is never shorter than two points more.
+    """
+    shortest = polynomial_order + 2 + (polynomial_order + 1) % 2
+    return odd_window_at_rate(reference_window, fps, minimum=min(shortest, max(reference_window, 1)))
 
 
 def _effective_timeline_fps(

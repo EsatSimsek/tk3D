@@ -23,6 +23,8 @@ from typing import Any
 
 import numpy as np
 
+from src.frame_windows import frames_at_rate
+
 from .contracts import ScoringContractError
 from .fixation import FixationParameters
 
@@ -62,7 +64,7 @@ def hold_windows(report: dict[str, Any]) -> list[dict[str, Any]]:
         windows.append({
             "movement_id": segment["movement_id"], "side": side if side in {"left", "right"} else None,
             "strike_frame": strike, "end_moment_frame": int(end_moment),
-            "first_frame": max(1, strike - STRIKE_MARGIN_FRAMES), "last_frame": int(segment["end_frame"]),
+            "first_frame": max(1, strike - frames_at_rate(STRIKE_MARGIN_FRAMES, float(report["fps"]))), "last_frame": int(segment["end_frame"]),
             "end_moment_seen": (segment.get("end_moment") or {}).get("status") != "not_seen",
             "recording_ends": int(segment["end_frame"]) >= int(report["frame_count"]) - 1,
         })
