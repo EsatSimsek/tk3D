@@ -303,31 +303,40 @@ Set-Location "$env:USERPROFILE\Desktop\tk3D"
 | HDR | HDR ve Dolby Vision kapalı | Program renkleri dönüştürmez, görüntü soluk okunur; poza etkisi ölçülmedi |
 | Odak ve pozlama | Sporcunun duracağı yere basılı tutup kilitleyin (AE/AF kilidi); sonra ekrana dokunmayın | Odak değişince lens ölçüsü de değişir |
 | Çözünürlük | Dördünde de **1080p**; 4K değil | Bazı sınırlar pikselle tanımlıdır; 4K çok yer ve süre ister |
-| Kare hızı | Dördü de destekliyorsa **1080p 60**; biri bile desteklemiyorsa **hepsi 1080p 30**. "Otomatik FPS" kapalı, ağır çekim yok | Kural pencereleri 60 karede ayarlandı. Karışık çekilirse analiz en yavaş telefonun hızına iner |
+| Kare hızı | Dördü de destekliyorsa **1080p 60**; biri bile desteklemiyorsa **hepsi 1080p 30**. "Otomatik FPS" kapalı, ağır çekim yok | 30 karede hareketlerin bitiş anı ve bazı uyarılar daha az güvenilir. Karışık çekilirse analiz en yavaş telefonun hızına iner |
 | Yön | **Yatay** | Sporcu yana adım atınca kadrajda kalır |
-| Işık | Aydınlık salon ya da gündüz; ışık sporcunun arkasından gelmesin | Az ışıkta hızlı el ve ayak bulanık çıkar |
+| Işık | Aydınlık salon ya da gündüz; ışık yukarıdan gelsin, hiçbir telefon doğrudan pencereye bakmasın | Az ışıkta hızlı el ve ayak bulanık çıkar |
 | Kesinti | Uçak modu, rahatsız etme açık; pil dolu; en az 5 GB boş yer | Arama ya da dolan bellek kaydı keser |
 
-- **Kadraj:** Telefonu yatay koyun ve sporcunun telefona en çok yaklaştığı yerde bile başının üstünde ve ayaklarının altında boşluk kalana kadar
-  uzaklaştırın. 1x mercekte bu, en yakın noktadan yaklaşık 4 metredir (hesap; telefona göre değişir). Yer yetmiyorsa 0,5x merceğe geçmeyin,
-  poomsae'nin yerini kaydırın.
+- **Telefonların yeri:** Sporcunun hareket edeceği alanın ortasını yere işaretleyin ve dört telefonu bu alanın **dört köşesine** koyun. Sporcu hazır
+  duruşunda ilk yönüne bakarken ikisi önünde sağ ve sol çaprazda, ikisi arkasında sağ ve sol çaprazda (45°) kalsın. Hepsi ortaya baksın.
+  - Ortadan uzaklık **5-5,5 metre**, komşu telefonlar arası yaklaşık 7-8 metre, yükseklik 1,4-1,6 metredir (hesap; telefona göre değişir).
+  - Sporcu gideceği en uç yerlere yürüsün: her telefonda başının üstü ve ayaklarının altı boş kalmalı. Kalmıyorsa telefonu uzaklaştırın;
+    0,5x merceğe geçmeyin.
+  - Yer dar diye telefonları yan yana öne dizmeyin: çekilen el gövdenin arkasında kalır.
+  - Bu yerleşim yapay sporcuyla seçildi: 18 hareketin bitişinde gövde ve ayak noktalarının %99'u en az iki telefondan ölçülebiliyor, öne dizilince %93'ü. Gerçek
+    kayıtla denenmedi.
 - **Bir ayarı bulamazsanız:** Telefonu sehpada ve 1x'te bırakıp o ayar olmadan devam edin, hangi telefonda ne eksik not edin. Kısa bir video çekip tahtayı
   yaklaştırıp uzaklaştırın: görüntü birden sıçrıyor ya da kenarlar dalgalanıyorsa mercek değişiyor veya sabitleme açıktır. O telefon yerine başka telefon
   kullanın. 60 kare seçeneği yoksa dördünü de 30'a alın.
-- **Önce deneme:** Aynı sırayla 2-3 dakikalık bir kayıt yapın, poomsae'nin yalnız ilk birkaç hareketi yeter. Komut bu kaydı kabul etmeden tam
-  poomsae'yi çekmeyin. Her kayıtta el kaldırma ve tahta yeniden gösterilir.
+- **Önce deneme:** Aynı sırayla kısa bir kayıt yapın, poomsae'nin yalnız ilk birkaç hareketi yeter. Dört telefonda tahta adımları tam yapılınca kayıt
+  yaklaşık 6-8 dakika sürer (tahmin). Komut bu kaydı kabul etmeden tam poomsae'yi çekmeyin. Her kayıtta el kaldırma ve tahta yeniden gösterilir.
 
 Çekim, her telefonda tek ve kesintisiz kayıttır; telefonlar sabit durur:
 
-1. Bütün telefonları kayda alın; telefonları başlatan kişi sporcu değilse hemen kadrajdan çıksın. İlk dakikada görüntüde yalnız sporcu olsun, tahtayı
-   da o tutsun: program her telefonda tek kişiyi izler ve ikinci kişiyi seçebilir. İlk dakikadan sonra bir yardımcı tahtayı tutabilir; tahta
-   kalkınca o da kadrajdan çıkar. Sporcu bir elini hızla başının üstüne kaldırıp indirsin. El, ilk telefon başladıktan sonraki bir dakika
-   içinde ve son telefon da kayda girdikten sonra kalkmalıdır. Daha geç kaldıysa yeniden çekmeden `--window 0 120` ile deneyin; program her
-   videonun yalnız bu saniyelerinde el kaldırma arar.
+1. Bütün telefonları kayda alın; telefonları başlatan kişi sporcu değilse hemen kadrajdan çıksın. Bir telefonun arkasında durmak yetmez, karşı köşedeki
+   telefon orayı görür. İlk dakikada görüntüde yalnız sporcu olsun, tahtayı da o tutsun: program her telefonda tek kişiyi izler ve ikinci kişiyi
+   seçebilir. İlk dakikadan sonra bir yardımcı tahtayı tutabilir; tahta kalkınca o da kadrajdan çıkar. Sporcu ortada, elinde tahta yokken bir kolunu
+   **yana açarak** hızla başının üstüne kaldırıp indirsin; önden kaldırılan eli gövde arkadaki bir telefondan yolun yarısında saklar. El, ilk telefon
+   başladıktan sonraki bir dakika içinde ve son telefon da kayda girdikten sonra kalkmalıdır. Daha geç kaldıysa yeniden çekmeden
+   `--window 0 120` ile deneyin; program her videonun yalnız bu saniyelerinde el kaldırma arar.
 2. Tahtayı her telefona yakından 15-20 farklı eğimde gösterin. Yakın, tahtanın görüntünün yarısından çoğunu kapladığı uzaklıktır (yaklaşık
    1-1,5 metre); bulanık çıkıyorsa biraz uzaklaşın, odağa dokunmayın.
-3. Tahtayı her komşu telefon çiftinin birlikte gördüğü 8-10 yerde 2 saniye sabit tutun.
-4. Tahtayı yerde 3 ayrı yere 5'er saniye bırakın, sonra bütün telefonların görüşünden çıkarın.
+3. Alanın ortasında durup tahtayı komşu iki telefonun **arasına dönük** tutun; ikisi de onu yaklaşık 45° eğik görür. Her çift için tahtayı biraz
+   kaydırarak ve eğerek 8-10 yerde 2 saniye sabit tutun. Sırayla dört çift vardır: ön, sağ, arka, sol. Karşılıklı köşelerdeki telefonlar tahtanın
+   aynı yüzünü göremez, görmeleri de gerekmez. Tahtayı tutan kişi arkasında dursun, telefonla tahta arasına girmesin.
+4. Tahtayı yerde, ortada ve çevresinde 3 ayrı yere (araları en az yarım metre) 5'er saniye bırakıp yanından çekilin. Dört telefonun da görmesi iyidir;
+   her yerde en az iki telefon görmelidir. Sonra tahtayı bütün telefonların görüşünden çıkarın.
 5. Sporcu hazır duruşunda 3 saniye hiç kıpırdamadan durur, poomsae'yi yapar, bitişte yine 3 saniye durur. Program poomsae'nin başını ve
    sonunu bu iki duruştan bulur; bütün telefonlar sporcuyu baştan ayağa görmelidir. Sonra kayıtları durdurun. Tahta kaldırıldıktan
    sonra telefonlara dokunmayın.
@@ -343,12 +352,12 @@ Set-Location "$env:USERPROFILE\Desktop\tk3D"
 .\.venv312\Scripts\python.exe scripts\align_cameras.py --videos "<video klasörü>" --square-size-m 0.075
 ```
 
-**Süre ve disk (tahmin; dört telefonla ölçülmedi).** RTX 4060 dizüstünde, 3 dakikalık kayıt ve 45 saniyelik poomsae için hizalama, 3B ve kurallar birlikte:
+**Süre ve disk (tahmin; dört telefonla ölçülmedi).** RTX 4060 dizüstünde, 7 dakikalık kayıt ve 45 saniyelik poomsae için hizalama, 3B ve kurallar birlikte:
 
 | Dört telefon | Toplam süre | Poomsae'nin bir dakikası için kesilmiş video | Komutun istediği boş yer |
 |---|---|---|---|
-| 1080p 30 | yaklaşık 1,5 saat | 7 GB | 23 GB |
-| 1080p 60 | yaklaşık 2 saat | 13 GB | 41 GB |
+| 1080p 30 | yaklaşık 2 saat | 7 GB | 23 GB |
+| 1080p 60 | yaklaşık 2,5 saat | 13 GB | 41 GB |
 
 Boş yer yetmezse komut videoları yazmadan durur; yeniden çekmek gerekmez.
 
