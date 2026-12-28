@@ -7,9 +7,11 @@
 # uncertainty alanı ölçüm payıdır (mühendislik tahmini). Puan etkisi yoktur. Karar ya da sapma gösteren kurallarda
 #       pay, her eklem eksen başına 1 cm (tekmede 2 cm) kaydığında ölçümün %95 değişiminden küçük olamaz; bunu
 #       tests/test_rule_error_coverage.py denetler. Elle işaretlemeyle karşılaştırmada bu kayma yaklaşık 0,7 cm çıktı.
+#       Dirsek, çekilen bilek ve diz-ayak ucu payları tahmin değil ölçümdür (AD-098): OpenCap'in Vicon kayıtları, günlük
+#       hareketler, iki kamera. Taekwondo duruşunda ve dört kamerada hata farklı olabilir.
 schema_version: 1
 catalogue_id: taegeuk1-technique-rules-v1
-version: 1.7.1
+version: 1.8.0
 status: draft_pending_expert_review
 poomsae_id: taegeuk_1_jang
 policy:
@@ -157,7 +159,8 @@ decisions:
   K-08:
     topic: An-makki dirsek açısı
     status: adopted
-    note: '90–120° ölçüm payıyla uygulanıyor (MA-05). KTA 2026''yı aktaran ikincil kaynak da 90–120° diyor.'
+    note: '90–120° ölçüm payıyla uygulanıyor (MA-05). Pay ±18° olduğu için kural “uygun” diyemez; yalnız 72° altını
+      ve 138° üstünü aday gösterir. KTA 2026''yı aktaran ikincil kaynak da 90–120° diyor.'
   K-09:
     topic: 3 saniyelik duraklama
     status: adopted
@@ -697,6 +700,8 @@ rules:
     limits:
     - 160.0
     unit: deg
+    # Aynı karşılaştırmada (AD-098) düz dizde (160° ve üstü) yetti: %95'i 5,4°. 120-160° arasında yalnız 4 kişi
+    # vardı (%95'i 8,9°); orada yetip yetmediği bilinmiyor.
     uncertainty: 7.0
     target: 'Dizler düz; en az 160° (bükülü diz resminden)'
     reason: no_clear_deviation
@@ -887,6 +892,8 @@ rules:
     limits:
     - 160.0
     unit: deg
+    # Aynı karşılaştırmada (AD-098) düz dizde (160° ve üstü) yetti: %95'i 5,4°. 120-160° arasında yalnız 4 kişi
+    # vardı (%95'i 8,9°); orada yetip yetmediği bilinmiyor.
     uncertainty: 7.0
     target: 'Dizler düz; en az 160° (bükülü diz resminden)'
     reason: no_clear_deviation
@@ -1187,7 +1194,9 @@ rules:
     operator: null
     limits: null
     unit: cm
-    uncertainty: 3.0
+    # Vicon'a karşı ölçüldü (OpenCap, 9 kişi, iki kamera, günlük hareketler; taekwondo duruşu yok; AD-098): %95'i 4,8 cm, üst uç 6,0 cm;
+    # ayak ucu işaretinin yeri de bu farkın içinde. Yalnız ölçüm; karar vermez.
+    uncertainty: 6.0
     target: '0 cm: diz ile ayak ucu hizada (2008); tolerans yok'
     reason: open_expert_decision
     params: {}
@@ -1215,6 +1224,8 @@ rules:
     limits:
     - 160.0
     unit: deg
+    # Aynı karşılaştırmada (AD-098) düz dizde (160° ve üstü) yetti: %95'i 5,4°. 120-160° arasında yalnız 4 kişi
+    # vardı (%95'i 8,9°); orada yetip yetmediği bilinmiyor.
     uncertainty: 7.0
     target: 'Arka diz düz; en az 160° (bükülü diz resminden)'
     reason: no_clear_deviation
@@ -1350,7 +1361,8 @@ rules:
     operator: null
     limits: null
     unit: deg
-    uncertainty: 5.0
+    # MA-05 ile aynı ölçü, aynı pay (AD-098). Yalnız ölçüm; karar vermez.
+    uncertainty: 18.0
     target: Düz (yaklaşık 180°); tolerans yok
     reason: same_picture_as_another_rule
     params: {}
@@ -1408,8 +1420,11 @@ rules:
     limits:
     - 8.0
     unit: cm
-    uncertainty: 4.0
-    target: Bilek belin yanında; kalça ekleminden en çok 8 cm önde
+    # Vicon'a karşı ölçüldü (OpenCap, 9 kişi, iki kamera, günlük hareketler; taekwondo duruşu yok; AD-098): %95'i 7,1 cm, üst uç
+    # 7,7 cm. Bilek ortalama 4,6 cm geride okunuyor; bu fark değerden çıkarılmaz, bu yüzden kural hatayı kaçırabilir.
+    uncertainty: 8.0
+    target: 'Bilek belin yanında; kalça ekleminden en çok 8 cm önde (sistem bileği yaklaşık 5 cm geride okur; önde kalan
+      yumruğu kaçırabilir)'
     reason: no_clear_deviation
     params: {}
 - id: AM-07
@@ -1596,8 +1611,10 @@ rules:
     - 90.0
     - 120.0
     unit: deg
-    uncertainty: 8.0
-    target: 90–120°
+    # Vicon'a karşı ölçüldü (OpenCap, 9 kişi, iki kamera, günlük hareketler; taekwondo duruşu yok; AD-098): duran anda farkın %95'i 15,1°, güven
+    # aralığının üst ucu 18,0°. Dirsek ortalama 7° açık okunuyor; bu fark değerden çıkarılmaz (kişiden kişiye 3-12°).
+    uncertainty: 18.0
+    target: '90–120° (ölçüm payı ±18°: “uygun” denemez; yalnız 72° altı ve 138° üstü hata adayı olabilir)'
     reason: null
     params: {}
 - id: MA-06
@@ -1651,7 +1668,8 @@ rules:
     limits:
     - 0.0
     unit: cm
-    uncertainty: 3.0
+    # Vicon'a karşı ölçüldü (OpenCap, 9 kişi, iki kamera, günlük hareketler; taekwondo duruşu yok; AD-098): %95'i 3,4 cm, üst uç 4,0 cm.
+    uncertainty: 4.0
     target: 'Dirsek bilekten aşağıda'
     reason: null
     params: {}
@@ -1681,8 +1699,11 @@ rules:
     limits:
     - 8.0
     unit: cm
-    uncertainty: 4.0
-    target: Bilek belin yanında; kalça ekleminden en çok 8 cm önde
+    # Vicon'a karşı ölçüldü (OpenCap, 9 kişi, iki kamera, günlük hareketler; taekwondo duruşu yok; AD-098): %95'i 7,1 cm, üst uç
+    # 7,7 cm. Bilek ortalama 4,6 cm geride okunuyor; bu fark değerden çıkarılmaz, bu yüzden kural hatayı kaçırabilir.
+    uncertainty: 8.0
+    target: 'Bilek belin yanında; kalça ekleminden en çok 8 cm önde (sistem bileği yaklaşık 5 cm geride okur; önde kalan
+      yumruğu kaçırabilir)'
     reason: no_clear_deviation
     params: {}
 - id: MA-09
@@ -1872,8 +1893,11 @@ rules:
     limits:
     - 8.0
     unit: cm
-    uncertainty: 4.0
-    target: Bilek belin yanında; kalça ekleminden en çok 8 cm önde
+    # Vicon'a karşı ölçüldü (OpenCap, 9 kişi, iki kamera, günlük hareketler; taekwondo duruşu yok; AD-098): %95'i 7,1 cm, üst uç
+    # 7,7 cm. Bilek ortalama 4,6 cm geride okunuyor; bu fark değerden çıkarılmaz, bu yüzden kural hatayı kaçırabilir.
+    uncertainty: 8.0
+    target: 'Bilek belin yanında; kalça ekleminden en çok 8 cm önde (sistem bileği yaklaşık 5 cm geride okur; önde kalan
+      yumruğu kaçırabilir)'
     reason: no_clear_deviation
     params: {}
 - id: EM-07
@@ -2140,8 +2164,11 @@ rules:
     limits:
     - 8.0
     unit: cm
-    uncertainty: 4.0
-    target: Bilek belin yanında; kalça ekleminden en çok 8 cm önde
+    # Vicon'a karşı ölçüldü (OpenCap, 9 kişi, iki kamera, günlük hareketler; taekwondo duruşu yok; AD-098): %95'i 7,1 cm, üst uç
+    # 7,7 cm. Bilek ortalama 4,6 cm geride okunuyor; bu fark değerden çıkarılmaz, bu yüzden kural hatayı kaçırabilir.
+    uncertainty: 8.0
+    target: 'Bilek belin yanında; kalça ekleminden en çok 8 cm önde (sistem bileği yaklaşık 5 cm geride okur; önde kalan
+      yumruğu kaçırabilir)'
     reason: no_clear_deviation
     params: {}
 - id: JR-09

@@ -4,8 +4,8 @@
 # Rules, limits, decision states and directions are NOT repeated here: they come from
 # the rule catalogue and the PoomsaeSpec, so the documents cannot drift from the code.
 schema_version: 1
-edition: 11
-date: 27 Aralık 2026
+edition: 12
+date: 28 Aralık 2026
 form: {edition: 4, date: 10 Aralık 2026}
 poomsae_title: Taegeuk 1 (Taegeuk Il Jang)
 
@@ -61,6 +61,9 @@ presentation:
     - Cansız hareket; küçük ara hareketler; tekdüze ritim; bakış, kihap veya özgüvenin eksik kalması.
 
 changes:
+  - [Değişti (12), "MA-05, AM-04", "Dirsek açısının payı ±8° (AM-04'te ±5°) yerine ±18°. Sistem 9 kişinin günlük hareketlerinde Vicon ile karşılaştırıldı; eski pay dardı. MA-05 artık “uygun” diyemez: pay, 90–120° aralığından geniş. Yalnız 72° altı ve 138° üstü hata adayı olabilir. Sınırlar değişmedi."]
+  - [Değişti (12), "AM-06, MA-08, EM-06, JR-08", "Çekilen bileğin payı ±4 yerine ±8 cm. Sistem bileği ortalama 4,6 cm geride okuyor. Bu fark değerden çıkarılmadı, bu yüzden kural önde kalan yumruğu kaçırabilir; “açık sapma yok” yazması yumruğun yerinde olduğunu göstermez."]
+  - [Değişti (12), "MA-07, AG-08", "Dirsek yüksekliğinin payı ±3 yerine ±4 cm; diz–ayak ucu ölçüsünün payı ±3 yerine ±6 cm (yalnız ölçüm)."]
   - [Okundu (11), "USATKD 2026", "ABD Taekwondo'nun 1 Ağustos 2026 kurallarının aslı okundu; önceki sürümler yalnız arama özeti diyordu. Duruş, açı ya da mesafe için ölçü vermiyor. Hiçbir kural, sınır ya da sonuç değişmedi."]
   - [Düzeltildi (11), "AG-07", "Metni K-04'e gönderiyordu ama karar listesi boştu; K-04 eklendi. Kural yine ölçülmüyor."]
   - [Düzeltildi (10), "MA-06, EM-03", "Hiçbir zaman hata gösteremeyen iki sınır kaldırıldı. MA-06'da ölçüm payıyla sınır 103° oluyordu; bilek bu kadar bükülmez, kural artık yalnız ölçüyor. EM-03'te bileğin alna çok yakın olması hiç aday olamıyordu; kural artık yalnız fazla uzak bileği denetliyor. 26 resimli hatanın 24'ü denetleniyor. Artık bir test, iki taraflı her sınırın iki tarafını da gerçekçi bir hatayla deniyor."]
@@ -306,4 +309,6 @@ limits:
   - "Yalnız arama özetine bakıldı: 2017 Norveç ve yaklaşık 2018 Osaka kılavuz kopyaları, AAU ve German Open 2026. AAU için özetler farklı kesintiler (−0,1 ve −0,3) verdiğinden bu kesintiler kullanılmadı."
   - "KoreaScience'taki yumruk çalışmasının tam metni ve Daum'daki ders kitabı alıntısı açılamadı. Kukkiwon'un güncel Poomsae ders kitabı (3. cilt) kullanılmadı."
   - "Gerçek kayıtta yalnız M01–M06 var. M07–M18, tekmeler dahil, yalnız yapay veride denendi."
-  - Ölçüm payları mühendislik tahminidir; bağımsız ölçümle doğrulanmadı. Sistemin doğruluğu uzman değerlendirmesiyle henüz karşılaştırılmadı.
+  - "Ölçüm paylarının çoğu mühendislik tahminidir. Dirsek, çekilen bilek, dirsek yüksekliği ve diz–ayak ucu payları OpenCap kayıtlarında Vicon'a karşı ölçüldü: 9 kişi, iki kamera, yürüme, çömelme, otur-kalk ve zıplama. Taekwondo duruşu, blok, yumruk ve tekme ölçülmedi; dört kamerada hata farklı olabilir."
+  - "Diz payı (±7°) aynı karşılaştırmada düz dizde yetti. 120–160° arasında yalnız 4 kişi vardı; bükülü dizde yetip yetmediği bilinmiyor."
+  - "Sistemin doğruluğu uzman değerlendirmesiyle henüz karşılaştırılmadı."

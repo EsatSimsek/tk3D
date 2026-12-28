@@ -64,6 +64,9 @@ SETTLED_M = 0.04
 POINT_ERROR_M = 0.01
 # How far that error can move one side of the palm against the other (1.96 sigma, two points).
 PALM_EDGE_ERROR_M = 1.96 * math.sqrt(2.0) * POINT_ERROR_M
+# Measures whose allowance was read against motion capture (AD-098: everyday movements, two
+# cameras), not estimated. The page says so.
+MEASURED_ALLOWANCES = frozenset({"elbow_angle_deg", "hikite_forward_cm", "elbow_above_wrist_cm", "knee_past_toe_cm"})
 # Index to little-finger knuckle of the palm on which the catalogue's allowance was computed.
 PALM_WIDTH_M = 0.06
 

@@ -642,7 +642,10 @@ def _decide(check: dict[str, Any], value: float, interval: list[float]) -> dict[
     """
     mode = check["mode"]
     if mode in {"limit", "detection"}:
-        return {"state": classify_interval(check["operator"], check["limits"], interval)}
+        state = classify_interval(check["operator"], check["limits"], interval)
+        # No value could conform here; without a word "boundary" would look like the athlete's doing.
+        wide = check["operator"] == "range" and interval[1] - interval[0] > check["limits"][1] - check["limits"][0]
+        return {"state": state, "reason": "allowance_wider_than_the_accepted_range"} if state == "boundary" and wide else {"state": state}
     if mode in {"picture", DEVIATION}:
         if classify_interval(check["operator"], check["limits"], interval) == "candidate":
             return {"state": "candidate" if mode == "picture" else DEVIATION}

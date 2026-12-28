@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.poomsae_scoring.technique_rule_measures import MEASURED_ALLOWANCES
 from src.poomsae_scoring.timeline_review import timeline_review_status
 
 EVENT_KINDS = {
@@ -39,6 +40,7 @@ STATE_LABELS = {
 }
 REASON_LABELS = {
     "advisory_source": "öneri kaynağı; hata kararı veremez",
+    "allowance_wider_than_the_accepted_range": "ölçüm payı kabul aralığından geniş; “uygun” denemez, yalnız açık hata gösterilir",
     "athlete_foot_length_unknown": "sporcunun ayak boyu girilmedi",
     "covered_by_other_rules": "başka kurallar ölçüyor",
     "expected_lead_foot_is_not_in_front": "beklenen ayak önde değil",
@@ -159,7 +161,9 @@ def _group_event(
             "measured": format_value(main["value"], main["uncertainty"], main["unit"]),
             "interval": (
                 f"Ölçüm aralığı: {format_value(low, None, main['unit'])} ile "
-                f"{format_value(high, None, main['unit'])} arası. Pay mühendislik tahminidir."
+                f"{format_value(high, None, main['unit'])} arası. "
+                + ("Pay, günlük hareketlerde Vicon'a karşı ölçüldü." if main["measure"] in MEASURED_ALLOWANCES
+                   else "Pay mühendislik tahminidir.")
             ),
             "comparison": f"Aynı olaya bağlı: {related}" if related else main["error"],
             "result": _RESULTS[state],

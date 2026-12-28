@@ -758,6 +758,11 @@ Değer sınırı geçer ama ölçüm payı yetmezse sonuç "sınırda" olur. De�
 içindeyse pay ne kadar geniş olursa olsun yalnız ölçüm gösterilir. Bu, resimli
 kurallarda da geçerlidir.
 
+Dirsek açısı (MA-05, AM-04: ±18°), çekilen bilek (±8 cm), dirsek yüksekliği (MA-07: ±4 cm) ve diz–ayak ucu (AG-08: ±6 cm) payları
+Vicon ile karşılaştırılarak ölçüldü: 9 kişi, iki kamera, günlük hareketler; taekwondo duruşu ölçülmedi. MA-05 bu payla "uygun" diyemez, yalnız
+72° altını ve 138° üstünü aday gösterir. Sistem çekilen bileği yaklaşık 5 cm geride okur; "açık sapma yok" yazması yumruğun belde olduğunu
+göstermez. Bu farklar değerden çıkarılmaz.
+
 `tests\test_rule_error_coverage.py` kuralları yapay veride sınar. Kaynaklara göre
 düzeltilmiş ideal sporcuda (`tests\ideal_athlete.py`) hiçbir kural uyarmamalıdır. Uyarı
 verebilen 51 kuralın her biri, kendi hatası eklendiğinde onu bulmalıdır; listesi eksik

@@ -932,7 +932,7 @@ def _technique_rules_html(
     )
     section = f'''<section class="section"><h2>Teknik kural sonuçları</h2>
       <div class="notice"><div>🎯</div><div><strong>Ölçüm 3B, kamera çizimi yalnız görsel izdir.</strong>
-      <p>{_escape(evidence.get("camera_overlay_warning", ""))} Ölçüm payları mühendislik tahminidir.</p></div></div>
+      <p>{_escape(evidence.get("camera_overlay_warning", ""))} Ölçüm payları mühendislik tahminidir; yalnız dirsek, çekilen bilek ve diz–ayak ucu payı günlük hareketlerde Vicon'a karşı ölçüldü.</p></div></div>
       <p style="margin-bottom:12px">Katalog {_escape(report["catalogue"]["version"])} · {int(summary["rule_count"])} kural,
       {int(summary["deciding_rule_count"])} tanesi hata adayı, {int(summary["deviation_rule_count"])} tanesi yalnız
       sapma gösterebilir. Bu kayıtta {int(counts.get("deviation", 0))} sapma var;

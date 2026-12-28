@@ -31,7 +31,7 @@ from src.poomsae_scoring.rule_events import (
     format_value,
 )
 from src.poomsae_scoring.synthetic_performance import Scenario, generate_performance
-from src.poomsae_scoring.technique_rule_measures import RULE_MEASURES
+from src.poomsae_scoring.technique_rule_measures import MEASURED_ALLOWANCES, RULE_MEASURES
 from src.poomsae_scoring.technique_rules import (
     DECIDING_MODES,
     DEVIATION,
@@ -583,6 +583,35 @@ def test_a_bent_inner_block_elbow_is_one_candidate(performance: Performance, cat
     assert _candidates(performance.evaluate(catalogue, points)) == {("M07", "MA-05")}
 
 
+def test_the_elbow_rule_can_no_longer_say_conforms_and_says_so(performance: Performance, catalogue: dict) -> None:
+    """Its allowance, measured against motion capture (AD-098), is wider than the accepted 90-120 degrees."""
+    check = _rule(catalogue, "MA-05")["check"]
+    assert 2.0 * check["uncertainty"] > check["limits"][1] - check["limits"][0]
+    assert "“uygun” denemez" in check["target"]
+    result = _results(performance.evaluate(catalogue))["M07", "MA-05"]
+    assert result["value"] == pytest.approx(105.0, abs=2.0)  # the middle of the range
+    assert (result["state"], result["reason"]) == ("boundary", "allowance_wider_than_the_accepted_range")
+    assert "uygun" in REASON_LABELS[result["reason"]]
+    # A range the allowance fits into keeps its plain states.
+    narrow = deepcopy(catalogue)
+    _rule(narrow, "MA-05")["check"]["uncertainty"] = 8.0
+    result = _results(performance.evaluate(narrow))["M07", "MA-05"]
+    assert (result["state"], result["reason"]) == ("conforms", None)
+
+
+def test_allowances_measured_against_motion_capture_are_kept_together(catalogue: dict) -> None:
+    """AD-098. The same measure has the same allowance; a limit is not touched by it."""
+    measured = {"elbow_angle_deg": 18.0, "hikite_forward_cm": 8.0, "elbow_above_wrist_cm": 4.0, "knee_past_toe_cm": 6.0}
+    assert set(measured) == MEASURED_ALLOWANCES
+    found: dict[str, set[float]] = {}
+    for rule in catalogue["rules"]:
+        if rule["check"]["measure"] in measured:
+            found.setdefault(rule["check"]["measure"], set()).add(rule["check"]["uncertainty"])
+    assert found == {measure: {allowance} for measure, allowance in measured.items()}
+    pulled = [rule for rule in catalogue["rules"] if rule["check"]["measure"] == "hikite_forward_cm"]
+    assert len(pulled) == 4 and all("kaçırabilir" in rule["check"]["target"] for rule in pulled)
+
+
 def test_an_open_rear_foot_and_a_lifted_heel_are_found(performance: Performance, catalogue: dict) -> None:
     points = performance.points.copy()
     # M05: left foot in front; turn the right (rear) foot outward and lift its heel.
@@ -776,7 +805,7 @@ def test_a_mirrored_direction_is_found_and_blocks_direction_measures(
 
     assert {("M07", "SQ-02"), ("M07", "G-06")} <= _candidates(report)
     assert results["M07", "AS-03"]["state"] == "not_measurable"
-    assert results["M07", "MA-05"]["state"] == "conforms"  # a joint angle needs no direction
+    assert results["M07", "MA-05"]["value"] == pytest.approx(105.0, abs=2.0)  # a joint angle needs no direction
     assert len([item for item in report["candidate_groups"] if item["movement_id"] == "M07"]) == 1
 
 
@@ -843,7 +872,7 @@ def test_without_a_direction_reference_direction_rules_do_not_decide(
     assert report["direction_reference_status"] == "missing"
     for rule_id in ("SQ-02", "G-03", "G-06"):
         assert results["M07", rule_id]["state"] == "not_measurable"
-    assert results["M07", "MA-05"]["state"] == "conforms"
+    assert results["M07", "MA-05"]["value"] == pytest.approx(105.0, abs=2.0)
     assert _candidates(report) == set()
 
 
