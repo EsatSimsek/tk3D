@@ -87,6 +87,10 @@ def test_a_recording_of_thirty_frames_reads_the_same_time_and_warns_of_nothing()
     (Scenario("kick", seed=92, noise_m=0.010, without_kick=("M14",)), ("kick_missing", ["M14"])),
     (Scenario("twice", seed=93, noise_m=0.010, repeated=("M05",)), ("repeated", ["M05"])),
     (Scenario("left", seed=94, noise_m=0.010, left_out=("M10",)), ("left_out", ["M10"])),
+    # An inner block on the spot is above the motion threshold for only two frames at this rate.
+    (Scenario("inner block", seed=11, noise_m=0.010, repeated=("M07",)), ("repeated", ["M07"])),
+    # The chamber of the second low block takes the place of the punch that follows.
+    (Scenario("low block", seed=22, noise_m=0.010, repeated=("M11",)), ("repeated", ["M11"])),
 ])
 def test_form_errors_are_found_at_thirty_frames_too(scenario: Scenario, expected: tuple[str, list[str]]) -> None:
     findings = _chain(scenario, 2)[1]["form_findings"]

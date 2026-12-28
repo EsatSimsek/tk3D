@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 
+from src.frame_windows import frames_at_rate
 from src.poomsae_scoring.contracts import (
     ScoringContractError,
     validate_movement_timeline,
@@ -200,7 +201,8 @@ def detect_automatic_segments(
     usable_motion = np.any(np.isfinite(smoothed) & (smoothed > 1e-12))
     high_threshold = _finite_motion_threshold(smoothed) if usable_motion else None
     onset_threshold = high_threshold * 0.5 if high_threshold is not None else None
-    min_active_frames = max(3, int(round(fps * 0.05)))
+    # 50 ms. A technique on the spot moves the body little: at 30 fps it is above the threshold for two frames.
+    min_active_frames = frames_at_rate(3, fps, minimum=2)
     merge_gap_frames = max(1, int(round(fps * 0.15)))
     active = np.isfinite(smoothed) & (smoothed >= onset_threshold) if onset_threshold is not None else np.zeros(len(points), dtype=bool)
     episodes = _merge_runs(

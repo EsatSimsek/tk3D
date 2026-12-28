@@ -77,6 +77,7 @@ def extra_techniques(
              if any(item.get("technique_id") == "ap_chagi" for item in movement.get("techniques") or [])}
 
     done: list[dict[str, Any]] = []  # every technique in time order: the kept ones and the extra ones
+    chambers: set[int] = set()  # kept places that turned out to be the chamber of a repeat
     for index, cue in enumerate(cues):
         if index in ends:
             # A place that is not read, or contradicts its movement, does not show that the movement was done.
@@ -87,6 +88,20 @@ def extra_techniques(
             continue
         before = next((item for item in range(index - 1, -1, -1) if item in ends), None)
         after = next((item for item in range(index + 1, len(cues)) if item in ends), None)
+        if before is not None and before in chambers and _alike(cue, cues[before]):
+            chambers.discard(before)
+            done.append({"cue": cue, "kept": ends[before], "names": {ends[before]}})
+            continue  # here that movement was really done
+        earlier = next((item for item in range(before - 1, -1, -1) if item in ends), None) if before is not None else None
+        if (earlier is not None and cues[before].get("continues_into_next") and done[-1]["kept"] == ends[before]
+                and _alike(cues[earlier], cue) and _matches(cues[earlier], expected[ends[earlier]], ready)
+                and _left_and_came_back(points, cues[earlier]["completion_frame"], cue["completion_frame"], cue["active_hand"],
+                                        own.get(ends[earlier]))):
+            # The place between two ends of one technique ran straight into the second: it was its chamber.
+            done[-1]["names"] = set()
+            chambers.add(before)
+            done.append({"cue": cue, "kept": None, "names": {ends[earlier]}, "beside": [ends[earlier]], "before": True})
+            continue
         flows = bool(cue.get("continues_into_next"))
         # The technique right before it, extra ones included: after a repeat the hand may still settle.
         # Where lost points leave a neighbour partly unread, what can be read must not differ.
