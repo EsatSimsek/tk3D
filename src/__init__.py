@@ -6,7 +6,6 @@ __all__ = [
     "data_structures",
     "triangulation",
     "smoothing_3d",
-    "synthetic_data",
     "camera_calibration",
     "multiview_sync",
     "multiview_application",

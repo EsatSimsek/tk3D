@@ -32,11 +32,12 @@ def test_column_csv_matches_the_row_csv(tmp_path) -> None:
 
 
 def test_skeleton_video_frames_drawn_on_several_cores_are_identical(monkeypatch) -> None:
-    monkeypatch.setenv("TK3D_WORKERS", "2")
     monkeypatch.setattr(visualization_3d, "RENDER_CHUNK_FRAMES", 2)
     points = np.random.default_rng(1).normal(size=(7, 133, 3)) * 0.3
     edges = visualization_3d.COCO_WHOLEBODY_EDGES
-    together = list(visualization_3d._iter_matplotlib_frames(points, (320, 240), edges))
-    alone = visualization_3d._render_matplotlib_frames(points, (320, 240), edges)
+    together, alone = [], []
+    for workers, frames in (("2", together), ("1", alone)):
+        monkeypatch.setenv("TK3D_WORKERS", workers)
+        frames.extend(visualization_3d._iter_matplotlib_frames(points, (320, 240), edges))
     assert len(together) == len(alone) == 7
     assert all(np.array_equal(first, second) for first, second in zip(together, alone, strict=True))

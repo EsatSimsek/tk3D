@@ -7,7 +7,7 @@ from src.scoring_metrics import (
     stance_width_lateral,
     torso_lean_from_vertical_deg,
 )
-from src.synthetic_poses import build_frame, build_leg, build_sequence, build_torso_frame
+from tests.synthetic_poses import build_frame, build_leg, build_sequence, build_torso_frame
 
 
 def test_scoring_axis_contract_is_right_forward_up():

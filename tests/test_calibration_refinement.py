@@ -9,7 +9,7 @@ from src.calibration_refinement import (
     rotate_about_centre,
     signed_epipolar_distances,
 )
-from src.synthetic_data import build_synthetic_calibrations, build_synthetic_world_sequence, project_world_sequence
+from tests.synthetic_data import build_synthetic_calibrations, build_synthetic_world_sequence, project_world_sequence
 
 
 def _scene(frame_count: int = 40):

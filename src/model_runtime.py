@@ -90,10 +90,8 @@ def check_model_runtime(section: dict[str, Any], project_root: str | Path) -> Mo
 
 
 def is_backend_available(backend: str) -> bool:
-    if backend == "tk3d_vitpose_plus":
+    if backend == "tk3d_vitpose_plus":  # timm is imported by the model source in external/vitpose, not by this package
         return importlib.util.find_spec("torch") is not None and importlib.util.find_spec("timm") is not None
-    if backend == "mmpose":
-        return importlib.util.find_spec("mmpose") is not None
     return importlib.util.find_spec(backend) is not None
 
 

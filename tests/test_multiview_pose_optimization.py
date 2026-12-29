@@ -8,7 +8,7 @@ from src.multiview_pose_optimization import (
     GlobalPoseOptimizationConfig,
     optimize_body_sequence,
 )
-from src.synthetic_data import build_synthetic_calibrations, project_world_sequence
+from tests.synthetic_data import build_synthetic_calibrations, project_world_sequence
 from src.triangulation import triangulate_frame
 
 

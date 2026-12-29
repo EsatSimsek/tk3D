@@ -17,9 +17,7 @@ def draw_pose2d(
     pose: PersonPose2D,
     color: tuple[int, int, int] = (0, 255, 0),
     edge_color: tuple[int, int, int] = (255, 180, 40),
-    draw_wholebody_points: bool = False,
     draw_hands: bool = True,
-    draw_feet: bool = True,
     provenance: np.ndarray | None = None,
     crossview_color: tuple[int, int, int] = (0, 165, 255),
     image_guided_color: tuple[int, int, int] = (255, 0, 255),
@@ -42,9 +40,7 @@ def draw_pose2d(
     point_radius = max(int(round(min(frame.shape[:2]) / 270.0)), 3)
     detail_line_thickness = max(line_thickness - 1, 1)
     detail_point_radius = max(point_radius - 1, 2)
-    edges = list(COCO_BODY_EDGES)
-    if draw_feet:
-        edges.extend(COCO_FOOT_EDGES)
+    edges = [*COCO_BODY_EDGES, *COCO_FOOT_EDGES]
     if draw_hands:
         edges.extend(COCO_HAND_EDGES)
     for start, end in edges:
@@ -69,18 +65,9 @@ def draw_pose2d(
                 lineType=cv2.LINE_AA,
                 shift=coordinate_shift,
             )
-    if draw_wholebody_points:
-        point_indices = range(pose.keypoints_xy.shape[0])
-    else:
-        point_indices = list(range(min(17, pose.keypoints_xy.shape[0])))
-        if draw_feet:
-            point_indices.extend(
-                range(17, min(23, pose.keypoints_xy.shape[0])),
-            )
-        if draw_hands and pose.keypoints_xy.shape[0] > 91:
-            point_indices.extend(
-                range(91, min(133, pose.keypoints_xy.shape[0])),
-            )
+    point_indices = list(range(min(23, pose.keypoints_xy.shape[0])))
+    if draw_hands and pose.keypoints_xy.shape[0] > 91:
+        point_indices.extend(range(91, min(133, pose.keypoints_xy.shape[0])))
     for point_idx in point_indices:
         point = pose.keypoints_xy[point_idx]
         valid = valid_points[point_idx]

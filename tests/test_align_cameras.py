@@ -9,7 +9,6 @@ import numpy as np
 import pytest
 
 from scripts import align_cameras
-from scripts.find_start_offsets import save_poses
 from src.camera_calibration import MultiviewCalibration, load_calibration_bundle
 from src.start_time_offsets import VideoClockError
 from src.synchronized_clips import DiskFullError, VideoHeader, video_header
@@ -30,7 +29,6 @@ def _command(
     for name in PHONES:
         (folder / f"{name}.MP4").write_bytes(b"")
     (folder / "notlar.txt").write_text("video değil", encoding="utf-8")
-    save_poses(tmp_path / "poses.npz", [{name: _track(name, raises=raises) for name in PHONES}])
     asked = []
     clips = []
 
@@ -55,6 +53,12 @@ def _command(
         return directory / "session.yaml", {"start_sec": window[0], "end_sec": window[1], "frame_count": 900, "size_bytes": 1e9}
 
     def read_poses(session, windows, sample_fps, model_config, offsets_sec=None, stored=None, check=None):
+        if check is not None:  # the first reading, which looks for the hand raise
+            assert windows == [(0.0, 60.0)]
+            tracks = {name: _track(name, raises=raises) for name in PHONES}
+            for name, track in tracks.items():
+                check(name, track)
+            return [tracks]
         asked.append((session, windows))
         if offsets_sec is not None:
             assert _errors_ms(offsets_sec) < 4.0
@@ -82,7 +86,7 @@ def _command(
     monkeypatch.setattr(align_cameras, "save_poses", lambda path, parts: None)
     monkeypatch.setattr(align_cameras, "find_performance", find)
     monkeypatch.setattr(sys, "argv", [
-        "align", "--videos", str(folder), "--square-size-m", "0.08", "--poses", str(tmp_path / "poses.npz"),
+        "align", "--videos", str(folder), "--square-size-m", "0.08",
         "--output-root", str(tmp_path / "out"), "--run-id", "r1",
     ])  # fmt: skip
     return asked, clips

@@ -436,15 +436,6 @@ def _conditioning_score(singular_values: np.ndarray) -> float:
     return float(1.0 - residual_ratio)
 
 
-def mean_reprojection_error(
-    point_3d: np.ndarray,
-    points_2d: list[np.ndarray],
-    projection_mats: list[np.ndarray],
-) -> float:
-    errors = reprojection_errors(point_3d, points_2d, projection_mats)
-    finite = errors[np.isfinite(errors)]
-    return float(np.mean(finite)) if finite.size else float("nan")
-
 def stack_triangulated(poses: list[TriangulatedPose3D]) -> dict[str, np.ndarray]:
     if not poses:
         return {

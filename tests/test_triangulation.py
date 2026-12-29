@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from src.synthetic_data import build_synthetic_calibrations, build_synthetic_world_sequence, project_world_sequence
+from tests.synthetic_data import build_synthetic_calibrations, build_synthetic_world_sequence, project_world_sequence
 from src.triangulation import stack_triangulated, triangulate_frame
 
 def test_triangulate_frame_recovers_synthetic_world_points() -> None:

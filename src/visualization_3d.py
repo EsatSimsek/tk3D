@@ -134,15 +134,6 @@ def _write_frames_to_video(frames: list[np.ndarray], path: Path, fps: float, siz
         writer.release()
 
 
-def _render_matplotlib_frames(
-    keypoints_3d_world: np.ndarray,
-    size: tuple[int, int],
-    edges: list[tuple[int, int]],
-) -> list[np.ndarray]:
-    render_points = _center_body_for_render(keypoints_3d_world)
-    return _render_chunk(render_points, 0, _axis_limits(render_points), size, edges)
-
-
 def _render_chunk(
     render_points: np.ndarray, first_index: int, limits: dict[str, tuple[float, float]],
     size: tuple[int, int], edges: list[tuple[int, int]],

@@ -22,7 +22,7 @@ import numpy as np
 import yaml
 
 from scripts.calibrate_cameras import calibrate_session, write_calibration
-from scripts.find_start_offsets import load_poses, offsets_of_part, read_poses, save_poses, synced_session
+from scripts.find_start_offsets import offsets_of_part, read_poses, save_poses, synced_session
 from src.calibration_refinement import calibration_consistency_report, consistency_limits
 from src.camera_calibration import collect_checkerboard_detections, first_board_sec, video_fps
 from src.config_validation import validate_calibration_config
@@ -103,7 +103,6 @@ def main() -> None:
                         help="Seconds of every video in which the hand is raised")
     parser.add_argument("--performance", nargs=2, type=float, default=None, metavar=("START", "END"),
                         help="Seconds of the first phone's video that hold the poomsae. Default: found by the program")
-    parser.add_argument("--poses", default=None, help="start_time_poses.npz of an earlier run; skips the 2D model")
     parser.add_argument("--read-again", action="store_true", help="Do not use what an earlier attempt read from the same videos")
     parser.add_argument("--model-config", default="config/model_config.yaml")
     parser.add_argument("--output-root", default="outputs")
@@ -216,14 +215,11 @@ def _run_steps(args, raw_session: dict, paths: dict[str, Path], stored: StoredRe
     _check_videos(args, session, paths["root"], stored)
 
     steps.begin("start", "[1/5] Başlama farkları el hareketinden bulunuyor")
-    if args.poses:
-        tracks = load_poses(Path(args.poses), names)[0]
-    else:
-        parts = read_poses(
-            session, [tuple(args.window)], 30.0, ROOT / args.model_config, stored=stored, check=_refuse_hidden_athlete
-        )
-        save_poses(paths["json"] / "start_time_poses.npz", parts)
-        tracks = parts[0]
+    parts = read_poses(
+        session, [tuple(args.window)], 30.0, ROOT / args.model_config, stored=stored, check=_refuse_hidden_athlete
+    )
+    save_poses(paths["json"] / "start_time_poses.npz", parts)
+    tracks = parts[0]
     try:
         # Two phones that show the same hand raise cannot have started further apart than the part that was read.
         longest_sec = max(float(track.times_sec[-1] - track.times_sec[0]) for track in tracks.values())
@@ -356,7 +352,7 @@ def _check_videos(args, session, root: Path, stored: StoredReadings) -> None:
 def _expected_minutes(args, headers: dict[str, VideoHeader]) -> float:
     longest = max(headers.values(), key=lambda header: header.seconds)
     window = max(min(args.window[1], longest.seconds) - args.window[0], 0.0)
-    images = 0.0 if args.poses else len(headers) * window * 30.0
+    images = len(headers) * window * 30.0
     images += len(headers) * CHECKED_SEC * CHECK_FPS
     if not args.performance:  # after the boards, about the last quarter of a recording
         images += 2 * longest.seconds / 4.0 * STILL_FPS

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .data_structures import COCO_WHOLEBODY_KEYPOINTS, CameraCalibration, PersonPose2D
+from src.data_structures import COCO_WHOLEBODY_KEYPOINTS, CameraCalibration, PersonPose2D
 
 
 def build_synthetic_calibrations() -> dict[str, CameraCalibration]:
