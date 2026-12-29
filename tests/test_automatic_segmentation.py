@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from src.poomsae_scoring.automatic_segmentation import (
     compare_segments_to_reference,
     detect_automatic_segments,
 )
-from src.poomsae_scoring.fixation import segmentation_motion_energy
+from src.poomsae_scoring.fixation import prepare_fixation_signals, segmentation_motion_energy, short_gap_frames
 
 
 def _motion_sequence() -> np.ndarray:
@@ -81,6 +82,32 @@ def test_segmentation_energy_uses_body17_and_requires_supported_joints() -> None
     assert energy[0] == (5 * 2.0 + 12 * 1.0) / 17
     assert energy[1] == (2.0 + 12 * 1.0) / 13
     assert np.isnan(energy[2])
+
+
+@pytest.mark.parametrize(("fps", "crossed"), [(60.0, 9), (30.0, 4)])
+def test_only_a_loss_as_short_as_the_joining_gap_is_crossed(fps: float, crossed: int) -> None:
+    """0.15 s, one rule for both: two motion parts this close are one, and a joint lost this long moved on."""
+    assert short_gap_frames(fps) == crossed
+    frames = int(2 * fps)
+    points = np.zeros((frames, 133, 3), dtype=float)
+    for hip, knee, ankle in ((11, 13, 15), (12, 14, 16)):
+        points[:, [hip, knee, ankle], 2] = [0.9, 0.5, 0.1]
+    points[:, 10, 0] = np.arange(frames) / fps  # only the right wrist moves, 1 m/s
+
+    def quality(lost: int) -> dict[str, np.ndarray]:
+        seen = np.ones((frames, 133), dtype=bool)
+        seen[20:20 + lost, 10] = False
+        return {"reliability_valid_mask": seen, "used_cameras": np.full(seen.shape, 2), "reprojection_error": np.ones(seen.shape)}
+
+    for lost, bridged in ((1, True), (crossed, True), (crossed + 1, False)):
+        signals = prepare_fixation_signals(points, fps, quality=quality(lost))
+        inside = signals["segmentation_motion_energy"][20:20 + lost]
+        assert np.allclose(inside, 1.0 / 17.0) is bridged and np.allclose(inside, 0.0) is not bridged
+        # The crossed places are used for this one speed: the hand itself stays unseen.
+        assert np.isnan(signals["hand_observations"]["right_hand"]["absolute"][20:20 + lost]).all()
+    assert np.isfinite(points).all()
+    result = detect_automatic_segments(points, fps=fps, movements=_movements(1), quality=quality(1))
+    assert result["parameters"]["merge_gap_frames"] == crossed
 
 
 def test_detector_fails_closed_without_usable_motion() -> None:

@@ -24,6 +24,7 @@ from src.poomsae_scoring.timeline_review import timeline_review_status
 from src.poomsae_scoring.fixation import (
     SEGMENTATION_ENERGY_JOINTS, SEGMENTATION_ENERGY_SIGNAL, SEGMENTATION_MINIMUM_FINITE_JOINTS,
     FixationParameters, build_fixation_timing_diagnostics, evaluate_fixation_candidates, prepare_fixation_signals,
+    short_gap_frames,
 )
 from src.poomsae_scoring.movement_phases import (
     FIRST_MOVEMENT_SEARCH_SEC, align_sequence, atom_cues, centered_median, end_moment_evidence, end_moment_range, movement_start, phase_anchors, raised_foot, _technique_side,
@@ -204,7 +205,7 @@ def detect_automatic_segments(
     onset_threshold = high_threshold * 0.5 if high_threshold is not None else None
     # 50 ms. A technique on the spot moves the body little: at 30 fps it is above the threshold for two frames.
     min_active_frames = frames_at_rate(3, fps, minimum=2)
-    merge_gap_frames = max(1, int(round(fps * 0.15)))
+    merge_gap_frames = short_gap_frames(fps)
     active = np.isfinite(smoothed) & (smoothed >= onset_threshold) if onset_threshold is not None else np.zeros(len(points), dtype=bool)
     episodes = _merge_runs(
         _contiguous_runs(active, min_active_frames),

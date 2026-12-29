@@ -129,7 +129,8 @@ def prepare_fixation_signals(
         channels[name] = _supported_median(angular, window)
         raw_channels[name] = angular
     # Movement segmentation uses its own BODY-17 signal, separate from the hold channels.
-    energy = segmentation_motion_energy(speed)
+    crossed = _through_short_losses(masked, short_gap_frames(fps))
+    energy = segmentation_motion_energy(_supported_median(_linear_speed(crossed, times), window))
     # Unsupported sampling cannot establish holds from repeated output frames.
     blocking = "unsupported_inference_stride" if stride != 1 else (
         "missing_quality_metadata" if missing else "invalid_body_scale" if scale is None else None
@@ -153,12 +154,41 @@ SEGMENTATION_MINIMUM_FINITE_JOINTS = 13
 SEGMENTATION_ENERGY_SIGNAL = "quality_gated_mean_body17_joint_speed_mps"
 
 
+SHORT_GAP_SEC = 0.15
+
+
+def short_gap_frames(fps: float) -> int:
+    """Frames that may lie between two stretches of one motion.
+
+    The movement finder joins two motion parts this close, and a joint lost for no longer is taken
+    to be in the same motion before and after.
+    """
+    return max(1, int(round(fps * SHORT_GAP_SEC)))
+
+
+def _through_short_losses(points: np.ndarray, max_lost_frames: int) -> np.ndarray:
+    """BODY-17 for the motion energy only, with short losses crossed in a straight line.
+
+    How far a joint came while it was lost is seen from the places before and after. Without this
+    the fastest joint drops out of the mean while it moves, and a loss reads as standing still.
+    These places go into a speed and nowhere else: they are no measurement and are never written.
+    """
+    result = points.copy()
+    for joint in SEGMENTATION_ENERGY_JOINTS:
+        known = np.flatnonzero(np.isfinite(points[:, joint]).all(axis=1))
+        for before, after in zip(known, known[1:], strict=False):
+            if 0 < after - before - 1 <= max_lost_frames:
+                share = np.arange(1, after - before)[:, None] / (after - before)
+                result[before + 1:after, joint] = points[before, joint] + share * (points[after, joint] - points[before, joint])
+    return result
+
+
 def segmentation_motion_energy(speed: np.ndarray) -> np.ndarray:
     """Mean quality-gated BODY-17 (joints 0..16) speed for movement-episode detection.
 
     The head joints are kept: they move during transitions between movements,
     and excluding them splits one movement into several low-energy valleys.
-    Unsupported (NaN) joint speeds never contribute motion.
+    Unsupported (NaN) joint speeds never contribute motion; short losses are crossed before (AD-105).
     """
     body = np.asarray(speed, dtype=float)[:, list(SEGMENTATION_ENERGY_JOINTS)]
     supported = np.isfinite(body).sum(axis=1)
