@@ -75,4 +75,5 @@ check_svo_gaps.py
 /PROJECT_STATUS.md
 /tk3d_architecture_deep_dive.md
 /docs/**/*.md
+!/docs/ARASTIRMA_KOMUTLARI.md
 /config/scoring/templates/README.md
