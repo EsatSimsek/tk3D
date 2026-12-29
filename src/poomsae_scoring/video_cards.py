@@ -17,6 +17,25 @@ LINE = "#D7DFDC"
 ACCENTS = {"red": "#B5483F", "amber": "#986417", "green": "#287158", "blue": "#346E91", "gray": "#64747A"}
 
 
+def fit_picture(frame: np.ndarray, width: int, height: int) -> tuple[np.ndarray, tuple[float, float], tuple[int, int]]:
+    """A camera picture inside a pane without stretching it: the pane, the scale and where the picture starts.
+
+    A phone held upright leaves dark bands at the sides. A picture of the pane's own shape fills it.
+    """
+    import cv2
+
+    rows, columns = frame.shape[:2]
+    if columns * height == rows * width:
+        pane = cv2.resize(frame, (width, height), interpolation=cv2.INTER_AREA)
+        return pane, (width / columns, height / rows), (0, 0)
+    ratio = min(width / columns, height / rows)
+    size = (max(1, min(width, round(columns * ratio))), max(1, min(height, round(rows * ratio))))
+    left, top = (width - size[0]) // 2, (height - size[1]) // 2
+    pane = np.full((height, width, 3), 24, dtype=np.uint8)
+    pane[top:top + size[1], left:left + size[0]] = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+    return pane, (size[0] / columns, size[1] / rows), (left, top)
+
+
 @lru_cache(maxsize=24)
 def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
     filename = "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"

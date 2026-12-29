@@ -41,3 +41,43 @@ def test_turkish_upper_keeps_dotted_i() -> None:
 
     assert turkish_upper("Sabitleme") == "SABİTLEME"
     assert turkish_upper("Ağırlık aktarımı") == "AĞIRLIK AKTARIMI"
+
+
+def test_every_phase_of_the_form_has_a_turkish_name_and_a_colour() -> None:
+    from pathlib import Path
+
+    from src.poomsae_scoring import load_poomsae_spec
+    from src.poomsae_scoring.phase_video import PHASE_COLORS, PHASE_LABELS
+
+    root = Path(__file__).resolve().parents[1]
+    spec = load_poomsae_spec(root / "config" / "scoring" / "poomsae" / "taegeuk_1_jang_v0_draft.yaml")
+    phases = {phase for movement in spec["movements"] for phase in movement["phases"]} - {"kihap"}  # a sound, never placed
+    assert phases <= set(PHASE_LABELS) and set(PHASE_COLORS) == set(PHASE_LABELS)
+    assert len(set(PHASE_LABELS.values())) == len(PHASE_LABELS)
+
+
+def test_an_upright_phone_is_not_squashed_in_the_phase_video(tmp_path) -> None:
+    import cv2
+    import numpy as np
+
+    from src.poomsae_scoring.phase_video import render_phase_video
+
+    path = tmp_path / "phone.avi"
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 10.0, (360, 640))
+    for _frame in range(12):
+        image = np.full((640, 360, 3), 60, dtype=np.uint8)
+        cv2.circle(image, (180, 320), 100, (255, 255, 255), -1)
+        writer.write(image)
+    writer.release()
+    segment = {"movement_id": "M14", "start_frame": 2, "end_frame": 11, "anchors": {
+        "preparation": 2, "kick_execution": 3, "kick_apex": 5, "rechamber": 6, "landing": 7, "punch_execution": 8, "fixation": 10}}
+    render_phase_video(camera_videos={"p1": path}, segments=[segment], movement_names={"M14": "tekme"}, fps=10.0, output_path=tmp_path / "phases.mp4")
+    capture = cv2.VideoCapture(str(tmp_path / "phases.mp4"))
+    ok, frame = capture.read()
+    capture.release()
+    assert ok
+    pane = frame[120:660, :, 0] > 200
+    pane[:40, :200] = False  # the camera's name
+    rows, columns = np.flatnonzero(pane.any(axis=1)), np.flatnonzero(pane.any(axis=0))
+    assert abs(len(rows) - len(columns)) <= 4 and abs(len(rows) - 200 * 540 / 640) <= 4
+    assert abs(columns.mean() - 480) <= 2

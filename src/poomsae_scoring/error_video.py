@@ -12,7 +12,7 @@ import numpy as np
 
 from src.artifact_io import sha256_file
 from src.poomsae_scoring.rule_events import EVENT_KINDS
-from src.poomsae_scoring.video_cards import draw_evidence_panel, draw_pause_banner
+from src.poomsae_scoring.video_cards import draw_evidence_panel, draw_pause_banner, fit_picture
 
 _sha256 = sha256_file
 
@@ -112,9 +112,7 @@ def render_decision_evidence_video(
                     ok, frame = capture.read()
                     if not ok:
                         raise RuntimeError(f"camera video ended early: {camera_id} at frame {frame_index}")
-                    original_height, original_width = frame.shape[:2]
-                    pane = cv2.resize(frame, (pane_width, pane_height), interpolation=cv2.INTER_AREA)
-                    scale = (pane_width / original_width, pane_height / original_height)
+                    pane, scale, offset = fit_picture(frame, pane_width, pane_height)
                     _draw_camera_pane(
                         pane,
                         camera_id=camera_id,
@@ -122,6 +120,7 @@ def render_decision_evidence_video(
                         active_events=active,
                         observations=observations,
                         scale=scale,
+                        offset=offset,
                     )
                     panes.append(pane)
                 canvas = np.zeros((output_size[1], output_size[0], 3), dtype=np.uint8)
@@ -249,6 +248,7 @@ def _draw_camera_pane(
     active_events: list[dict[str, Any]],
     observations: dict[tuple[str, int, int], tuple[float, float, float]],
     scale: tuple[float, float],
+    offset: tuple[int, int],
 ) -> None:
     for event_number, event in enumerate(active_events[:3], start=1):
         color = _COLORS.get(event["display_color"], _COLORS["gray"])
@@ -259,6 +259,7 @@ def _draw_camera_pane(
             frame_index,
             observations,
             scale,
+            offset,
             color,
             event_number,
         )
@@ -275,6 +276,7 @@ def _draw_geometry(
     frame_index: int,
     observations: dict[tuple[str, int, int], tuple[float, float, float]],
     scale: tuple[float, float],
+    offset: tuple[int, int],
     color: tuple[int, int, int],
     event_number: int,
 ) -> None:
@@ -282,7 +284,7 @@ def _draw_geometry(
     visual = event.get("visual_geometry") or {}
     points = [
         point for index in visual.get("joint_indices", [])
-        if (point := _screen_point(observations.get((camera_id, frame_index, int(index))), scale)) is not None
+        if (point := _screen_point(observations.get((camera_id, frame_index, int(index))), scale, offset)) is not None
     ]
     for point in points:
         _point(pane, point, color)
@@ -303,10 +305,11 @@ def _overlay_label(event: dict[str, Any]) -> str:
 def _screen_point(
     observation: tuple[float, float, float] | None,
     scale: tuple[float, float],
+    offset: tuple[int, int],
 ) -> tuple[int, int] | None:
     if observation is None:
         return None
-    return int(round(observation[0] * scale[0])), int(round(observation[1] * scale[1]))
+    return int(round(observation[0] * scale[0])) + offset[0], int(round(observation[1] * scale[1])) + offset[1]
 
 
 def _label(

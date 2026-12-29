@@ -77,7 +77,7 @@ def test_review_html_embeds_content_binding_and_valid_javascript(tmp_path):
     assert data["review_binding"]["analysis_run_id"] == "analysis-a"
     assert data["fixation_review_binding"] == {"review_id": "fixation-specific-report"}
     assert data["review_binding"] != data["fixation_review_binding"]
-    assert "Elle işaret · fixation · 10.62s" in rendered
+    assert "Elle işaret · Sabitleme · 10.62s" in rendered
     assert "Elle işaret · İnceleme onayı yok" in rendered
     assert "doğruluk oranı değil" in rendered
     assert 'href="#fixation-review"' in rendered

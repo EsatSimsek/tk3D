@@ -111,3 +111,24 @@ def test_annotated_video_preserves_source_timeline_and_inserts_reading_pause(
         # (130, 90) of the 320 x 180 video on the 960 x 540 pane
         elbow = frame[top + 260 : top + 280, 380:400].astype(int)
         assert np.any((elbow[:, :, 2] > 130) & (elbow[:, :, 2] > elbow[:, :, 1] + 35))
+
+
+def test_a_picture_keeps_its_shape_in_its_pane() -> None:
+    from src.poomsae_scoring.error_video import _screen_point
+    from src.poomsae_scoring.video_cards import fit_picture
+
+    landscape = np.random.default_rng(0).integers(0, 255, (720, 1280, 3), dtype=np.uint8)
+    pane, scale, offset = fit_picture(landscape, 960, 540)
+    np.testing.assert_array_equal(pane, cv2.resize(landscape, (960, 540), interpolation=cv2.INTER_AREA))
+    assert (scale, offset) == ((0.75, 0.75), (0, 0))
+
+    upright = np.full((1920, 1080, 3), 60, dtype=np.uint8)
+    cv2.circle(upright, (700, 400), 60, (255, 255, 255), -1)
+    pane, scale, offset = fit_picture(upright, 960, 540)
+    assert pane.shape == (540, 960, 3) and scale[0] == pytest.approx(scale[1], rel=0.01)
+    rows, columns = np.nonzero(pane[:, :, 0] > 200)
+    assert abs(np.ptp(rows) - np.ptp(columns)) <= 1
+    # A measured point is drawn on the same place of the body.
+    x, y = _screen_point((700.0, 400.0, 0.9), scale, offset)
+    assert abs(x - columns.mean()) <= 1 and abs(y - rows.mean()) <= 1
+    assert (pane[:, :offset[0]] == 24).all() and (pane[:, 960 - offset[0]:] == 24).all()

@@ -15,6 +15,8 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from src.poomsae_scoring.video_cards import fit_picture
+
 from src.artifact_io import sha256_file
 
 PHASE_LABELS = {
@@ -23,6 +25,11 @@ PHASE_LABELS = {
     "turn": "Dönüş",
     "step": "Adım",
     "weight_transfer": "Ağırlık aktarımı",
+    "kick_execution": "Tekmenin kalkışı",
+    "kick_apex": "Tekmenin tepesi",
+    "rechamber": "Bacağı geri çekme",
+    "landing": "Ayağın yere basması",
+    "punch_execution": "Yumruk",
     "execution": "Uygulama",
     "fixation": "Sabitleme",
     "after_recording": "Kayıt sonu",
@@ -34,6 +41,11 @@ PHASE_COLORS = {
     "turn": (190, 80, 170),
     "step": (60, 160, 230),
     "weight_transfer": (150, 190, 60),
+    "kick_execution": (30, 140, 250),
+    "kick_apex": (20, 60, 180),
+    "rechamber": (120, 120, 230),
+    "landing": (170, 170, 90),
+    "punch_execution": (90, 60, 210),
     "execution": (40, 90, 230),
     "fixation": (70, 190, 70),
     "after_recording": (110, 110, 110),
@@ -178,7 +190,7 @@ def render_phase_video(
                     ok, frame = capture.read()
                     if not ok:
                         raise RuntimeError(f"camera video ended early: {camera_id} at frame {frame_index}")
-                    pane = cv2.resize(frame, (pane_w, pane_h), interpolation=cv2.INTER_AREA)
+                    pane, _scale, _offset = fit_picture(frame, pane_w, pane_h)
                     cv2.putText(pane, camera_id, (14, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (240, 240, 240), 2, cv2.LINE_AA)
                     panes.append(pane)
                 interval = by_frame[frame_index]

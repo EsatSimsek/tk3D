@@ -725,16 +725,16 @@ def build_segmentation_timeline(
     recording_start = report.get("recording_start")
     before = [item for item in not_found if expected.index(item) < expected.index(observed[0])]
     if recording_start == "recording_starts_later" and before:
-        reasons.append(f"The recording starts at {observed[0]}.")
+        reasons.append(f"Kayıt {observed[0]} ile başlıyor.")
         unexplained = not_found[len(before):]
     else:
         unexplained = not_found
     if recording_start == "unclear":
-        reasons.append("It is unclear which movement the recording starts with; check the movement names in the video.")
+        reasons.append("Kaydın hangi hareketle başladığı belli değil; hareket adlarını videoda kontrol edin.")
     if unexplained:
-        reasons.append(f"Automatic segmentation did not find {', '.join(unexplained)} before {observed[-1]}.")
+        reasons.append(f"{observed[-1]} hareketinden önce bulunamayan: {', '.join(unexplained)}.")
     if missing[len(not_found):]:
-        reasons.append(f"The recording ends after {observed[-1]}.")
+        reasons.append(f"Kayıt {observed[-1]} hareketinden sonra bitiyor.")
     segments = []
     for segment in detected:
         check = (segment.get("direction_check") or {}).get("status")
@@ -767,7 +767,7 @@ def build_segmentation_timeline(
             "observed_movement_ids": observed,
             "missing_movement_ids": missing,
             "source_end_reason": (
-                f"Automatic segmentation found {len(observed)} of {len(expected)} movements. " + " ".join(reasons)
+                f"{len(expected)} hareketin {len(observed)} tanesi otomatik bulundu. " + " ".join(reasons)
                 if missing else None
             ),
             **({"not_found_movement_ids": not_found} if not_found else {}),

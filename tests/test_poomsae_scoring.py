@@ -504,7 +504,7 @@ def test_review_html_exposes_partial_coverage_without_inventing_a_score() -> Non
     assert "clear-review" in rendered
     assert "Otomatik hareket ve faz sınırı karşılaştırması" in rendered
     assert "6.00 kare" in rendered
-    assert "Oto fixation" in rendered
+    assert "Oto bitiş anı" in rendered and "Oto fixation" not in rendered
 
 
 def test_movement_evidence_reports_measurements_without_scoring() -> None:

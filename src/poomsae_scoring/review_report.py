@@ -5,6 +5,7 @@ import hashlib
 import json
 from typing import Any
 
+from src.poomsae_scoring.phase_video import PHASE_LABELS
 from src.poomsae_scoring.report_style import REPORT_CSS
 from src.poomsae_scoring.rule_events import EVENT_KINDS, STATE_LABELS, format_value, reason_label
 from src.poomsae_scoring.timeline_review import timeline_review_status
@@ -520,7 +521,7 @@ def _movement_card(
     source_label = "Elle işaret" if label_source == "manual" else "Çizelge etiketi"
     review_label = "İnceleme kaydı bağlı" if review_status == "verified" else "İnceleme onayı yok"
     anchors = "".join(
-        f'<button type="button" class="anchor" data-seek="{frame / fps:.6f}" title="{source_label}; {review_label}; yeni otomatik öneri değildir">{source_label} · {_escape(phase)} · {frame / fps:.2f}s</button>'
+        f'<button type="button" class="anchor" data-seek="{frame / fps:.6f}" title="{source_label}; {review_label}; yeni otomatik öneri değildir">{source_label} · {_escape(PHASE_LABELS.get(phase, phase))} · {frame / fps:.2f}s</button>'
         for phase, frame in segment["anchors"].items()
     )
     valid_ratio = evidence.get("body17_valid_ratio")
@@ -765,7 +766,7 @@ def _automatic_segmentation_html(
       faz ankrajı farkı {_number(anchor_mae, " kare")} ({_number(comparison.get("summary", {}).get("phase_anchor_mae_sec"), " sn")}) ·
       en büyük faz farkı {_number(summary.get("phase_anchor_max_error_frames"), " kare")}.</p>
       <div class="metric-table-wrap"><table class="metric-table"><thead><tr><th>Hareket</th><th>Oto başlangıç</th><th>Referans başlangıç</th>
-      <th>Başlangıç farkı</th><th>Oto fixation</th><th>Fixation farkı</th><th>Kanıt</th></tr></thead><tbody>{rows}</tbody></table></div>
+      <th>Başlangıç farkı</th><th>Oto bitiş anı</th><th>Bitiş anı farkı</th><th>Kanıt</th></tr></thead><tbody>{rows}</tbody></table></div>
     </section>'''
     return stat, section
 
@@ -828,7 +829,7 @@ def _automatic_segmentation_row(
       <td>{int(start.get("proposed_frame", 0))}</td><td>{int(start.get("reference_frame", 0))}</td>
       <td>{int(start.get("delta_frames", 0)):+d} kare</td>
       <td>{fixation_frame_text}</td><td>{fixation_text}</td>
-      <td><button type="button" data-seek="{seek:.6f}">Oto fixation</button></td></tr>'''
+      <td><button type="button" data-seek="{seek:.6f}">Oto bitiş anı</button></td></tr>'''
 
 
 def _presentation_component_card(component_id: str, component: dict[str, Any]) -> str:

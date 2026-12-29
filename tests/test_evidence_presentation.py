@@ -157,7 +157,7 @@ def test_overlay_label_comes_from_the_event(monkeypatch) -> None:
     }
     observations = {("cam", 0, index): (10.0 * index, 20.0, 0.9) for index in (7, 9, 100)}
     error_video._draw_geometry(np.zeros((540, 960, 3), np.uint8), event, "cam", 0, observations,
-                               (1.0, 1.0), (0, 0, 255), 1)
+                               (1.0, 1.0), (0, 0), (0, 0, 255), 1)
     assert captured == ["[1] EL BILEGI RADYAL SAPMA"]
     assert all("DIRSEK" not in text for text in captured)
 

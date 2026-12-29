@@ -338,7 +338,7 @@ def test_automatic_timeline_names_a_movement_that_was_not_found() -> None:
     assert coverage["not_found_movement_ids"] == ["M03"]
     assert coverage["observed_movement_ids"] == ["M01", "M02", "M04"]
     assert coverage["missing_movement_ids"][0] == "M03" and coverage["recording_scope"] == "partial_sequence"
-    assert "did not find M03" in coverage["source_end_reason"]
+    assert "bulunamayan: M03." in coverage["source_end_reason"]
     assert [segment["sequence_index"] for segment in timeline["segments"]] == [1, 2, 4]
     # A movement whose presence is a close call is never a plain proposal.
     assert timeline["segments"][2]["label_status"] == "ambiguous"
@@ -562,8 +562,8 @@ def test_a_recording_that_starts_in_the_middle_is_named_from_where_it_starts() -
         report = {"frame_count": len(data["points"]) - cut, "fps": data["fps"], "segments": result["segments"],
                   "recording_start": result["selection"]["start_status"]}
         timeline = build_segmentation_timeline(report, spec, source_binding=binding, timeline_id="auto-late")
-        assert f"The recording starts at {names[0]}." in timeline["coverage"]["source_end_reason"]
-        assert "did not find" not in timeline["coverage"]["source_end_reason"]
+        assert f"Kayıt {names[0]} ile başlıyor." in timeline["coverage"]["source_end_reason"]
+        assert "bulunamayan" not in timeline["coverage"]["source_end_reason"]
     # Two movements alone do not settle it: the stance before them is a technique, not ready.
     cut, last = int(data["truth"][2]["start"]) - 8, int(data["truth"][4]["start"]) - 4
     quality = {key: value[cut:last] if isinstance(value, np.ndarray) and len(value) == len(data["points"]) else value
