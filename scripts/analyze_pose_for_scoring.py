@@ -17,6 +17,7 @@ from src.run_outputs import resolve_latest_run
 from src.quality_status import external_accuracy_not_evaluated
 from src.scoring_readiness import build_scoring_readiness
 from src.smoothing_3d import smooth_pose_sequence
+from src.pixel_limits import REFERENCE_ERROR_KEY
 from src.validation_3d import quality_summary, validate_triangulation
 from src.video_io import load_session
 
@@ -82,7 +83,9 @@ def main() -> None:
     if keypoints.shape[0] == 0:
         raise SystemExit("keypoints_3d_world en az bir kare içermeli")
     triangulation_score = _optional_array(payload, "triangulation_score")
-    reprojection_error = _optional_array(payload, "reprojection_error")
+    # The limits hold for the reference focal length; files made before AD-102 have only plain pixels.
+    error_name = REFERENCE_ERROR_KEY if REFERENCE_ERROR_KEY in payload else "reprojection_error"
+    reprojection_error = _optional_array(payload, error_name)
     used_cameras = _optional_array(payload, "used_cameras")
     fps = float(args.fps if args.fps is not None else payload.get("sample_fps") or session.fps or 30.0)
     frame_indices = np.asarray(payload.get("frame_indices", np.arange(keypoints.shape[0])), dtype=int)
@@ -90,7 +93,7 @@ def main() -> None:
     if frame_indices.shape != (keypoints.shape[0],) or timestamps.shape != (keypoints.shape[0],):
         raise SystemExit("frame_indices ve timestamps_sec, keypoints_3d_world kare sayısıyla birebir eşleşmeli")
     _require_quality_shape(triangulation_score, keypoints.shape[:2], "triangulation_score")
-    _require_quality_shape(reprojection_error, keypoints.shape[:2], "reprojection_error")
+    _require_quality_shape(reprojection_error, keypoints.shape[:2], error_name)
     _require_quality_shape(used_cameras, keypoints.shape[:2], "used_cameras")
 
     accepted = np.all(np.isfinite(keypoints), axis=-1)

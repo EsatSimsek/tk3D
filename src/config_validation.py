@@ -98,6 +98,8 @@ def validate_model_config(config: dict[str, Any]) -> dict[str, Any]:
         <= 0.0
     ):
         raise ValueError("triangulation.max_reprojection_error_px must be positive")
+    if _finite_number(triangulation.get("score_error_scale_px", 12.0), "triangulation.score_error_scale_px") <= 0.0:
+        raise ValueError("triangulation.score_error_scale_px must be positive")
     quality = _finite_number(
         triangulation.get("min_triangulation_score", 0.20), "triangulation.min_triangulation_score"
     )

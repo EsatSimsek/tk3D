@@ -20,6 +20,7 @@ import numpy as np
 from scipy.optimize import least_squares
 
 from src.data_structures import CameraCalibration
+from src.pixel_limits import focal_ratio
 
 REFINED_CALIBRATION_MODE = "zed_fusion_multiview_keypoint_refined"
 REFINEMENT_ALGORITHM = "tk3d_two_view_relative_rotation_refinement_v1"
@@ -165,7 +166,8 @@ def calibration_consistency_report(
 
     Points are undistorted to pixel coordinates first, so the check also applies
     to calibrations with lens distortion. A pair fails when the absolute signed
-    median exceeds the limit; a pair with too few correspondences is reported as
+    median exceeds the limit. The distance is one in the second camera's image, so
+    the limit is that of the second camera's focal length (``pixel_limits``). A pair with too few correspondences is reported as
     not evaluated and does not fail the run.
     """
     from src.triangulation import undistort_point
@@ -198,8 +200,11 @@ def calibration_consistency_report(
                 if a_points else np.empty(0)
             )
             evaluated = summary["count"] >= min_correspondences
-            passed = (not evaluated) or abs(summary["signed_median_px"]) <= max_abs_signed_median_px
-            pairs.append({"cameras": [first, second], "evaluated": evaluated, "passed": passed, **summary})
+            limit_px = max_abs_signed_median_px * focal_ratio(calibrations[second])
+            passed = (not evaluated) or abs(summary["signed_median_px"]) <= limit_px
+            pairs.append(
+                {"cameras": [first, second], "evaluated": evaluated, "passed": passed, "limit_px": limit_px, **summary}
+            )
     return {
         "algorithm": "tk3d_two_view_signed_epipolar_bias_v1",
         "min_keypoint_score": min_keypoint_score,

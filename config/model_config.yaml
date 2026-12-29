@@ -47,7 +47,11 @@ triangulation:
   min_views: 2
   min_keypoint_score: 0.30
   min_triangulation_score: 0.20
+  # Pixels of a camera with the reference focal length (src/pixel_limits.py, AD-102): a phone with a focal length
+  # 1.4 times as long gets 35 and 17. The same holds for the global optimization and the calibration check.
   max_reprojection_error_px: 25.0
+  # A joint's score falls to 37 % of its value at this error; with min_triangulation_score it decides the coverage.
+  score_error_scale_px: 12.0
   max_hypotheses: 16
 
 zed_depth_fusion:
@@ -147,5 +151,5 @@ reliability:
 # 1.9 px noise median; 3 px separates the two. Unvalidated engineering default.
 calibration_consistency:
   min_keypoint_score: 0.80
-  max_abs_signed_epipolar_median_px: 3.0
+  max_abs_signed_epipolar_median_px: 3.0  # at the reference focal length (src/pixel_limits.py)
   min_correspondences: 200

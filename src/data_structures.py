@@ -152,6 +152,8 @@ class TriangulatedPose3D:
     keypoints_3d_world: np.ndarray
     triangulation_score: np.ndarray
     reprojection_error: np.ndarray
+    # The same error as a camera with the reference focal length would show it; limits are compared with this one.
+    reference_error: np.ndarray
     used_cameras: np.ndarray
 
     def __post_init__(self) -> None:
@@ -164,6 +166,7 @@ class TriangulatedPose3D:
         self.reprojection_error = _as_shape(
             self.reprojection_error, (COCO_WHOLEBODY_KEYPOINTS,), "reprojection_error"
         )
+        self.reference_error = _as_shape(self.reference_error, (COCO_WHOLEBODY_KEYPOINTS,), "reference_error")
         self.used_cameras = _as_shape(self.used_cameras, (COCO_WHOLEBODY_KEYPOINTS,), "used_cameras")
 
 

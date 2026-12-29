@@ -436,13 +436,16 @@ def _check_performance(
     limits = consistency_limits(yaml.safe_load((ROOT / args.model_config).read_text(encoding="utf-8")))
     consistency = calibration_consistency_report(poses_at_common_times(tracks[0], offsets), cameras, **limits)
     report |= {"checked_sec": part, "calibration_consistency": consistency}
-    shifted = {tuple(pair["cameras"]): abs(pair["signed_median_px"]) for pair in consistency["pairs"] if not pair["passed"]}
+    shifted = {tuple(pair["cameras"]): pair for pair in consistency["pairs"] if not pair["passed"]}
     if not shifted:
         return report, None
-    listing = ", ".join(f"{first}-{second} {px:.1f} piksel" for (first, second), px in shifted.items())
+    listing = ", ".join(
+        f"{first}-{second} {abs(pair['signed_median_px']):.1f} piksel, sınır {pair['limit_px']:.1f}"
+        for (first, second), pair in shifted.items()
+    )
     return report, (
-        f"UYARI: Telefonlar poomsae'nin sonunda tahtadaki yerlerine tam uymuyor ({listing}; sınır "
-        f"{limits['max_abs_signed_median_px']:g}). Şüpheli telefon: {' ya da '.join(suspected_cameras(shifted))}. "
+        f"UYARI: Telefonlar poomsae'nin sonunda tahtadaki yerlerine tam uymuyor ({listing}). "
+        f"Şüpheli telefon: {' ya da '.join(suspected_cameras(shifted))}. "
         "Birkaç santimetre oynamış olabilir; 3B adımı bu kaydı reddedebilir."
     )
 

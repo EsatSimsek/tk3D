@@ -12,6 +12,7 @@ from .data_structures import (
     CameraCalibration,
     PersonPose2D,
 )
+from .pixel_limits import focal_ratio, reference_projection
 from .triangulation import undistort_point
 
 
@@ -94,6 +95,8 @@ class GlobalPoseOptimizationResult:
     valid_mask: np.ndarray
     provenance: np.ndarray
     body_reprojection_error_px: np.ndarray
+    # The same as a camera with the reference focal length would show it.
+    body_reference_error_px: np.ndarray
     camera_weights: dict[str, float]
     report: dict[str, Any]
     applied: bool
@@ -108,6 +111,8 @@ class _Observations:
     projection: np.ndarray
     base_weight: np.ndarray
     camera_ids: tuple[str, ...]
+    # Points and projections above are those of the reference focal length; times this they are the camera's own.
+    camera_ratio: np.ndarray
 
 
 @dataclass(slots=True)
@@ -524,6 +529,7 @@ def optimize_body_sequence(
     optimized_body = problem.unpack(x)
     before_errors, before_by_observation = _observation_errors(problem, problem.seed)
     after_errors, after_by_observation = _observation_errors(problem, optimized_body)
+    own_pixels = observations.camera_ratio[observations.camera]
     correction = np.linalg.norm(optimized_body[body_observed] - body_seed[body_observed], axis=1)
     before_metrics = _quality_metrics(problem.seed, body_observed, before_errors, reference_lengths, timestamps)
     # The gate compares the same observed points before and after; interpolated
@@ -579,6 +585,7 @@ def optimize_body_sequence(
             output,
             output_valid,
             provenance,
+            _mean_error_by_body_point(problem, before_by_observation * own_pixels),
             _mean_error_by_body_point(problem, before_by_observation),
             report["camera_weights"],
             report,
@@ -588,12 +595,12 @@ def optimize_body_sequence(
     output[:, :body_count] = optimized_body
     output_valid[:, :body_count] = body_active
     provenance[:, :body_count] = body_provenance
-    body_errors = _mean_error_by_body_point(problem, after_by_observation)
     return GlobalPoseOptimizationResult(
         output,
         output_valid,
         provenance,
-        body_errors,
+        _mean_error_by_body_point(problem, after_by_observation * own_pixels),
+        _mean_error_by_body_point(problem, after_by_observation),
         report["camera_weights"],
         report,
         True,
@@ -646,7 +653,7 @@ def _disabled_result(
     }
     if extra:
         report.update(extra)
-    return GlobalPoseOptimizationResult(points, valid, provenance, body_error, {}, report, False)
+    return GlobalPoseOptimizationResult(points, valid, provenance, body_error, body_error.copy(), {}, report, False)
 
 
 def _seed_short_gaps(
@@ -683,6 +690,8 @@ def _collect_observations(
 ) -> _Observations:
     camera_ids = tuple(sorted(calibrations))
     camera_lookup = {camera_id: index for index, camera_id in enumerate(camera_ids)}
+    ratios = [focal_ratio(calibrations[camera_id]) for camera_id in camera_ids]
+    reference_projections = [reference_projection(calibrations[camera_id]) for camera_id in camera_ids]
     frames: list[int] = []
     joints: list[int] = []
     cameras: list[int] = []
@@ -711,8 +720,8 @@ def _collect_observations(
                 frames.append(array_frame)
                 joints.append(joint)
                 cameras.append(camera_index)
-                xy.append(point)
-                projections.append(np.asarray(calibration.projection_matrix, dtype=float))
+                xy.append(point / ratios[camera_index])
+                projections.append(reference_projections[camera_index])
                 weights.append(float(np.clip(score, 0.0, 1.0)) ** 2)
     return _Observations(
         frame=np.asarray(frames, dtype=int),
@@ -722,6 +731,7 @@ def _collect_observations(
         projection=np.asarray(projections, dtype=float).reshape(-1, 3, 4),
         base_weight=np.asarray(weights, dtype=float),
         camera_ids=camera_ids,
+        camera_ratio=np.asarray(ratios, dtype=float),
     )
 
 

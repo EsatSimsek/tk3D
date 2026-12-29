@@ -37,6 +37,7 @@ from src.exporter import _json_ready
 from src.multiview_pose_optimization import optimization_config_from_mapping, optimize_body_sequence
 from src.multiview_sync import align_poses_to_timeline
 from src.frame_windows import frames_at_rate
+from src.pixel_limits import REFERENCE_ERROR_KEY
 from src.pose2d_stabilization import Pose2DStabilizationConfig, stabilize_pose2d_sequence
 from src.pose3d_stability import pose3d_stability_metrics
 from src.pose_reliability import filter_unreliable_pose
@@ -120,6 +121,7 @@ class ReplayContext:
     min_views: int
     min_keypoint_score: float
     max_reprojection_error_px: float
+    score_error_scale_px: float
     max_hypotheses: int
     min_triangulation_score: float
     global_optimization: Any
@@ -171,6 +173,7 @@ def load_replay_context(run_root: str | Path, pose_payload: dict[str, Any]) -> R
         min_views=int(triangulation.get("min_views", 2)),
         min_keypoint_score=float(triangulation.get("min_keypoint_score", 0.30)),
         max_reprojection_error_px=float(triangulation.get("max_reprojection_error_px", 25.0)),
+        score_error_scale_px=float(triangulation.get("score_error_scale_px", 12.0)),
         max_hypotheses=int(triangulation.get("max_hypotheses", 16)),
         min_triangulation_score=float(triangulation.get("min_triangulation_score", 0.20)),
         global_optimization=optimization,
@@ -470,6 +473,7 @@ def replay_3d(
             min_keypoint_score=context.min_keypoint_score,
             max_reprojection_error_px=context.max_reprojection_error_px,
             max_hypotheses=context.max_hypotheses,
+            score_error_scale_px=context.score_error_scale_px,
         )
         for frame in frames
     ]
@@ -480,8 +484,8 @@ def replay_3d(
     arrays["keypoints_3d_world"] = transform_points(arrays["keypoints_3d_world"], context.source_to_analysis)
     triangulated_analysis = arrays["keypoints_3d_world"].copy()
     accepted = (
-        np.isfinite(arrays["reprojection_error"])
-        & (arrays["reprojection_error"] <= context.max_reprojection_error_px)
+        np.isfinite(arrays[REFERENCE_ERROR_KEY])
+        & (arrays[REFERENCE_ERROR_KEY] <= context.max_reprojection_error_px)
         & (arrays["triangulation_score"] >= context.min_triangulation_score)
         & (arrays["used_cameras"] >= context.min_views)
     )
@@ -521,10 +525,11 @@ def replay_3d(
     arrays["keypoints_3d_world"] = optimization.keypoints_3d
     body = min(BODY_JOINT_COUNT, arrays["keypoints_3d_world"].shape[1])
     accepted[:, :body] = optimization.valid_mask[:, :body]
-    optimized_error = optimization.body_reprojection_error_px
-    arrays["reprojection_error"][:, :body] = np.where(
-        np.isfinite(optimized_error), optimized_error, arrays["reprojection_error"][:, :body],
-    )
+    for name, optimized_error in (
+        ("reprojection_error", optimization.body_reprojection_error_px),
+        (REFERENCE_ERROR_KEY, optimization.body_reference_error_px),
+    ):
+        arrays[name][:, :body] = np.where(np.isfinite(optimized_error), optimized_error, arrays[name][:, :body])
     settings = context.reliability
     reliability = filter_unreliable_pose(
         arrays["keypoints_3d_world"], accepted, context.timestamps_sec, confidence=arrays["triangulation_score"],
@@ -551,6 +556,7 @@ def replay_3d(
         "keypoints_3d_world": final,
         "triangulation_score": arrays["triangulation_score"],
         "reprojection_error": arrays["reprojection_error"],
+        REFERENCE_ERROR_KEY: arrays[REFERENCE_ERROR_KEY],
         "used_cameras": arrays["used_cameras"],
         "reliability_valid_mask": reliability.valid_mask,
         "reliability_rejection_reasons": reliability.rejection_reasons,

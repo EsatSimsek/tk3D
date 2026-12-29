@@ -243,7 +243,8 @@ başarılı `latest_run.json` değiştirilmez. `stride > 1` yalnız inference
 Her 3B koşu, yüksek güvenli 2B noktaların işaretli epipolar sapmasını ölçer
 (`run_quality_report.json` → `calibration_consistency`). Kalibrasyon kayıttan
 sonra kameralar oynatılarak alınmışsa noktalar hep aynı yönde sapar; mutlak
-medyan 3 pikseli aşarsa koşu `failed` olur ve `latest` değişmez.
+medyan 3 pikseli aşarsa koşu `failed` olur ve `latest` değişmez. Bu 3 piksel, odağı
+961,5 piksel olan kamera içindir; her çiftin kendi sınırı raporda `limit_px`tir (1080p telefonda yaklaşık 4,3).
 
 Bu durumda doğru çözüm kameraları oynatmadan kalibrasyonu yenilemektir. Eski
 bir kayıt için kameralardan birinin yönelimi kaydın kendi noktalarından yeniden
@@ -302,7 +303,7 @@ Set-Location "$env:USERPROFILE\Desktop\tk3D"
 | Sabitleme | Video sabitleme, "aksiyon" ve "gelişmiş sabitleme" kapalı; otomatik kadraj kapalı; telefon sehpada | Sabitleme görüntüyü kare kare kaydırır |
 | HDR | HDR ve Dolby Vision kapalı | Program renkleri dönüştürmez, görüntü soluk okunur; poza etkisi ölçülmedi |
 | Odak ve pozlama | Sporcunun duracağı yere basılı tutup kilitleyin (AE/AF kilidi); sonra ekrana dokunmayın | Odak değişince lens ölçüsü de değişir |
-| Çözünürlük | Dördünde de **1080p**; 4K değil | Bazı sınırlar pikselle tanımlıdır; 4K çok yer ve süre ister |
+| Çözünürlük | Dördünde de **1080p**; 4K değil | 3B adımının piksel sınırları her telefonun odağına göre ayarlanır, farklı telefonlar karışabilir. 4K çok yer ve süre ister, 4K kayıtla denenmedi |
 | Kare hızı | Dördü de destekliyorsa **1080p 60**; biri bile desteklemiyorsa **hepsi 1080p 30**. "Otomatik FPS" kapalı, ağır çekim yok | 30 karede hareketlerin bitiş anı ve bazı uyarılar daha az güvenilir. Karışık çekilirse analiz en yavaş telefonun hızına iner |
 | Yön | **Yatay** | Sporcu yana adım atınca kadrajda kalır |
 | Işık | Aydınlık salon ya da gündüz; ışık yukarıdan gelsin, hiçbir telefon doğrudan pencereye bakmasın | Az ışıkta hızlı el ve ayak bulanık çıkar |

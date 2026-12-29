@@ -76,6 +76,7 @@ from src.pose2d_stabilization import (
     pose2d_stability_metrics,
     stabilize_pose2d_sequence,
 )
+from src.pixel_limits import REFERENCE_ERROR_KEY, limits_report
 from src.pose3d_stability import pose3d_stability_metrics
 from src.pose3d_html_viewer import write_pose3d_html_viewer
 from src.pose_reliability import filter_unreliable_pose
@@ -576,6 +577,7 @@ def _execute_multiview_pose(
         min_keypoint_score=min_keypoint_score,
         max_reprojection_error_px=float(model_config["triangulation"].get("max_reprojection_error_px", 25.0)),
         max_hypotheses=int(model_config["triangulation"].get("max_hypotheses", 16)),
+        score_error_scale_px=float(model_config["triangulation"].get("score_error_scale_px", 12.0)),
     )
     if profiler is not None:
         profiler.record("triangulation", time.perf_counter() - triangulation_started)
@@ -649,6 +651,7 @@ def _execute_multiview_pose(
                 model_config["triangulation"].get("max_reprojection_error_px", 25.0)
             ),
             max_hypotheses=int(model_config["triangulation"].get("max_hypotheses", 16)),
+            score_error_scale_px=float(model_config["triangulation"].get("score_error_scale_px", 12.0)),
         )
         feedback_gate = _feedback_triangulation_gate(
             initial_triangulated,
@@ -689,11 +692,11 @@ def _execute_multiview_pose(
     arrays = stack_triangulated(triangulated)
     arrays["keypoints_3d_world"] = transform_points(arrays["keypoints_3d_world"], source_to_analysis)
     triangulated_3d_analysis = arrays["keypoints_3d_world"].copy()
-    max_error = float(model_config["triangulation"].get("max_reprojection_error_px", 25.0))
+    max_error = float(model_config["triangulation"].get("max_reprojection_error_px", 25.0))  # at the reference focal length
     min_quality = float(model_config["triangulation"].get("min_triangulation_score", 0.20))
     accepted = (
-        np.isfinite(arrays["reprojection_error"])
-        & (arrays["reprojection_error"] <= max_error)
+        np.isfinite(arrays[REFERENCE_ERROR_KEY])
+        & (arrays[REFERENCE_ERROR_KEY] <= max_error)
         & (arrays["triangulation_score"] >= min_quality)
         & (arrays["used_cameras"] >= min_views)
     )
@@ -809,12 +812,13 @@ def _execute_multiview_pose(
     arrays["keypoints_3d_world"] = global_optimization.keypoints_3d
     body_count = min(17, arrays["keypoints_3d_world"].shape[1])
     accepted[:, :body_count] = global_optimization.valid_mask[:, :body_count]
-    optimized_body_error = global_optimization.body_reprojection_error_px
-    arrays["reprojection_error"][:, :body_count] = np.where(
-        np.isfinite(optimized_body_error),
-        optimized_body_error,
-        arrays["reprojection_error"][:, :body_count],
-    )
+    for name, optimized_body_error in (
+        ("reprojection_error", global_optimization.body_reprojection_error_px),
+        (REFERENCE_ERROR_KEY, global_optimization.body_reference_error_px),
+    ):
+        arrays[name][:, :body_count] = np.where(
+            np.isfinite(optimized_body_error), optimized_body_error, arrays[name][:, :body_count]
+        )
     reliability_started = time.perf_counter() if profiler is not None else 0.0
     reliability_config = model_config.get("reliability", {})
     reliability = filter_unreliable_pose(
@@ -1011,6 +1015,7 @@ def _execute_multiview_pose(
             "keypoints_3d_world": arrays["keypoints_3d_world"],
             "triangulation_score": arrays["triangulation_score"],
             "reprojection_error": arrays["reprojection_error"],
+            REFERENCE_ERROR_KEY: arrays[REFERENCE_ERROR_KEY],
             "used_cameras": arrays["used_cameras"],
             "reliability_valid_mask": reliability.valid_mask,
             "reliability_rejection_reasons": reliability.rejection_reasons,
@@ -1088,6 +1093,7 @@ def _execute_multiview_pose(
             "temporally_recovered_body17_ratio": recovered_body_ratio,
             "mean_reprojection_error_px": mean_reprojection_error,
             "max_reprojection_error_px": max_error,
+            "pixel_limits": limits_report(selected_calibrations),
             "observed_valid_body17_ratio": observed_valid_body_ratio,
             "quality_checks": quality_checks,
             "reprojection_error_distribution": reprojection_distribution,
@@ -1726,6 +1732,7 @@ def _triangulate_sampled_poses(
     min_keypoint_score: float,
     max_reprojection_error_px: float,
     max_hypotheses: int,
+    score_error_scale_px: float,
 ) -> list:
     return triangulate_frames(
         [(int(frame_idx), poses_by_frame[int(frame_idx)]) for frame_idx in global_frame_indices],
@@ -1734,6 +1741,7 @@ def _triangulate_sampled_poses(
         min_keypoint_score=min_keypoint_score,
         max_reprojection_error_px=max_reprojection_error_px,
         max_hypotheses=max_hypotheses,
+        score_error_scale_px=score_error_scale_px,
     )
 
 
@@ -2042,7 +2050,7 @@ def _repeat_arrays_for_video(arrays: dict[str, np.ndarray], repeats: list[int]) 
             if key == "used_cameras"
             else _interpolate_array_for_video(value, repeats)
         )
-        if key in {"keypoints_3d_world", "triangulation_score", "reprojection_error", "used_cameras"}
+        if key in {"keypoints_3d_world", "triangulation_score", "reprojection_error", REFERENCE_ERROR_KEY, "used_cameras"}
         else value
         for key, value in arrays.items()
     }

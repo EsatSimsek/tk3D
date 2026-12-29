@@ -8,6 +8,7 @@ from itertools import combinations
 import numpy as np
 
 from .data_structures import COCO_WHOLEBODY_KEYPOINTS, CameraCalibration, PersonPose2D, TriangulatedPose3D
+from .pixel_limits import REFERENCE_ERROR_KEY, focal_ratio, reference_projection
 
 
 def triangulate_frame(
@@ -18,7 +19,9 @@ def triangulate_frame(
     min_keypoint_score: float = 0.0,
     max_reprojection_error_px: float = 25.0,
     max_hypotheses: int = 16,
+    score_error_scale_px: float = 12.0,
 ) -> TriangulatedPose3D:
+    """All joints of one instant. Pixel limits hold for the reference focal length of ``pixel_limits``."""
     if min_views < 2:
         raise ValueError("min_views must be at least 2")
     if not np.isfinite(min_keypoint_score) or not 0.0 <= min_keypoint_score <= 1.0:
@@ -27,9 +30,14 @@ def triangulate_frame(
         raise ValueError("max_reprojection_error_px must be finite and positive")
     if max_hypotheses < 1:
         raise ValueError("max_hypotheses must be positive")
+    if not np.isfinite(score_error_scale_px) or score_error_scale_px <= 0:
+        raise ValueError("score_error_scale_px must be finite and positive")
+    ratios = {camera_id: focal_ratio(calibrations[camera_id]) for camera_id in poses_by_camera if camera_id in calibrations}
+    projections = {camera_id: reference_projection(calibrations[camera_id]) for camera_id in ratios}
     keypoints_3d = np.full((COCO_WHOLEBODY_KEYPOINTS, 3), np.nan, dtype=float)
     triangulation_score = np.zeros(COCO_WHOLEBODY_KEYPOINTS, dtype=float)
     reprojection_error = np.full(COCO_WHOLEBODY_KEYPOINTS, np.nan, dtype=float)
+    reference_error = np.full(COCO_WHOLEBODY_KEYPOINTS, np.nan, dtype=float)
     used_cameras = np.zeros(COCO_WHOLEBODY_KEYPOINTS, dtype=int)
 
     for joint_idx in range(COCO_WHOLEBODY_KEYPOINTS):
@@ -38,6 +46,7 @@ def triangulate_frame(
         pixel_projection_mats: list[np.ndarray] = []
         normalized_projection_mats: list[np.ndarray] = []
         scores: list[float] = []
+        point_ratios: list[float] = []
 
         for camera_id, pose in poses_by_camera.items():
             if camera_id not in calibrations or not pose.valid_mask[joint_idx]:
@@ -51,9 +60,10 @@ def triangulate_frame(
             normalized_point = undistort_point(point, calibration, pixel_coordinates=False)
             if not np.all(np.isfinite(pixel_point)) or not np.all(np.isfinite(normalized_point)):
                 continue
-            pixel_points_2d.append(pixel_point.astype(float))
+            pixel_points_2d.append(pixel_point.astype(float) / ratios[camera_id])
             normalized_points_2d.append(normalized_point.astype(float))
-            pixel_projection_mats.append(calibration.projection_matrix.astype(float))
+            pixel_projection_mats.append(projections[camera_id])
+            point_ratios.append(ratios[camera_id])
             normalized_projection_mats.append(normalized_projection_matrix(calibration))
             scores.append(float(np.clip(score, 0.0, 1.0)))
 
@@ -76,12 +86,18 @@ def triangulate_frame(
 
         keypoints_3d[joint_idx] = point_3d
         used_cameras[joint_idx] = len(inlier_indices)
-        reprojection_error[joint_idx] = inlier_error
+        reference_error[joint_idx] = inlier_error
+        if all(ratio == 1.0 for ratio in point_ratios):
+            reprojection_error[joint_idx] = inlier_error
+        else:
+            errors = reprojection_errors(point_3d, pixel_points_2d, pixel_projection_mats) * np.array(point_ratios)
+            reprojection_error[joint_idx] = float(np.mean(errors[inlier_indices]))
         triangulation_score[joint_idx] = triangulation_quality_score(
             scores=[scores[index] for index in inlier_indices],
-            reprojection_error_px=reprojection_error[joint_idx],
+            reprojection_error_px=reference_error[joint_idx],
             used_views=len(inlier_indices),
             conditioning_score=conditioning_score,
+            reprojection_tolerance_px=score_error_scale_px,
         )
 
     return TriangulatedPose3D(
@@ -89,6 +105,7 @@ def triangulate_frame(
         keypoints_3d_world=keypoints_3d,
         triangulation_score=triangulation_score,
         reprojection_error=reprojection_error,
+        reference_error=reference_error,
         used_cameras=used_cameras,
     )
 
@@ -435,6 +452,7 @@ def stack_triangulated(poses: list[TriangulatedPose3D]) -> dict[str, np.ndarray]
             "keypoints_3d_world": np.empty((0, COCO_WHOLEBODY_KEYPOINTS, 3), dtype=float),
             "triangulation_score": np.empty((0, COCO_WHOLEBODY_KEYPOINTS), dtype=float),
             "reprojection_error": np.empty((0, COCO_WHOLEBODY_KEYPOINTS), dtype=float),
+            REFERENCE_ERROR_KEY: np.empty((0, COCO_WHOLEBODY_KEYPOINTS), dtype=float),
             "used_cameras": np.empty((0, COCO_WHOLEBODY_KEYPOINTS), dtype=int),
         }
     return {
@@ -442,5 +460,6 @@ def stack_triangulated(poses: list[TriangulatedPose3D]) -> dict[str, np.ndarray]
         "keypoints_3d_world": np.stack([pose.keypoints_3d_world for pose in poses], axis=0),
         "triangulation_score": np.stack([pose.triangulation_score for pose in poses], axis=0),
         "reprojection_error": np.stack([pose.reprojection_error for pose in poses], axis=0),
+        REFERENCE_ERROR_KEY: np.stack([pose.reference_error for pose in poses], axis=0),
         "used_cameras": np.stack([pose.used_cameras for pose in poses], axis=0),
     }
