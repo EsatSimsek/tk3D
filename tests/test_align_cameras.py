@@ -10,6 +10,7 @@ import pytest
 
 from scripts import align_cameras
 from src.camera_calibration import MultiviewCalibration, load_calibration_bundle
+from src.refusals import Refusal
 from src.start_time_offsets import VideoClockError
 from src.synchronized_clips import DiskFullError, VideoHeader, video_header
 from src.video_io import load_session
@@ -21,13 +22,13 @@ UP = np.eye(4)
 def _command(
     tmp_path: Path, monkeypatch, raises: tuple[float, ...] = (15.0,), swap: bool = False, error: str = "",
     found: bool = True, wrong_clock: bool = False, later: dict | None = None,
-    full_disk: bool = False, board_sec: float | None = 20.0,
+    full_disk: bool = False, board_sec: float | None = 20.0, stops: dict[str, float] | None = None,
 ) -> tuple:  # fmt: skip
     """The command with stored athlete readings and a finished board calibration of the simulated phones."""
     folder = tmp_path / "Taegeuk çekimi 1"
     folder.mkdir()
     for name in PHONES:
-        (folder / f"{name}.MP4").write_bytes(b"")
+        (folder / f"{name}.MP4").write_bytes(name.encode())
     (folder / "notlar.txt").write_text("video değil", encoding="utf-8")
     asked = []
     clips = []
@@ -45,7 +46,7 @@ def _command(
         report = {"multiview_rms_px": 0.4, "floor": {"boards": 3, "height_difference_mm": 1.0}, "last_board_sec": 30.0}
         return MultiviewCalibration(list(cameras.values()), report, UP)
 
-    def write_clips(session, offsets, window, directory):
+    def write_clips(session, offsets, window, directory, frame_times):
         if full_disk:
             raise DiskFullError("The clips may need 72 GB and only 20 GB are free")
         directory.mkdir()
@@ -66,9 +67,10 @@ def _command(
         return [{camera.camera_id: None for camera in session.cameras}]
 
     def find(tracks, offsets, earliest):
-        if not found:
-            raise ValueError("The start and end of the performance were not found")
         assert earliest == 30.0
+        until = min((stops or {}).get(name, 90.0) + offsets[name] for name in tracks)
+        if not found or until < 71.1:
+            raise Refusal("performance_not_found", "not found", after_sec=earliest, times=int(found))
         return (41.0, 71.0), [(40.0, 43.0), (70.0, 72.0)]
 
     def refuse_clock(*_args):
@@ -80,7 +82,7 @@ def _command(
     monkeypatch.setattr(align_cameras, "video_fps", lambda path: 30.0)
     monkeypatch.setattr(align_cameras, "video_header", lambda path: VideoHeader(30.0, 1920, 1080, 2700))
     monkeypatch.setattr(align_cameras, "first_board_sec", lambda path, pattern, interval: board_sec)
-    monkeypatch.setattr(align_cameras, "video_frame_times", lambda path: np.arange(0.0, 90.0, 0.1))
+    monkeypatch.setattr(align_cameras, "read_recording", lambda path: _recording(path, **(stops or {})))
     monkeypatch.setattr(align_cameras, "write_synchronized_clips", write_clips)
     monkeypatch.setattr(align_cameras, "read_poses", read_poses)
     monkeypatch.setattr(align_cameras, "save_poses", lambda path, parts: None)
@@ -90,6 +92,13 @@ def _command(
         "--output-root", str(tmp_path / "out"), "--run-id", "r1",
     ])  # fmt: skip
     return asked, clips
+
+
+def _recording(path: Path, seconds: float = 90.0, **stops: float) -> dict[str, np.ndarray]:
+    """Images until this second of the phone's own video; every phone looks at another place."""
+    view = np.random.default_rng(list(PHONES).index(path.stem)).integers(0, 255, (64, 64), np.uint8)
+    times = np.arange(0.0, stops.get(path.stem, seconds) + 0.05, 0.1)
+    return {"times": times, "size": np.array([1920, 1080]), "first_view": view, "last_view": view[::-1]}
 
 
 def _root(tmp_path: Path) -> Path:
@@ -195,9 +204,75 @@ def test_a_video_that_cannot_be_opened_is_named_before_anything_slow(tmp_path, m
 
 def test_a_board_left_in_view_until_the_end_is_named(tmp_path, monkeypatch) -> None:
     _command(tmp_path, monkeypatch)
-    monkeypatch.setattr(align_cameras, "video_frame_times", lambda path: np.arange(0.0, 25.0, 0.1))
-    with pytest.raises(SystemExit, match="board was still seen at 30.0 s"):
+    monkeypatch.setattr(align_cameras, "read_recording", lambda path: _recording(path, 25.0))
+    with pytest.raises(SystemExit, match="Tahta kaydın sonuna kadar görünüyor: en son 30.0. saniyede"):
         align_cameras.main()
+
+
+def _own(name: str, seconds: float) -> float:
+    """A second of the first phone's video on the clock of this phone's video."""
+    return seconds - (PHONES[name][3] - PHONES["p1"][3])
+
+
+@pytest.mark.parametrize(
+    ("stops", "told", "searches"),
+    [
+        # The start and the end are looked for in p1 and p2; the others must have them too.
+        ({"p3": 60.0}, "p3 kaydı 60.0. saniyede bitiyor .10.5 saniye eksik.. Poomsae'nin son hareketi 70.0. saniyede", 1),
+        ({"p3": 60.0, "p4": 70.2}, "p3 kaydı 60.0. .*eksik.; p4 kaydı 70.2. saniyede bitiyor .0.3 saniye eksik.", 1),
+        # When one of these two stopped, two that went on tell where the end was.
+        ({"p1": 60.0}, "p1 kaydı 60.0. saniyede bitiyor .10.5 saniye eksik.", 2),
+        ({"p1": 60.0, "p3": 62.0}, "p1 kaydı 60.0.*p3 kaydı 62.0", 2),
+        ({"p4": 33.0}, "p4 kaydı 33.0. saniyede bitiyor. Tahta en son 30.0. saniyede görüldü", 0),
+        # Only one phone went on, so where the end was stays unknown.
+        ({"p1": 60.0, "p2": 60.4, "p3": 60.8}, "p1 kaydı 60.0.*p2 kaydı 60.4.*p3 kaydı 60.8.*öbür telefonlar 35.2 saniye daha", 1),
+    ],
+)
+def test_a_phone_that_stopped_early_is_named_and_not_the_athlete_blamed(tmp_path, monkeypatch, stops, told, searches) -> None:
+    asked, clips = _command(tmp_path, monkeypatch, stops={name: _own(name, seconds) for name, seconds in stops.items()})
+    with pytest.raises(SystemExit, match=f"Neden: {told}(.|\n)*Sporcunun duruşunda sorun yok; bu telefonun videosu erken") as refused:
+        align_cameras.main()
+    assert "kıpırdamadan" not in str(refused.value).split("Ne yapmalı")[1]
+    assert len(asked) == 1 + searches and not clips, "nothing is cut, and nothing more is read than was needed"
+
+
+def test_a_shorter_rest_at_the_end_is_only_a_warning(tmp_path, monkeypatch, capsys) -> None:
+    """The last movement ends at 70.0; p4 stops at 70.8, before the 71.0 that would be cut."""
+    _, clips = _command(tmp_path, monkeypatch, stops={"p4": _own("p4", 70.8)})
+    align_cameras.main()
+    assert clips[0][2] == (41.0, pytest.approx(70.8, abs=0.06))
+    assert "UYARI: Baştaki ya da sondaki duruş bütün telefonlarda tam değil (p4 0.2 sn eksik)" in capsys.readouterr().out
+
+
+def test_given_seconds_that_a_phone_does_not_have_are_refused_before_the_boards(tmp_path, monkeypatch) -> None:
+    asked, _ = _command(tmp_path, monkeypatch, stops={"p2": _own("p2", 70.0)})
+    monkeypatch.setattr(sys, "argv", [*sys.argv, "--performance", "50", "80"])
+    with pytest.raises(SystemExit, match="p2 3.3-70.0. saniyeleri içeriyor .10.0 saniye eksik.(.|\n)*Bütün telefonlarda bulunan saniyeleri"):
+        align_cameras.main()
+    assert not asked
+
+
+def test_the_same_video_twice_is_refused_before_anything_is_read(tmp_path, monkeypatch) -> None:
+    asked, _ = _command(tmp_path, monkeypatch)
+    folder = tmp_path / "Taegeuk çekimi 1"
+    (folder / "p1 - Kopya.mp4").write_bytes((folder / "p1.MP4").read_bytes())
+    monkeypatch.setattr(align_cameras, "read_recording", lambda path: pytest.fail("read"))
+    with pytest.raises(SystemExit, match="Aynı video klasörde iki kez var: p1 - Kopya.mp4, p1.MP4(.|\n)*Kopyayı klasörden çıkarın"):
+        align_cameras.main()
+    assert not asked
+
+
+def test_a_recording_split_into_two_files_is_refused_at_once(tmp_path, monkeypatch) -> None:
+    asked, _ = _command(tmp_path, monkeypatch)
+
+    def split(path: Path) -> dict[str, np.ndarray]:
+        first = _recording(path.with_stem("p2"))
+        return first | {"first_view": first["last_view"] // 2 * 2} if path.stem == "p3" else _recording(path)
+
+    monkeypatch.setattr(align_cameras, "read_recording", split)
+    with pytest.raises(SystemExit, match="p3.MP4, p2.MP4 videosunun bittiği yerden devam ediyor(.|\n)*bölünmüş kaydı birleştirmez"):
+        align_cameras.main()
+    assert not asked
 
 
 def test_seconds_given_by_the_user_are_taken_as_they_are(tmp_path, monkeypatch) -> None:

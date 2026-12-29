@@ -346,7 +346,10 @@ Videoların **asıl dosyalarını** USB kablosuyla ya da dosya olarak aktarın. 
 videonun içindeki kare zamanları bozulabilir. Program başlama farkını el kaldırmanın olduğu bölümde bulur, poomsae'nin son 15 saniyesinde
 bütün telefonlarla yeniden ölçer; fark 30 milisaniyeden çok değiştiyse kaydı reddeder ve şüpheli telefonu yazar. Her telefonun
 videosunu aynı klasöre koyun; dosya adı kamera adı olur. Klasörde telefon başına yalnız bir dosya bulunsun; bölünmüş kayıt
-birleştirilmez. 7,5 cm kareli tahta için:
+birleştirilmez. Komut kopya ve bölünmüş videoyu baştan reddeder. Bir telefon son hareketten önce durduysa kaydı kısaltmaz; durur, hangi telefonda
+kaç saniye eksik olduğunu yazar. Yalnız son bekleyiş kısaysa uyarıp sürer. Telefonları hep son duruştan sonra durdurun: sporcu poomsae'den
+önce iki kez kıpırdamadan durmuş ve alfabetik ilk iki telefondan biri poomsae ortasında kapanmışsa komut yanlış bölümü seçebilir. Yazdığı
+başlangıç ve bitiş saniyelerine bakın. 7,5 cm kareli tahta için:
 
 ```powershell
 Set-Location "$env:USERPROFILE\Desktop\tk3D"

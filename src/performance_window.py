@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from .refusals import Refusal
 from .start_time_offsets import PoseTrack
 
 STEP_SEC = 0.2
@@ -41,9 +42,11 @@ def find_performance(
         if period[1] - period[0] >= _MIN_STILL_SEC:
             periods.append(period)
     if len(periods) < 2 or periods[-1][0] - periods[0][1] < _MIN_PERFORMANCE_SEC:
-        raise ValueError(
+        raise Refusal(
+            "performance_not_found",
             f"The start and end of the performance were not found after {first:.1f} s: the athlete stood still "
-            f"{len(periods)} time(s) in two cameras at once."
+            f"{len(periods)} time(s) in two cameras at once.",
+            after_sec=first, times=len(periods),
         )
     begin, finish = periods[0], periods[-1]
     return (max(begin[0], begin[1] - _KEPT_STILL_SEC), min(finish[1], finish[0] + _KEPT_STILL_SEC)), periods

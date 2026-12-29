@@ -59,6 +59,36 @@ def video_frame_times(video_path: str | Path) -> np.ndarray:
     return np.asarray(times, dtype=float)
 
 
+def read_recording(video_path: str | Path) -> dict[str, np.ndarray]:
+    """The time of every image that can be read, and small grey pictures of the first and the last view."""
+    capture = cv2.VideoCapture(str(video_path))
+    try:
+        if not capture.isOpened():
+            raise FileNotFoundError(f"Could not open video: {video_path}")
+        clock = FrameClock(capture)
+        announced = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
+        times: list[float] = []
+        first = last = None
+        while capture.grab():
+            # Turning an image into a picture is slow, so this is done now and then and for the announced end.
+            if len(times) % 15 == 0 or len(times) >= announced - 2:
+                ok, image = capture.retrieve()
+                if ok:
+                    last = image
+                    first = image if first is None else first
+            times.append(clock.seconds())
+    finally:
+        capture.release()
+    if first is None:
+        raise ValueError(f"The video has no readable image: {video_path}")
+    return {"times": np.asarray(times, dtype=float), "size": np.array(first.shape[1::-1]),
+            "first_view": _small_view(first), "last_view": _small_view(last)}  # fmt: skip
+
+
+def _small_view(image: np.ndarray) -> np.ndarray:
+    return cv2.resize(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), (64, 64), interpolation=cv2.INTER_AREA)
+
+
 def has_constant_rate(times_sec: np.ndarray, header_fps: float) -> bool:
     return bool(np.all(np.abs(times_sec - np.arange(len(times_sec)) / header_fps) <= _ROUNDING_SEC))
 

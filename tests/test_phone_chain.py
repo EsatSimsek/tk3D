@@ -28,6 +28,9 @@ SQUARE_M = 0.08
 BITS = 11
 # Two phones in front of the athlete: angle, and when the second one starts on the clock of the first.
 PHONES = {"sag": (45.0, 0.0), "sol": (-45.0, 1.37)}
+# Two more for the tests with three and four phones; each sees the boards shown to the phone beside it.
+BESIDE = {"arka": ("sag", 53.0, 0.73), "yan": ("sol", -37.0, 0.4)}
+PLACES = PHONES | {name: place for name, (_, *place) in BESIDE.items()}
 DISTANCE_M, HEIGHT_M = 3.2, 1.3
 BOARD = checkerboard_object_points((9, 6), SQUARE_M)
 
@@ -45,7 +48,7 @@ SHORT = 24  # images of the clips that go through the 3D step
 
 def _camera(name: str, turned_deg: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
     """World (z up, athlete at the origin) to camera."""
-    angle = np.radians(PHONES[name][0])
+    angle = np.radians(PLACES[name][0])
     centre = np.array([DISTANCE_M * np.sin(angle), DISTANCE_M * np.cos(angle), HEIGHT_M])
     forward = np.array([0.0, 0.0, 0.7]) - centre
     forward /= np.linalg.norm(forward)
@@ -66,7 +69,11 @@ def _board_pose(name: str, seconds: float) -> tuple[np.ndarray, np.ndarray] | No
     rng = np.random.default_rng(1000 + view)
     centre = np.array([4.0, 2.5, 0.0]) * SQUARE_M
     if 0 <= view < 2 * CLOSE_VIEWS:  # close to one phone, tilted another way every time
-        if list(PHONES)[view // CLOSE_VIEWS] != name:
+        shown_to = list(PHONES)[view // CLOSE_VIEWS]
+        if name in BESIDE and BESIDE[name][0] == shown_to:
+            (turned, place), (theirs, their_place), (ours, our_place) = _board_pose(shown_to, seconds), _camera(shown_to), _camera(name)
+            return ours @ theirs.T @ turned, ours @ theirs.T @ (place - their_place) + our_place
+        if shown_to != name:
             return None
         tilt = cv2.Rodrigues(np.radians(rng.uniform(-32.0, 32.0, 3)))[0]
         place = np.array([rng.uniform(-0.15, 0.15), rng.uniform(-0.05, 0.05), rng.uniform(0.95, 1.25)])
@@ -97,15 +104,15 @@ def _board_texture(cell: int = 24) -> np.ndarray:
     return texture
 
 
-def _write_video(path: Path, name: str) -> None:
+def _write_video(path: Path, name: str, until: float = END) -> None:
     texture = _board_texture()
     outline = np.array([[-2.0, -2.0, 0.0], [10.0, -2.0, 0.0], [10.0, 7.0, 0.0], [-2.0, 7.0, 0.0]]) * SQUARE_M
     source = np.float32([[0, 0], [288, 0], [288, 216], [0, 216]]) - 0.5
     noise = np.random.default_rng(3).integers(-4, 5, (SIZE[1], SIZE[0]), dtype=np.int16)
     writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), FPS, SIZE)
     writer.set(cv2.VIDEOWRITER_PROP_QUALITY, 95)
-    start = PHONES[name][1]
-    for index in range(int((END - start) * FPS)):
+    start = PLACES[name][1]
+    for index in range(int((until - start) * FPS)):
         seconds = index / FPS + start
         image = np.full((SIZE[1], SIZE[0]), 115, np.uint8)
         pose = _board_pose(name, seconds)
@@ -162,11 +169,11 @@ class PaintedNumberReader:
 
     def predict(self, frame: np.ndarray, camera_id: str, frame_idx: int) -> PersonPose2D:
         number = _painted_number(frame)
-        seconds = number / FPS + PHONES[camera_id][1]
+        seconds = number / FPS + PLACES[camera_id][1]
         turned = 0.0
         if self.turned_after and self.turned_after[0] == camera_id and seconds > self.turned_after[1]:
             turned = self.turned_after[2]
-        noise = np.random.default_rng([number, list(PHONES).index(camera_id)]).normal(0.0, 0.3, (133, 2))
+        noise = np.random.default_rng([number, list(PLACES).index(camera_id)]).normal(0.0, 0.3, (133, 2))
         points = _project(*_camera(camera_id, turned), _body(seconds)) + noise
         return PersonPose2D(camera_id, frame_idx, points, np.full(133, 0.9), np.ones(133, dtype=bool))
 
@@ -265,9 +272,9 @@ def test_a_second_attempt_reads_nothing_again_and_gives_the_same_result(aligned,
     second = _align(monkeypatch, phone_videos, aligned.output, run_id="r2")
 
     report = load_json_object(second / "json" / "alignment_report.json")
-    # Two phones: first board, start, boards, floor, later check; and the still search in both.
-    assert [entry["reused"] for entry in aligned.report["readings"]] == [False] * 12
-    assert [entry["reused"] for entry in report["readings"]] == [True] * 12
+    # Two phones: image times, first board, start, boards, floor, later check; and the still search in both.
+    assert [entry["reused"] for entry in aligned.report["readings"]] == [False] * 14
+    assert [entry["reused"] for entry in report["readings"]] == [True] * 14
     _require_same({**report, "readings": 0, "step_seconds": 0}, {**aligned.report, "readings": 0, "step_seconds": 0})
     files = ["session_synced.yaml", "source/session.yaml", *(f"source/{name}.avi" for name in PHONES)]
     for file in files:

@@ -27,8 +27,17 @@ from src.calibration_refinement import calibration_consistency_report, consisten
 from src.camera_calibration import collect_checkerboard_detections, first_board_sec, video_fps
 from src.config_validation import validate_calibration_config
 from src.data_structures import CameraCalibration
-from src.frame_times import video_frame_times
+from src.frame_times import missing_tail_sec, read_recording
 from src.performance_window import find_performance
+from src.phone_recordings import (
+    common_spans,
+    ends,
+    given_performance,
+    refuse_continued_videos,
+    refuse_copies,
+    shared_performance,
+)
+from src.refusals import Refusal, in_turkish
 from src.run_outputs import create_run_output_tree, mark_run_completed, mark_run_failed
 from src.start_time_offsets import (
     CameraMovedError,
@@ -53,6 +62,8 @@ STILL_FPS = 5.0
 # away after the boards show there. On 45 recordings this rate raised no false alarm; 10 a second raised two.
 CHECK_FPS = 15.0
 CHECKED_SEC = 15.0
+# The boards must be gone at least this long before a phone stops, or no poomsae can be in its video.
+MIN_AFTER_BOARD_SEC = 5.0
 # Speeds measured on the RTX 4060 laptop with 1080p videos, only for the time told at the beginning: images a second
 # of the 2D model, of one phone's plain reading and of its clip, and seconds per search for a board, held and on the floor.
 MODEL_SPEED, READING_SPEED, CLIP_SPEED = 3.3, 200.0, 10.0
@@ -65,6 +76,14 @@ ADVICE = {
     "yeniden çekmeden, daha uzun bir süreyle deneyin: --window 0 {longer:.0f}",
     "video": "Bu video açılamıyor ya da eksik kopyalanmış. Telefondaki asıl dosyayı USB kablosuyla yeniden aktarın ve komutu yeniden "
     "çalıştırın.",
+    "copy": "Kopyayı klasörden çıkarın; her telefondan yalnız bir video kalsın. Asıl videoyu silmeyin.",
+    "split": "Program bölünmüş kaydı birleştirmez; telefon başına tek ve kesintisiz bir video gerekir. Aynı telefonla iki kez çektiyseniz "
+    "klasörde yalnız iyi olan kaydı bırakın. Telefon uzun kaydı kendisi bölüyorsa 1080p seçin, kaydı kısa tutup yeniden çekin.",
+    "short": "Sporcunun duruşunda sorun yok; bu telefonun videosu erken bitiyor. Önce videonun tamamının aktarıldığını denetleyin. Tamamsa "
+    "telefon pil, dolu bellek ya da arama yüzünden durmuştur: yeniden çekin ve bütün telefonları son duruştan sonra durdurun. Yeniden "
+    "çekmeden denemek için o videoyu klasörden çıkarın; en az iki telefon kalmalı. (Saniyeler {reference} videosunundur.)",
+    "given": "Bütün telefonlarda bulunan saniyeleri verin; poomsae'nin bir bölümü eksik kalacaksa yeniden çekin. (Saniyeler {reference} "
+    "videosunundur.)",
     "no_board": "Klasöre doğru videoyu koyduğunuzu ve tahtanın iç köşe sayısını denetleyin (--pattern; bir sıradaki kare sayısının bir "
     "eksiğidir). İkisi de doğruysa tahtayı bu telefona da gösterip yeniden çekin.",
     "calibration": "Tahtayı her telefona yakından 15-20 farklı eğimde gösterin. Sonra her komşu telefon çiftinin birlikte "
@@ -91,6 +110,7 @@ class StepFailed(Exception):
     def __init__(self, step: str, cause: Exception) -> None:
         super().__init__(str(cause))
         self.step = step
+        self.reason = in_turkish(cause)
         self.suspects = getattr(cause, "suspects", ())
 
 
@@ -133,7 +153,7 @@ def main() -> None:
             reference=raw_session["cameras"][0]["camera_id"], begin=begin, end=end, longer=2.0 * end
         )
         again = "Aynı videolarla yeniden denerseniz okunmuş bölümler yeniden okunmaz; --window değişirse yalnız ilk adım baştan okunur."
-        raise SystemExit(f"\nHİZALAMA YAPILAMADI.\nNeden: {exc}{suspects}\nNe yapmalı: {advice}\n{again}") from exc
+        raise SystemExit(f"\nHİZALAMA YAPILAMADI.\nNeden: {exc.reason}{suspects}\nNe yapmalı: {advice}\n{again}") from exc
     except (Exception, SystemExit, KeyboardInterrupt) as exc:
         mark_run_failed(paths["root"], raw_session["session_id"], run_id, str(exc))
         raise
@@ -212,7 +232,7 @@ def _run_steps(args, raw_session: dict, paths: dict[str, Path], stored: StoredRe
     print(f"Telefonlar: {', '.join(names)}", flush=True)
 
     steps.begin("videos", "[0/5] Videolar, boş yer ve tahtanın görünüp görünmediği denetleniyor")
-    _check_videos(args, session, paths["root"], stored)
+    frame_times = _check_videos(args, session, paths["root"], stored)
 
     steps.begin("start", "[1/5] Başlama farkları el hareketinden bulunuyor")
     parts = read_poses(
@@ -227,14 +247,23 @@ def _run_steps(args, raw_session: dict, paths: dict[str, Path], stored: StoredRe
     except ValueError as exc:
         raise StepFailed("start", exc) from exc
     report["start_from_movement"] = found
+    spans = common_spans(frame_times, found["offsets_sec"])
+    report["recorded_sec"] = spans
+    print(f"      Telefonların durduğu saniye ({reference} videosuna göre): "
+          + ", ".join(f"{name} {end:.1f}" for name, (_, end) in spans.items()), flush=True)
+    if args.performance:  # known now, and the boards take long
+        _given_performance(args, spans)
 
     steps.begin("calibration", "[2/5] Kameraların yeri, lensi ve yer düzlemi tahtadan bulunuyor")
     draft.write_text(synced_session(session, draft, found["offsets_sec"]), encoding="utf-8")
     session = load_session(draft)
     config = _calibration_config(args, session, reference)
+    board_seen = {}
 
     def check_with_athlete(cameras: list[CameraCalibration], position_report: dict) -> None:
         """Time and place against each other, before the slow search for the floor."""
+        if board_seen and not args.performance:
+            _refuse_stopped_before_poomsae(spans, max(board_seen.values()))
         report["calibration"] = position_report
         try:
             offsets, geometry = refine_offsets_with_calibration(
@@ -250,7 +279,7 @@ def _run_steps(args, raw_session: dict, paths: dict[str, Path], stored: StoredRe
 
     try:
         calibration = calibrate_session(
-            session, config, find_floor=True, read_detections=_stored_board_reader(stored), check_cameras=check_with_athlete
+            session, config, find_floor=True, read_detections=_stored_board_reader(stored, board_seen), check_cameras=check_with_athlete
         )
     except (ValueError, FileNotFoundError) as exc:
         raise StepFailed("calibration", exc) from exc
@@ -260,13 +289,17 @@ def _run_steps(args, raw_session: dict, paths: dict[str, Path], stored: StoredRe
     print("[3/5] Zaman ve yer birbiriyle denetlendi (yer düzlemi aranmadan önce)", flush=True)
 
     steps.begin("performance", "[4/5] Poomsae kısmı bulunuyor ve bütün telefonlarda yeniden denetleniyor")
-    window, report["performance"] = _performance(args, session, offsets, calibration.report["last_board_sec"], paths, stored)
+    spans = report["recorded_sec"] = common_spans(frame_times, offsets)
+    window, report["performance"] = _performance(args, session, offsets, spans, calibration.report["last_board_sec"], paths, stored)
     steps.save()
-    report["later_check"], warning = _check_performance(args, session, offsets, reference, cameras, window, paths, stored)
+    report["later_check"], moved = _check_performance(args, session, offsets, reference, cameras, window, paths, stored)
+    warnings = [text for text in (_shorter_rest(report["performance"]["shorter_rest_sec"]), moved) if text]
 
     steps.begin("clips", "[5/5] Bütün telefonlardan aynı anda başlayan videolar yazılıyor")
     try:
-        clips_session, report["clips"] = write_synchronized_clips(session, offsets, window, paths["root"] / "source")
+        clips_session, report["clips"] = write_synchronized_clips(
+            session, offsets, window, paths["root"] / "source", frame_times
+        )
     except ValueError as exc:
         raise StepFailed("disk" if isinstance(exc, DiskFullError) else "performance", exc) from exc
     steps.end()
@@ -296,19 +329,24 @@ def _run_steps(args, raw_session: dict, paths: dict[str, Path], stored: StoredRe
           f"({clips['frame_count']} kare, {clips['size_bytes'] / 1e9:.1f} GB). Yanlışsa --performance ile verin.")
     profile = f"{session.session_id}_{paths['root'].name}"[-80:].lstrip("_.-").replace(".", "_")
     python = ".\\.venv312\\Scripts\\python.exe"
-    if warning:
+    for warning in warnings:
         print(warning)
     print("Sıradaki komutlar (profil, sonra 3B ve kurallar; ayak boyunu metreyle yazın):")
     print(f'{python} scripts\\create_poomsae_profile.py --session "{clips_session}" --profile-id {profile} --foot-length-m 0.27')
     print(f'{python} -m scripts.run_poomsae_scoring --profile {profile} --process-video --calibration "{cameras_path}"')
 
 
-def _check_videos(args, session, root: Path, stored: StoredReadings) -> None:
-    """What shows soon that an attempt cannot succeed, before the hour that the rest takes.
+def _check_videos(args, session, root: Path, stored: StoredReadings) -> dict[str, np.ndarray]:
+    """What shows soon that an attempt cannot succeed, before the hour that the rest takes. Returns every phone's image times.
 
     A phone that never saw the board is found by reading its video as often as the calibration does, which
     needs many such images. The search ends at the first board, so a good recording costs about a minute.
     """
+    videos = {camera.camera_id: camera.video_path for camera in session.cameras}
+    try:
+        refuse_copies(videos)
+    except Refusal as exc:
+        raise StepFailed("copy", exc) from exc
     headers: dict[str, VideoHeader] = {}
     for camera in session.cameras:
         try:
@@ -340,6 +378,24 @@ def _check_videos(args, session, root: Path, stored: StoredReadings) -> None:
         settings = {"pattern": pattern, "images_per_sec": BOARDS_PER_SEC}
         return len(stored.get("first_board", camera.calibration_video_path, settings, sources, read)["seconds"]) > 0
 
+    def recording(camera) -> dict[str, np.ndarray]:
+        return stored.get("recording", camera.video_path, {}, source_files("src.frame_times"), lambda: read_recording(camera.video_path))
+
+    try:
+        with ThreadPoolExecutor(max_workers=min(len(headers), 4)) as readers:
+            recordings = dict(zip(headers, readers.map(recording, session.cameras), strict=True))
+    except (ValueError, FileNotFoundError) as exc:
+        raise StepFailed("video", exc) from exc
+    frame_times = {name: arrays["times"] for name, arrays in recordings.items()}
+    print("      Video uzunlukları: " + ", ".join(f"{name} {times[-1]:.0f} sn" for name, times in frame_times.items()), flush=True)
+    for name, times in frame_times.items():
+        if (lost := missing_tail_sec(times, headers[name].frame_count, headers[name].fps)) > 1.0:
+            print(f"UYARI: {name} videosunun son {lost:.0f} saniyesi okunamıyor; dosya eksik aktarılmış olabilir.", flush=True)
+    try:
+        refuse_continued_videos(recordings, videos)
+    except Refusal as exc:
+        raise StepFailed("split", exc) from exc
+
     with ThreadPoolExecutor(max_workers=min(len(headers), 4)) as readers:
         shown = dict(zip(headers, readers.map(shows_board, session.cameras), strict=True))
     without = [name for name, seen in shown.items() if not seen]
@@ -347,6 +403,7 @@ def _check_videos(args, session, root: Path, stored: StoredReadings) -> None:
         raise StepFailed(
             "no_board", ValueError(f"No image of the whole video shows a {pattern[0]}x{pattern[1]} board: {', '.join(without)}")
         )
+    return frame_times
 
 
 def _expected_minutes(args, headers: dict[str, VideoHeader]) -> float:
@@ -369,8 +426,8 @@ def _refuse_hidden_athlete(name: str, track) -> None:
         raise StepFailed("start", exc) from exc
 
 
-def _stored_board_reader(stored: StoredReadings):
-    """``collect_checkerboard_detections`` that asks the stored readings first."""
+def _stored_board_reader(stored: StoredReadings, seen_sec: dict[str, float]):
+    """``collect_checkerboard_detections`` that asks the stored readings first; ``seen_sec`` gets each video's last board."""
     sources = source_files("src.camera_calibration")
 
     def detections(video_path, **settings) -> tuple[dict[int, tuple[float, np.ndarray]], tuple[int, int]]:
@@ -384,32 +441,85 @@ def _stored_board_reader(stored: StoredReadings):
             }
 
         arrays = stored.get("boards", Path(video_path), settings, sources, read)
+        if len(arrays["seconds"]):
+            seen_sec[str(video_path)] = float(arrays["seconds"].max())
         rows = zip(arrays["instants"], arrays["seconds"], arrays["corners"], strict=True)
         return {int(i): (float(seconds), corners) for i, seconds, corners in rows}, tuple(int(v) for v in arrays["size"])
 
     return detections
 
 
+def _given_performance(args, spans: dict[str, tuple[float, float]]) -> tuple[float, float]:
+    try:
+        return given_performance(tuple(args.performance), spans)
+    except Refusal as exc:
+        raise StepFailed("given", exc) from exc
+
+
+def _refuse_stopped_before_poomsae(spans: dict[str, tuple[float, float]], board_sec: float) -> None:
+    short = [name for name, (_, end) in spans.items() if end - board_sec < MIN_AFTER_BOARD_SEC]
+    if len(short) == len(spans):  # nobody took the board away
+        raise StepFailed("performance", Refusal(
+            "board_in_view", f"The board was still seen at {board_sec:.1f} s, at the end of the recording", board_sec=board_sec))  # fmt: skip
+    if short:
+        raise StepFailed("short", Refusal(
+            "phone_stopped_before_poomsae", f"Stopped before the poomsae: {', '.join(short)}",
+            phones=ends(short, spans), board_sec=board_sec))  # fmt: skip
+
+
 def _performance(
-    args, session, offsets: dict[str, float], board_gone_sec: float, paths, stored: StoredReadings
+    args, session, offsets: dict[str, float], spans: dict[str, tuple[float, float]], board_gone_sec: float, paths, stored: StoredReadings
 ) -> tuple[tuple[float, float], dict]:
     if args.performance:
-        return tuple(args.performance), {"basis": "given", "last_board_sec": board_gone_sec}
-    pair = replace(session, cameras=session.cameras[:2])
-    shifts = [offsets[camera.camera_id] for camera in pair.cameras]
-    ends = [
-        float(video_frame_times(camera.video_path)[-1]) + shift for camera, shift in zip(pair.cameras, shifts, strict=True)
-    ]
-    try:
-        if min(ends) - board_gone_sec < 5.0:
-            raise ValueError(f"The board was still seen at {board_gone_sec:.1f} s, at the end of the recording")
-        part = max(board_gone_sec - max(shifts), 0.0), min(ends) - min(shifts)
+        window = _given_performance(args, spans)
+        return window, {"basis": "given", "last_board_sec": board_gone_sec, "shorter_rest_sec": {}}
+    _refuse_stopped_before_poomsae(spans, board_gone_sec)
+
+    def search(names: list[str]) -> tuple[tuple[float, float], list[tuple[float, float]]]:
+        pair = replace(session, cameras=[camera for camera in session.cameras if camera.camera_id in names])
+        shifts = [offsets[name] for name in names]
+        part = max(board_gone_sec - max(shifts), 0.0), min(spans[name][1] for name in names) - min(shifts)
         tracks = read_poses(pair, [part], STILL_FPS, ROOT / args.model_config, stored=stored)
         save_poses(paths["json"] / "performance_poses.npz", tracks)
-        window, periods = find_performance(tracks[0], offsets, board_gone_sec)
-    except ValueError as exc:
-        raise StepFailed("performance", exc) from exc
-    return window, {"basis": "standing_still", "last_board_sec": board_gone_sec, "standing_still_sec": periods}
+        return find_performance(tracks[0], offsets, board_gone_sec)
+
+    names = [camera.camera_id for camera in session.cameras]
+    pair = names[:2]
+    try:
+        window, periods = search(pair)
+    except Refusal as exc:
+        # One of the two may have stopped too early. Two that went on longer then tell where the poomsae ended.
+        longest = sorted(names, key=lambda name: -spans[name][1])[:2]
+        short_end, long_end = (min(spans[name][1] for name in some) for some in (pair, longest))
+        if long_end - short_end > 1.0:
+            try:
+                window, periods = search(sorted(longest, key=names.index))
+            except Refusal:
+                raise StepFailed("performance", exc) from exc
+        elif exc.values["times"] == 1 and (longer := max(end for _, end in spans.values()) - short_end) > 1.0:
+            short = [name for name in names if spans[name][1] <= short_end + 1.0]
+            raise StepFailed("short", Refusal(
+                "phone_stopped_during_search", f"The end of the poomsae is not in the video of: {', '.join(short)}",
+                phones=ends(short, spans), longer_sec=longer)) from exc  # fmt: skip
+        else:
+            raise StepFailed("performance", exc) from exc
+    try:
+        window, shorter = shared_performance(window, (periods[0][1], periods[-1][0]), spans)
+    except Refusal as exc:
+        raise StepFailed("short", exc) from exc
+    return window, {
+        "basis": "standing_still", "last_board_sec": board_gone_sec, "standing_still_sec": periods, "shorter_rest_sec": shorter,
+    }  # fmt: skip
+
+
+def _shorter_rest(shorter_sec: dict[str, float]) -> str | None:
+    if not shorter_sec:
+        return None
+    listing = ", ".join(f"{name} {seconds:.1f} sn" for name, seconds in shorter_sec.items())
+    return (
+        f"UYARI: Baştaki ya da sondaki duruş bütün telefonlarda tam değil ({listing} eksik); videolar o kadar kısa kesildi. "
+        "Hareketlerin hepsi görünüyor. Bir daha telefonları son duruştan birkaç saniye sonra durdurun."
+    )
 
 
 def _check_performance(

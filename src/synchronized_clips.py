@@ -50,12 +50,18 @@ def clip_bytes(headers: Iterable[VideoHeader], image_count: float) -> float:
 
 
 def write_synchronized_clips(
-    session: Session, offsets_sec: dict[str, float], window_sec: tuple[float, float], directory: Path
-) -> tuple[Path, dict]:
-    """Write one clip per camera and ``session.yaml``; return its path and a report."""
+    session: Session, offsets_sec: dict[str, float], window_sec: tuple[float, float], directory: Path,
+    frame_times_sec: dict[str, np.ndarray] | None = None,
+) -> tuple[Path, dict]:  # fmt: skip
+    """Write one clip per camera and ``session.yaml``; return its path and a report.
+
+    Every camera must have the whole window; ``frame_times_sec`` saves reading the videos for it once more.
+    """
     names = [camera.camera_id for camera in session.cameras]
-    with ThreadPoolExecutor(max_workers=min(len(names), 4)) as readers:
-        times = dict(zip(names, readers.map(lambda camera: video_frame_times(camera.video_path), session.cameras), strict=True))
+    times = frame_times_sec
+    if times is None:
+        with ThreadPoolExecutor(max_workers=min(len(names), 4)) as readers:
+            times = dict(zip(names, readers.map(lambda camera: video_frame_times(camera.video_path), session.cameras), strict=True))
     headers = {camera.camera_id: video_header(camera.video_path) for camera in session.cameras}
     rates = {name: typical_frame_rate(times[name], headers[name].fps) for name in names}
     fps = min(rates.values())
@@ -69,6 +75,9 @@ def write_synchronized_clips(
     ]  # fmt: skip
     if len(timeline) < 2:
         raise ValueError(f"The cameras share no images between {window_sec[0]:.1f} and {window_sec[1]:.1f} s")
+    lost_sec = max(timeline[0].timestamp_sec - window_sec[0], window_sec[1] - timeline[-1].timestamp_sec)
+    if lost_sec > 2.0 / fps:  # whoever asks for a window has to know that it is there; never cut it silently
+        raise ValueError(f"The cameras do not share {lost_sec:.1f} s of the seconds {window_sec[0]:.1f} to {window_sec[1]:.1f}")
     directory.mkdir(parents=True, exist_ok=False)
     needed = clip_bytes(headers.values(), len(timeline))
     free = shutil.disk_usage(directory).free
