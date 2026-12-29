@@ -567,6 +567,7 @@ videoda kontrol edin. Uyarı her hatayı yakalamaz.
 
 Tekniğin bittiği anda el birkaç kare görünmezse o hareket "bitiş anı görülemedi" diye
 yazılır ve tekme dışındaki kuralları ölçülmez; yanlış anda okunan kural yanlış hata verirdi.
+Eller görünüyor ama durmuyorsa "bittiği an belli değil" yazılır; kurallar yine ölçülmez.
 
 Poomsae workflow'u ölçümler, otomatik segmentasyon önerileri, kural sonuçları,
 işaretli video ve HTML inceleme ekranı üretir. Bunlar resmî hakem puanı değildir.
@@ -808,6 +809,7 @@ satırı yeni ayar dosyasıyla değiştirilerek okunur. Çıktılar koşu klasö
 | `csv\technique_rules.csv` | Aynı sonuçların tablo hâli |
 | `review\technique_rules\M01.png` … | Teknik bitiş karesinde kameraların kendi 2B noktaları ve kural sonuçları |
 | `review\poomsae_scoring_review.html` | Hata adayları, sapmalar ve gözle bakılacaklar (Doğru/Yanlış/Belirsiz), hareket hareket bütün sonuçlar ve kaynak kodları |
+| `review\sporcu_sonuc.html` | Sporcu için sade sayfa: hareket hareket sonuç, nerede ne görüldü, doğrusu, videodaki an |
 | `json\decision_evidence_events.json` | Video ve inceleme ekranındaki olaylar: aynı kökten gelenler tek olay, sınırdaki sonuçlar hareket başına tek kart |
 | `videos\poomsae_scoring_annotated.mp4` | Hata adayı (kırmızı), sapma (turuncu) ve "Gözle bakın" (mavi) kartları olan iki kameralı video; kartı olan her hareketin bitişinde bir kez durur |
 
@@ -824,6 +826,24 @@ santimetre gösterilir. Ayak boyu iskeletten alınmaz: gerçek kayıtta yöne g�
 değişti. AS-01, iskeletin parmak ve topuk payı birbirini götürsün diye iki ayağın
 başparmakları arasını ölçer (boşluk + ön ayak; doğrusu 2 ayak boyu). Sınırları
 (1,29-3,07) kaynakta yazmaz, kılavuzun hata resimlerinden okundu.
+
+### Sporcu için sade sayfa
+
+Her koşu `review\sporcu_sonuc.html` dosyasını da yazar: tek dosya, internetsiz açılır, telefonda ve yazdırınca
+okunur. Terim ve puan yoktur. Her nokta dört yanıttan yalnız birini alır: bakılacak hata, belli değil, açık hata
+görülmedi, ölçülemedi. "Doğrusu" kuralın kaynağından gelir; antrenörlük önerisi yazılmaz. Sayfa üretilemezse analiz
+geçerli kalır ve bu açıkça söylenir.
+
+**Uzmanın kör değerlendirmesi bitmeden bu sayfayı uzmana göstermeyin.** Sayfada sporcunun görüntüsü vardır:
+`outputs\` altında kalır, Git'e ve internete girmez.
+
+Resimler, olayın vücut noktalarını en iyi gören kameradan alınır. Başka kamera istiyorsanız:
+
+```powershell
+Set-Location "$env:USERPROFILE\Desktop\tk3D"
+$kosu = "outputs\poomsae_1_zed2i_20260731_trimmed\runs\<run-id>"
+.\.venv312\Scripts\python.exe scripts\build_athlete_page.py --run "$kosu" --picture-camera zed_37137479 --output "$kosu\review\sporcu_sonuc_kamera2.html"
+```
 
 ### Kural kataloğu PDF'i ve uzman formu
 

@@ -1,0 +1,87 @@
+# Sporcu sayfasının sözleri (src/poomsae_scoring/athlete_page.py). Okuyan projeyi bilmeyen bir sporcudur:
+# kural numarası, teknik terim, puan ve antrenörlük önerisi yazılmaz.
+#   looks_at: neye bakıldı · part: vücudun neresi · low / high: değer alt / üst sınırın dışındaysa ne görüldü ({} ölçülen değer)
+#   correct: doğrusu; yazılmazsa hakem metnindeki (taegeuk_1_referee_text.yaml) kullanılır, o da kaynağın söylediğidir
+#   picture: resimde vücudun neresi (lower, upper, whole) · weak: ölçüm bu hatayı kaçırabilir
+# Katalogda sınırı olan her kural burada bir kez yazılır.
+schema_version: 1
+rules:
+  G-02: {looks_at: el tekniğinin yeri, part: kol, low: "El, bu tekniğin bitmesi gereken bölgede değil.", picture: upper}
+  G-03: {looks_at: hangi ayağın önde olduğu, part: ayaklar, low: "Beklenen ayak önde değil, öbür ayak önde.", correct: "Her harekette yazan duruş kullanılır.", picture: lower}
+  G-05: {looks_at: hareketler arasında bekleme, part: bütün vücut, high: "Sonraki harekete geçmeden yaklaşık {} beklenmiş.", picture: whole}
+  G-06: {looks_at: başın yönü, part: baş, high: "Baş, hareketin yönüne dönük değil.", picture: upper}
+  G-09: {looks_at: toplam süre, part: bütün poomsae, high: "Poomsae yaklaşık {} sürmüş.", picture: whole}
+  G-12: {looks_at: başın öne eğilmesi, part: baş, high: "Baş yaklaşık {} öne eğik, aşağı bakıyor görünüyor.", picture: upper, weak: true}
+  HZ-01: {looks_at: ayakların arası, part: ayaklar, low: "Ayaklar birbirine fazla yakın.", high: "Ayaklar fazla açık.", picture: lower}
+  HZ-02: {looks_at: ayak uçlarının yönü, part: ayaklar, low: "Ayak uçları içe dönük.", high: "Ayak uçları dışa dönük.", picture: lower}
+  HZ-03: {looks_at: dizlerin düzlüğü, part: dizler, low: "Dizler bükülü.", picture: lower}
+  HZ-05: {looks_at: başın yönü, part: baş, high: "Baş karşıya dönük değil.", picture: upper}
+  HZ-06: {looks_at: bileklerin düzlüğü, part: bilekler, high: "Bilekler bükülü.", picture: upper}
+  AS-01: {looks_at: duruşun uzunluğu, part: ayaklar, low: "Adım kısa: öndeki ayağın topuğu ile arkadaki ayağın ucu arasında neredeyse hiç boşluk yok.", high: "Adım fazla uzun.", correct: "İki ayağın arasında bir ayak boyu boşluk kalır; bütün duruş üç ayak boyudur.", picture: lower}
+  AS-02: {looks_at: öndeki ayağın yönü, part: öndeki ayak, low: "Öndeki ayak içe dönük.", high: "Öndeki ayak dışa dönük.", picture: lower}
+  AS-03: {looks_at: arkadaki ayağın açısı, part: arkadaki ayak, high: "Arkadaki ayak yaklaşık {} dışa açık.", picture: lower}
+  AS-04: {looks_at: dizlerin düzlüğü, part: dizler, low: "Bir diz bükülü.", picture: lower}
+  AS-05: {looks_at: ayakların aynı çizgide olması, part: ayaklar, high: "Ayaklar aynı çizgide değil, yana açık.", picture: lower}
+  AG-01: {looks_at: duruşun uzunluğu, part: ayaklar, low: "Duruş kısa: yaklaşık {}.", high: "Duruş fazla uzun: yaklaşık {}.", correct: "Arkadaki topuktan öndeki ayağın ucuna kadar 4 ile 4,5 ayak boyu.", picture: lower}
+  AG-02: {looks_at: öndeki ayağın yönü, part: öndeki ayak, low: "Öndeki ayak içe dönük.", high: "Öndeki ayak dışa dönük.", picture: lower}
+  AG-03: {looks_at: arkadaki ayağın açısı, part: arkadaki ayak, high: "Arkadaki ayak yaklaşık {} dışa açık.", picture: lower}
+  AG-04: {looks_at: arkadaki topuk, part: arkadaki ayak, high: "Arkadaki topuk yerden kalkmış.", picture: lower}
+  AG-05: {looks_at: duruşun genişliği, part: ayaklar, low: "Ayaklar yana doğru fazla dar.", high: "Ayaklar yana doğru fazla açık.", picture: lower}
+  AG-06: {looks_at: gövdenin dikliği, part: gövde, low: "Gövde geriye yatmış.", high: "Gövde öne eğilmiş.", picture: whole}
+  AG-09: {looks_at: arkadaki dizin düzlüğü, part: arkadaki diz, low: "Arkadaki diz bükülü.", picture: lower}
+  AM-03: {looks_at: blok yapan yumruğun yüksekliği, part: blok yapan kol, low: "Yumruk uyluğa fazla yakın.", high: "Yumruk uyluktan fazla yukarıda.", picture: upper}
+  AM-05: {looks_at: blok yapan kolun hizası, part: blok yapan kol, low: "Kol içeride kalmış.", high: "Kol dışarı kaçmış.", picture: upper}
+  AM-06: {looks_at: beldeki yumruk, part: çekilen kol, high: "Çekilen yumruk belin yanında değil, önde kalmış.", picture: upper, weak: true}
+  MA-03: {looks_at: blok yapan elin orta çizgide olması, part: blok yapan kol, low: "El orta çizgiyi geçip içeri kaçmış.", high: "El orta çizgiye varmamış, dışarıda.", picture: upper}
+  MA-04: {looks_at: blok yapan yumruğun yüksekliği, part: blok yapan kol, low: "Yumruk omuz hizasının altında.", high: "Yumruk omuz hizasının üstünde.", picture: upper}
+  MA-05: {looks_at: blok yapan kolun dirsek açısı, part: dirsek, low: "Dirsek fazla kapalı, yaklaşık {}.", high: "Dirsek fazla açık, yaklaşık {}.", picture: upper, weak: true}
+  MA-07: {looks_at: dirseğin aşağıda olması, part: dirsek, high: "Dirsek bilekten yukarıda.", picture: upper}
+  MA-08: {looks_at: beldeki yumruk, part: çekilen kol, high: "Çekilen yumruk belin yanında değil, önde kalmış.", picture: upper, weak: true}
+  EM-03: {looks_at: bileğin alından uzaklığı, part: blok yapan kol, high: "Bilek alından fazla uzakta.", picture: upper}
+  EM-04: {looks_at: ön kolun yüksekliği, part: blok yapan kol, low: "Ön kol fazla alçak.", high: "Ön kol fazla yüksek.", picture: upper}
+  EM-05: {looks_at: bileğin alnın ortasında olması, part: blok yapan kol, low: "Bilek içeri kaçmış.", high: "Bilek dışarıda kalmış.", picture: upper}
+  EM-06: {looks_at: beldeki yumruk, part: çekilen kol, high: "Çekilen yumruk belin yanında değil, önde kalmış.", picture: upper, weak: true}
+  JR-03: {looks_at: avucun aşağı bakması, part: vuran el, high: "Avuç aşağıya değil, yana bakıyor.", picture: upper}
+  JR-04: {looks_at: yumruğun yüksekliği, part: vuran kol, low: "Yumruk fazla alçak.", high: "Yumruk fazla yüksek.", picture: upper}
+  JR-05: {looks_at: yumruğun orta çizgide olması, part: vuran kol, low: "Yumruk orta çizgiyi geçmiş.", high: "Yumruk orta çizginin dışında.", picture: upper}
+  JR-06: {looks_at: vuran bileğin düzlüğü, part: vuran el, high: "Bilek bükülü.", picture: upper}
+  JR-08: {looks_at: beldeki yumruk, part: çekilen kol, high: "Çekilen yumruk belin yanında değil, önde kalmış.", picture: upper, weak: true}
+  JR-10: {looks_at: vuran elin doğru el olması, part: kollar, low: "Öbür el vurmuş.", correct: "Bu harekette öndeki ayakla aynı taraftaki el vurur.", picture: upper}
+  JR-11: {looks_at: vuran elin doğru el olması, part: kollar, low: "Öbür el vurmuş.", correct: "Bu harekette arkadaki ayakla aynı taraftaki el vurur.", picture: upper}
+  AC-02: {looks_at: tekme atan bacağın uzanması, part: tekme atan bacak, low: "Tekme atan diz tam açılmamış.", picture: lower}
+  AC-04: {looks_at: tekme atan ayağın bileği, part: tekme atan ayak, low: "Ayak bileği bükülü kalmış.", picture: lower}
+  AC-06: {looks_at: destek dizi, part: destek bacağı, low: "Destek dizi bükülü.", picture: lower}
+  AC-07: {looks_at: tekmeden sonra dizin bükülmesi, part: tekme atan bacak, high: "Tekmeden sonra diz geri bükülmeden ayak inmiş.", picture: lower}
+  AC-09: {looks_at: tekme atan ayağın önde basması, part: ayaklar, low: "Tekme atan ayak önde yere basmamış.", correct: "Tekme atan ayak önde yere basar, sonra yumruk atılır.", picture: lower}
+  AC-11: {looks_at: tekmede gövdenin dikliği, part: gövde, high: "Tekme sırasında gövde eğilmiş.", picture: whole}
+  SQ-02: {looks_at: hareketin yönü, part: bütün vücut, high: "Hareket başka yöne yapılmış.", picture: whole}
+  SQ-03: {looks_at: ayakların yerinde kalması, part: ayaklar, high: "Fazladan adım var: bir ayak yaklaşık {} yer değiştirmiş.", correct: "Bu harekette ayaklar yerinde kalır; duruş bir önceki hareketin duruşudur.", picture: lower}
+  SQ-10: {looks_at: el ile ayağın birlikte bitmesi, part: el ve ayaklar, high: "Ayak yere bastıktan sonra el yaklaşık {} geç bitmiş.", picture: whole}
+# Bir ölçüye değil bütün harekete ait olaylar. {names}: hareketin adı. sure / unsure: program emin / emin değil.
+findings:
+  repeated: {sure: "{names} iki kez yapılmış görünüyor.", unsure: "{names} iki kez yapılmış olabilir.", correct: Her hareket bir kez yapılır.}
+  restarted: {sure: Baştan başlanmış görünüyor., unsure: Baştan başlanmış olabilir., correct: Poomsae baştan sona tek seferde yapılır.}
+  extra: {sure: "{names} yanında fazladan bir hareket var.", unsure: "{names} yanında fazladan bir hareket olabilir.", correct: Hareketler kitaptaki sırayla yapılır.}
+  left_out: {sure: "{names} atlanmış görünüyor.", unsure: "{names} yapıldı mı belli değil.", correct: Hareketler kitaptaki sırayla ve eksiksiz yapılır.}
+  wrong_hand: {sure: Alt bloğu öbür el yapmış görünüyor., unsure: Alt bloğu öbür el yapmış olabilir., correct: "Alt bloğu, hareketin yanında yazan el yapar."}
+  kick_missing: {sure: "Tekme görülmedi; ayak, adım atarken kalktığından fazla kalkmamış.", unsure: Tekme var mı belli değil., correct: Bu harekette ön tekme vardır.}
+# Neden ölçülemedi. Burada olmayan nedenler için "other" yazılır.
+reasons:
+  expected_lead_foot_is_not_in_front: beklenen ayak önde olmadığı için
+  toe_may_be_covered_by_the_other_foot: ayak ucu öbür ayağın arkasında kaldığı için
+  pulled_wrist_is_behind_the_trunk: yumruk gövdenin arkasında kaldığı için
+  end_moment_not_seen: hareketin bittiği an görüntüde kaybolduğu için
+  end_moment_not_clear: "eller durmadığı, hareketin bittiği an belli olmadığı için"
+  kick_not_seen: tekme görülmediği için
+  movement_not_found: hareket videoda bulunamadığı için
+  athlete_foot_length_unknown: ayak boyu bilinmediği için
+  other: görüntüden yeterli ölçüm alınamadığı için
+sources:
+  current_minor: yürürlükteki dünya kuralı
+  current_major: yürürlükteki dünya kuralı
+  current_final: yürürlükteki dünya kuralı
+  pictured_minor_2014: 2014 uluslararası hakem kılavuzu
+  correct_form_2014: 2014 uluslararası hakem kılavuzu
+  advice_2025: Kukkiwon 2025 eğitim videosu
+  book_definition: Kukkiwon kitabı
+  training_2008: 2008 eğitim yazıları

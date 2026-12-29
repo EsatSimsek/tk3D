@@ -118,6 +118,9 @@ def test_the_whole_workflow_runs_from_the_points_to_the_page(tmp_path: Path) -> 
     assert read("json/decision_evidence_events.json")["frame_count"] == len(points)
     page = (run / "review" / "poomsae_scoring_review.html").read_text(encoding="utf-8")
     assert "AS-01" in page and "RULE-M02-as_01" in page
+    athlete = (run / "review" / "sporcu_sonuc.html").read_text(encoding="utf-8")
+    assert "2. hareket: ayaklar" in athlete and athlete.count("data:image/jpeg") >= 1
+    assert read("json/poomsae_scoring_summary.json")["athlete_page"] == {"status": "written", "reason": None}
     for name in ("videos/poomsae_scoring_annotated.mp4", "videos/browser/cam_a_browser.mp4", "review/run_history.html", "csv/technique_rules.csv"):
         assert (run / name).stat().st_size > 1000, name
 

@@ -92,6 +92,7 @@ _POOMSAE_PRESENTATION_SCRIPTS = {
     "scripts/render_poomsae_error_video.py",
     "scripts/create_poomsae_review_report.py",
     "scripts/build_poomsae_run_history.py",
+    "scripts/build_athlete_page.py",
 }
 
 
@@ -479,6 +480,7 @@ def _execute_workflow(
         review_args.extend(("--video-extra", f"{video['label']}={video['path']}"))
     review_args.extend(("--output", outputs["review_html"], "--manifest", outputs["review_manifest"]))
     run_stage("Senkron kamera inceleme ekranı", "scripts/create_poomsae_review_report.py", *review_args)
+    athlete_page = _write_athlete_page(run_stage, run_root)
 
     summary_started = time.perf_counter() if profiler is not None else 0.0
     summary = _build_summary(
@@ -491,6 +493,7 @@ def _execute_workflow(
         config_paths=config_paths,
         outputs=outputs,
     )
+    summary["athlete_page"] = athlete_page
     _write_json_exclusive(outputs["summary"], summary)
     if profiler is not None:
         summary_elapsed = time.perf_counter() - summary_started
@@ -553,6 +556,16 @@ def _execute_workflow(
     else:
         mark_run_completed(run_root, session.session_id, run_id)
     return outputs["summary"]
+
+
+def _write_athlete_page(run_stage: Any, run_root: Path) -> dict[str, str | None]:
+    """The plain page is an extra: the analysis stands without it, but its absence is said."""
+    try:
+        run_stage("Sporcu için sade sonuç sayfası", "scripts/build_athlete_page.py", "--run", run_root)
+    except WorkflowError as error:
+        print(f"SPORCU SAYFASI ÜRETİLEMEDİ, analiz sonucu geçerli: {error}", flush=True)
+        return {"status": "failed", "reason": str(error)}
+    return {"status": "written", "reason": None}
 
 
 def _load_profile(path: Path) -> dict[str, Any]:
@@ -933,6 +946,7 @@ def _output_paths(run_root: Path) -> dict[str, Path]:
         "browser_review_video_manifest": run_root / "videos" / "browser_review_video_manifest.json",
         "review_html": run_root / "review" / "poomsae_scoring_review.html",
         "review_manifest": run_root / "review" / "poomsae_scoring_review_manifest.json",
+        "athlete_page": run_root / "review" / "sporcu_sonuc.html",
         "run_history_json": run_root / "json" / "run_history_report.json",
         "run_history_html": run_root / "review" / "run_history.html",
         "summary": run_root / "json" / "poomsae_scoring_summary.json",

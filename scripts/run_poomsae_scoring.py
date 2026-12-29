@@ -158,6 +158,10 @@ def _print_summary(summary: dict[str, Any], summary_path: Path) -> None:
     print(f"Ana özet: {summary_path}")
     print(f"İnceleme ekranı: {summary['outputs']['review_html']}")
     print(f"Koşu geçmişi: {summary['outputs']['run_history_html']}")
+    if summary["athlete_page"]["status"] == "written":
+        print(f"Sporcu için sade sayfa (uzmana gösterilmez): {summary['outputs']['athlete_page']}")
+    else:
+        print(f"Sporcu sayfası ÜRETİLEMEDİ (analiz sonucu geçerli): {summary['athlete_page']['reason']}")
 
 
 if __name__ == "__main__":
