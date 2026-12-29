@@ -872,6 +872,29 @@ $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 Write-Host "Uzman paketi: $((Resolve-Path "output\uzman_paketi_$stamp").Path)"
 ```
 
+### Dönen uzman formunu karşılaştırma
+
+`scripts\compare_expert_form.py`, 4. sürüm uzman formunun yanıtlarını önceden sabitlenmiş koşunun
+kural sonuçlarıyla karşılaştırır. Ölçüt, eşleme tablosu ve hedef sayılar form dönmeden yazıldı:
+`config\scoring\technique_rules\taegeuk_1_expert_form_comparison.yaml`. Puan vermez, kural değiştirmez;
+yalnız öneri listesi çıkarır. **Bu dosyalar, doldurulmuş form geri gelmeden uzmana gösterilmez.**
+
+`template` boş yanıt dosyasını (`yanit_bos.yaml`), okunur ölçüt ve eşlemeyi, bir de kural listesini yazar.
+Kâğıttaki yanıtı aynen geçirin; serbest metindeki hatanın kuralını siz seçin, emin değilseniz `belirsiz`
+yazın. Yanıtlar kişisel veridir: araç yalnız `outputs\` altını kabul eder ve ad yerine kod ister. Uydurma
+yanıtla deneme:
+
+```powershell
+Set-Location "$env:USERPROFILE\Desktop\tk3D"
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$klasor = "outputs\uzman_karsilastirma\$stamp"
+.\.venv312\Scripts\python.exe scripts\compare_expert_form.py template --sample --output "$klasor"
+.\.venv312\Scripts\python.exe scripts\compare_expert_form.py compare --answers "$klasor\yanit_ornek.yaml" --output "$($klasor)_ornek_rapor"
+Write-Host "Rapor: $((Resolve-Path "$($klasor)_ornek_rapor\karsilastirma.md").Path)"
+```
+
+Gerçek formda `yanit_bos.yaml` dosyasını doldurup `--answers` ile o dosyayı verin.
+
 ### Kılavuz resimlerinin kör ikinci okuması
 
 Resimli kuralların sınırları, 2014 kılavuzundaki hata resimlerine işaretlenen

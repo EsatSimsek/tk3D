@@ -1,0 +1,195 @@
+# How the answers of the expert form (4th edition) are compared with the system.
+# Written before any answer came back; the commit date shows it. Read by
+# src/poomsae_scoring/expert_form.py. It holds no result of the recording.
+# UZMANA GÖSTERİLMEZ: this file, the mapping and the tool are not shown to the expert
+# before the filled form is back.
+schema_version: 1
+written: 2026-12-29
+
+form:
+  edition: 4
+  file: output/uzman_paketi_v4/taegeuk1_uzman_formu_v4.pdf
+  sha256: 8b9b3b17508c8eb41f434aa85d6021f28fc789b19eb039e20230190873c7e25f
+
+# The run is fixed as well: a rule changed after the answers would be fitted to them.
+system:
+  session: poomsae_1_zed2i_20260731_trimmed
+  run_id: tekrar30-20261228-01
+  catalogue_version: 1.8.0
+  report_sha256: 213f81f0d44c52f0de2c6798ac57926ed146ec1fe8e5410568040b81fa904814
+
+criterion:
+  blind:
+    - Uzman, formu geri verene kadar bu ölçütü, eşleme tablosunu, aracı, kataloğu, kural formunu ve sistemin hiçbir sonucunu görmez.
+    - Uzman bunlardan birini önceden gördüyse A ve B karşılaştırılamaz sayılır.
+    - Yanıtı geçiren kişi sistemin sonucunu biliyorsa bu rapora yazılır; kural seçimi o zaman kör değildir.
+  counting:
+    - A, B ve C ayrı sayılır, hiçbir zaman toplanmaz. Asıl sonuç A'dır; B'de sorunun kendisi uzmanı bir noktaya yöneltir.
+    - A'da birim "hareket + hata grubu"dur. Aynı olayı gösteren kurallar (ör. G-03 ile SQ-03) bir kez sayılır.
+    - Oran yalnız A'da ve yalnız karşılaştırılabilenlerden hesaplanır; yanında %95 Clopper-Pearson aralığı ve karşılaştırılamayanların sayısı durur.
+    - Aralık olayları bağımsız sayar. Olaylar tek sporcudan geldiği için gerçek belirsizlik yazandan büyüktür.
+    - C'de sınır farkı kuralın ölçüm payından küçük ya da ona eşitse uyumdur; sistem bu farkı zaten ayırt edemez.
+    - Pay, sınırın hatasız duruma uzaklığından büyükse (ör. G-12) yakın yanıt uyum sayılmaz; her küçük sayı uyardı.
+    - Kesinti yanıtları yalnız aktarılır. Sistem puan vermediği için karşılaştırılmaz.
+  acting:
+    - Hiçbir yanıt kuralı, sınırı ya da kural durumunu kendiliğinden değiştirmez. Araç yalnız öneri listesi çıkarır.
+    - Bir sınırın değişmesi için uzmanın gösterdiği yazılı kaynak ya da birbirinden bağımsız en az iki uzmanın aynı yöndeki yanıtı gerekir; kararı proje sahibi verir. İki uzman şartı projenin seçimidir, bir kaynaktan gelmez.
+    - Değişen kural bu altı hareketle doğrulanmış sayılmaz; başka bir kayıt gerekir.
+  shows:
+    - Bir uzmanın bu altı harekette gördükleriyle sistemin gösterdiği olayların örtüşüp örtüşmediğini.
+    - Açık kural kararlarında bir uzmanın görüşünü.
+  does_not_show:
+    - Sistemin yanlış uyarı ve kaçırma oranını. Olay sayısı bunun için çok azdır.
+    - Başka sporcuda, başka kıyafette ya da başka kamera düzeninde çalışıp çalışmadığını.
+    - Uzmanların kendi aralarında ne kadar anlaştığını. Bu bilinmeden sistemin uzmandan ayrılması da tam yorumlanamaz.
+    - M07-M18'i; tekme, yüz bloğu ve içe orta blok bu kayıtta yok.
+    - Puanın doğruluğunu. Sistem puan vermez.
+  targets:
+    note: Planlama hedefleridir, resmî bir en az sayı değildir (docs/PUANLAMA_PLANI.md, 11.3).
+    rows:
+      - [İlk oran, "En az 30 karşılaştırılabilir olay", "Hepsi uysa bile alt sınır ancak %88 olur; daha azıyla oran yazmak yanıltır."]
+      - [Uzmanlar arası uyum, "Aynı kayıtlara bakan, birbirinden bağımsız en az 3 uzman", "Uzmanların birbirinden ayrıldığı yerde sistemden kesin yanıt beklenemez."]
+      - [Hareket ve faz denemesi, "50-100 etiketli tam performans", "18 hareketin hepsi ve seyrek hatalar için."]
+      - [Çeşitlilik, "20-30 sporcu, kişi başına 2-3 tekrar", "Aynı sporcunun tekrarları yeni sporcu sayılmaz."]
+
+# class: agree / conflict / not_comparable. The report prints these texts as they are.
+outcomes:
+  both_error: {class: agree, label: İkisi de hata gösteriyor, action: Olay gerçek örnek olarak kaydedilir. Sınır değişmez.}
+  both_clear: {class: agree, label: İkisi de hata göstermiyor, action: Bir şey yapılmaz.}
+  system_only_ticked: {class: conflict, label: "Sistem hata adayı gösteriyor, uzman hata yok ya da doğru diyor", action: "Önce ölçüme bakılır: kare, iki kameranın noktaları, ölçüm payı. Ölçüm doğruysa sınırın kaynağına bakılır. İkinci uzmana sorulur."}
+  system_only_unmentioned: {class: conflict, label: "Sistem hata adayı gösteriyor, uzman başka hatalar yazmış ama bunu yazmamış", action: "Zayıf çelişkidir: gözden kaçmış ya da önemsiz bulunmuş olabilir. Form döndükten sonra uzmana yalnız bu nokta sorulur, ilk yanıt değiştirilmez."}
+  expert_only: {class: conflict, label: "Uzman hata yazmış, sistem uygun diyor", action: "Kaçırma adayıdır. Ölçüme, paya ve kuralın gerçekten aynı şeyi ölçüp ölçmediğine bakılır."}
+  deviation_against_clear: {class: not_comparable, label: "Sistem sapma gösteriyor, uzman hata görmüyor", action: Sapma hata demek değildir. Kuralın uzman formundaki sınır yanıtına bakılır.}
+  system_undecided: {class: not_comparable, label: "Sistem sınırda diyor, karar vermiyor", action: Uzmanın yanıtı gözle bakma sonucu olarak yazılır.}
+  system_measures_only: {class: not_comparable, label: Sistem yalnız ölçüyor, action: Hata sınırı için C yanıtına ve kaynağa bakılır.}
+  system_cannot_measure: {class: not_comparable, label: Sistem bu kayıtta ölçemedi ya da bunu hiç ölçmüyor, action: Ölçülebilir olup olmadığı ayrıca incelenir.}
+  no_rule: {class: not_comparable, label: Uzmanın yazdığı hatanın katalogda karşılığı yok, action: Yeni kural önerisidir. Önce yazılı kaynağı aranır.}
+  rule_unclear: {class: not_comparable, label: Yazılan hatanın hangi kurala ait olduğu belirsiz, action: Uzmana ne demek istediği sorulur. Tahmin yürütülmez.}
+  may_be_unclear_error: {class: not_comparable, label: "Uzman bu harekette kuralı belirsiz bir hata yazmış, aynı olay olabilir", action: Uzmana ne demek istediği sorulur.}
+  expert_undecided: {class: not_comparable, label: Uzman anlaşılmıyor demiş, action: Daha iyi görüntü gerekir.}
+  self_conflict: {class: not_comparable, label: Uzmanın yanıtı kendi içinde çelişiyor, action: Uzmana sorulur. Hangisinin doğru olduğuna program karar vermez.}
+  incomplete: {class: not_comparable, label: Yanıt yarım, action: Eksik kısım uzmana sorulur.}
+  blank: {class: not_comparable, label: Yanıt yok, action: Boş bırakılan soru uyum ya da çelişki sayılmaz.}
+  not_blind: {class: not_comparable, label: Uzman sistemi önceden görmüş, action: Yanıt görüş olarak saklanır. Bağımsız değerlendirme için başka bir uzman gerekir.}
+  video_not_watched: {class: not_comparable, label: "Bu nokta videodan anlaşılır, uzman yalnız resimlere bakmış", action: Uzmandan videoyu izlemesi istenir.}
+  limit_same: {class: agree, label: Uzmanın sınırı sistemin sınırına ölçüm payı içinde yakın, action: Kaynağıyla birlikte kaydedilir. Sınır değişmez.}
+  limit_not_distinguishable: {class: not_comparable, label: "Sınırlar yakın ama ölçüm payı sınırın kendisi kadar geniş", action: Uyum sayılmaz. Payı küçültmeden bu sınır denenemez.}
+  limit_expert_looser: {class: conflict, label: Uzman sistemden daha hoşgörülü, action: Sistem doğru hareketi hata gösterebilir. Sınırın kaynağı yeniden okunur; değişiklik için kaynak ya da ikinci uzman gerekir.}
+  limit_expert_stricter: {class: conflict, label: Uzman sistemden daha katı, action: "Sistem hatayı kaçırabilir. Resimli ve sapma kuralları yalnız en açık hatayı aradığı için bu yön onlarda beklenir. Değişiklik için kaynak ya da ikinci uzman gerekir."}
+  position_same: {class: agree, label: Uzman sistemin kabulüyle aynı yanıtı veriyor, action: Kaydedilir. Kural durumu değişmez.}
+  position_other: {class: conflict, label: Uzman sistemin kabulünden farklı yanıt veriyor, action: Kabulün kaynağı yeniden okunur. Karar proje sahibinindir.}
+  no_system_limit: {class: not_comparable, label: "Uzman yanıt vermiş, sistemde bunun sınırı ya da kabulü yok", action: Sınır önerisidir. Yazılı kaynak ya da ikinci uzman bulunursa kural yeniden ele alınır.}
+  different_measure: {class: not_comparable, label: Formun sorduğu ölçü sistemin ölçtüğü değil, action: Sayı sınırla karşılaştırılmaz. Önce iki ölçü arasındaki ilişki ölçülür.}
+  deduction_only: {class: not_comparable, label: "Kesinti yanıtı, sistem puan vermiyor", action: Kural kaynağıyla karşılaştırılmak üzere saklanır.}
+  text_only: {class: not_comparable, label: Serbest yanıt, action: Okuyan kişi değerlendirir.}
+  not_set: {class: not_comparable, label: Uzman belirlenmedi demiş, action: Sınır açık kalır.}
+  answer_unclear: {class: not_comparable, label: Yanıttan tek bir değer ya da seçenek çıkmıyor, action: Uzmana sorulur. Tahmin yürütülmez.}
+
+# An answer about these needs the video, not the still pictures.
+video_rules: [SQ-10, G-05, G-11]
+
+# A: free text about one movement. Every rule that applies to that movement is a possible match;
+# the person who copies the answer picks it (READY for the ready stance). B: the rule rows the question itself is about.
+section_a: {A1: M01, A2: M02, A3: M03, A4: M04, A5: M05, A6: M06}
+section_b:
+  B1: {title: "M05'ten M06'ya geçiş", pairs: [[M06, G-03], [M06, SQ-03]]}
+  B2:
+    title: M05'te ayakların yönü
+    pairs: [[M05, AG-02], [M05, AG-03]]
+    parts:
+      sinir: {ask: Arka ayak en fazla kaç derece dışa dönebilir, kind: number, unit: deg, rules: [AG-03], checks: [{rules: [AG-03], side: high}]}
+  B3:
+    title: M03'te çekilen kol
+    pairs: [[M03, AM-06]]
+    note: Soru dirseği de soruyor; kural yalnız bileğin yerine bakar. Uzman yalnız dirseği hatalı bulduysa kurallar alanına "yok" yazılır.
+  B4:
+    title: M01-M04'te baş ve bakış
+    movements: [M01, M02, M03, M04]
+    rules: [G-06, G-12]
+    note: G-06 sağa-sola yönü, G-12 öne eğimi ölçer. Göz ölçülmez. Metinden hangisi olduğu anlaşılmıyorsa "belirsiz" kalır.
+  B5:
+    title: M02'de ayak ve yumruk zamanlaması
+    pairs: [[M02, SQ-10]]
+    parts:
+      sinir: {ask: En fazla kaç saniye fark kabul edilir, kind: number, unit: sec, rules: [SQ-10], checks: [{rules: [SQ-10], side: high}]}
+
+# C: one entry per thing asked. ``rules: []`` means the catalogue has nothing for it ("yok").
+# A check turns the expert's number x into the rule's own measure: start + sign * x.
+# A number without a check is not compared; ``outcome`` says why.
+section_c:
+  C1:
+    a: {ask: 2014 ölçüleri ve resimli hatalar bugün uygulanıyor mu, kind: choice, options: [evet, hayır, kısmen], basis: pictured_minor_2014, outcome: no_system_limit}
+    b: {ask: Daha yeni bir kılavuz var mı, kind: text, rules: []}
+  C2:
+    a: {ask: Ap-seogi'de gövde kaç derece açık, kind: number, unit: deg, rules: [AS-06], outcome: no_system_limit}
+    b: {ask: Ap-gubi'de gövde kaç derece açık, kind: number, unit: deg, rules: [AG-10, AM-08, JR-12], outcome: no_system_limit}
+    c: {ask: Blok ve yumruk arasında fark var mı, kind: text, rules: [AM-08, JR-12, JR-13]}
+    d: {ask: Kaç derecelik sapma hata, kind: number, unit: deg, rules: [AS-06, AG-10, AM-08, JR-12, JR-13], outcome: no_system_limit}
+  C3:
+    a: {ask: 30° sınırına kaç derece tolerans eklenir, kind: number, unit: deg, rules: [AS-03, AG-03], checks: [{rules: [AS-03, AG-03], side: high, start: 30}]}
+    b: {ask: Ap-gubi'de kaç derecenin altı düz sayılır, kind: number, unit: deg, rules: [AG-03], outcome: no_system_limit}
+  C4:
+    a: {ask: Ön ayak içe kaç derece dönerse hata, kind: number, unit: deg, rules: [AS-02, AG-02], checks: [{rules: [AS-02, AG-02], side: low, sign: -1}]}
+    b: {ask: Ön ayak dışa kaç derece dönerse hata, kind: number, unit: deg, rules: [AS-02, AG-02], checks: [{rules: [AS-02, AG-02], side: high}]}
+  C5:
+    a: {ask: "Hazır duruşta ve ap-seogi'de diz, düz çizgiden kaç derece bükülürse hata", kind: number, unit: deg, rules: [HZ-03, AS-04], checks: [{rules: [HZ-03, AS-04], side: low, start: 180, sign: -1}]}
+    b: {ask: "Ap-gubi'de arka diz, düz çizgiden kaç derece bükülürse hata", kind: number, unit: deg, rules: [AG-09], checks: [{rules: [AG-09], side: low, start: 180, sign: -1}]}
+  C6:
+    a: {ask: Ön diz ayak ucunun kaç cm gerisinde kalırsa hata, kind: number, unit: cm, rules: [AG-08], outcome: no_system_limit}
+    b: {ask: Ön diz ayak ucunu kaç cm geçerse hata, kind: number, unit: cm, rules: [AG-08], outcome: no_system_limit}
+  C7:
+    a:
+      ask: Ap-gubi uzunluğunda kabul edilen sapma kaç ayak boyu
+      kind: number
+      unit: foot_length
+      rules: [AG-01]
+      checks: [{rules: [AG-01], side: low, start: 4, sign: -1}, {rules: [AG-01], side: high, start: 4.5}]
+    b:
+      ask: Ap-seogi uzunluğunda kabul edilen sapma kaç ayak boyu
+      kind: number
+      unit: foot_length
+      rules: [AS-01]
+      checks: [{rules: [AS-01], side: low, start: 2, sign: -1}, {rules: [AS-01], side: high, start: 2}]
+    c: {ask: Ap-gubi genişliği nereden ölçülür, kind: choice, options: [iç kenarlar, ayak uçları, diğer], rules: [AG-05], outcome: no_system_limit}
+  C8:
+    a: {ask: Yumruklarla karın arasında ne kadar boşluk olmalı, kind: text, rules: []}
+    b: {ask: Hazır duruşta bilek kaç derece bükülürse hata, kind: number, unit: deg, rules: [HZ-06], checks: [{rules: [HZ-06], side: high}]}
+  C9:
+    a: {ask: Alt blok nereden başlar, kind: choice, options: [omuz, göğüs, diğer], rules: [AM-01, AM-02], outcome: no_system_limit}
+    b: {ask: Bitişte hangi iki nokta arasına bakılır, kind: text, rules: [AM-03]}
+    c: {ask: Bitişte kabul aralığı, kind: text, rules: [AM-03], outcome: different_measure}
+  C10:
+    a: {ask: Çekilen yumruk kalçanın en fazla kaç cm önünde olabilir, kind: number, unit: cm, rules: [AM-06, MA-08, EM-06, JR-08], outcome: different_measure}
+    b: {ask: Çekilen kolun dirseği nerede olmalı, kind: text, rules: []}
+  C11:
+    a: {ask: An-makki dirsek açısı 90-120° mi olmalı, kind: choice, options: [evet, hayır], system: evet, rules: [MA-05]}
+    b:
+      ask: 90-120° dışına kaç derece sapma kabul edilir
+      kind: number
+      unit: deg
+      rules: [MA-05]
+      checks: [{rules: [MA-05], side: low, start: 90, sign: -1}, {rules: [MA-05], side: high, start: 120}]
+    c: {ask: Yumruk orta çizgiden ne kadar içeride ya da dışarıda olabilir, kind: text, rules: [MA-03], outcome: different_measure}
+  C12:
+    a: {ask: Yüz bloğunda dirsek nerede olmalı, kind: text, rules: [EM-07, EM-08]}
+    b: {ask: Yüz bloğunda ne kadarlık dirsek sapması hata, kind: text, rules: [EM-07, EM-08], outcome: no_system_limit}
+  C13:
+    a: {ask: Yumruk ne zaman dönmeli, kind: text, rules: [JR-07]}
+    b: {ask: Bitişte avuç aşağıdan yana kaç derece dönük olabilir, kind: number, unit: deg, rules: [JR-03], checks: [{rules: [JR-03], side: high}]}
+  C14:
+    a: {ask: Destek dizi kaç dereceden fazla bükülürse hata, kind: number, unit: deg, rules: [AC-06], checks: [{rules: [AC-06], side: low, start: 180, sign: -1}]}
+    b: {ask: Destek topuğu kalkarsa kesinti yapılır mı, kind: choice, options: [evet, hayır], rules: [AC-05], outcome: no_system_limit}
+  C15:
+    a: {ask: Ön tekmede eller nerede durmalı, kind: text, rules: [AC-08]}
+    b: {ask: En düşük tekme yüksekliği için sınır var mı, kind: text, rules: [AC-12], outcome: no_system_limit}
+  C16:
+    a: {ask: "Tekmeden sonra diz, düz bacaktan en az kaç derece bükülmeli", kind: number, unit: deg, rules: [AC-07], checks: [{rules: [AC-07], side: high, start: 180, sign: -1}]}
+    b: {ask: Tekmede gövde kaç derece eğilirse hata, kind: number, unit: deg, rules: [AC-11], checks: [{rules: [AC-11], side: high}]}
+  C17:
+    a: {ask: Baş hazır duruşa göre kaç derece öne eğilirse hata, kind: number, unit: deg, rules: [G-12], checks: [{rules: [G-12], side: high}]}
+  C18:
+    a: {ask: 3 saniyeden kısa unutma kaç puan, kind: text, rules: [G-05], outcome: deduction_only}
+    b: {ask: Genel denge kaybı kaç puan, kind: text, rules: [G-11, AC-10], outcome: deduction_only}
+  C19:
+    a: {ask: "Yanlış yön, yanlış el ya da fazladan adım kaç puan", kind: text, rules: [SQ-02, SQ-03, JR-10, JR-11], outcome: deduction_only}
+    b: {ask: Aynı hata birkaç kuralı bozarsa kaç kez kesilir, kind: choice, options: [bir kez, her kural için ayrı, diğer], system: bir kez, rules: [G-03, SQ-03, AC-09]}
