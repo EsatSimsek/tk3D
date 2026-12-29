@@ -7,7 +7,7 @@ from typing import Any
 import cv2
 import numpy as np
 
-from .data_structures import COCO_WHOLEBODY_KEYPOINTS, PersonPose2D, empty_pose_2d
+from .data_structures import COCO_WHOLEBODY_KEYPOINTS, PersonPose2D
 from .model_runtime import ModelRuntimeError
 from .performance import profile_stage, synchronized_cuda_wall_stage
 from .person_tracking import PersonDetectorConfig, RFDETRPersonTracker
@@ -53,9 +53,8 @@ class GuidedPose2DResult:
 class ViTPose2DEstimator:
     """Whole-body 2D pose of one athlete per camera: person box, ViTPose, temporal filter."""
 
-    def __init__(self, config: Pose2DConfig, dry_run: bool = False) -> None:
+    def __init__(self, config: Pose2DConfig) -> None:
         self.config = config
-        self.dry_run = dry_run
         self._model: Any | None = None
         self._person_bbox_by_camera: dict[str, np.ndarray] = {}
         self._bbox_frame_idx_by_camera: dict[str, int] = {}
@@ -69,22 +68,13 @@ class ViTPose2DEstimator:
                 stabilize_left_right=self.config.temporal_stabilize_left_right,
             )
         )
-        if not dry_run:
-            with synchronized_cuda_wall_stage(
-                "vitpose_initialization",
-                synchronize_before=False,
-            ):
-                self._model = self._build_model()
-            if self.config.person_detector is not None and self.config.person_detector.enabled:
-                with synchronized_cuda_wall_stage("rfdetr_initialization"):
-                    self._person_tracker = RFDETRPersonTracker(
-                        self.config.person_detector,
-                        device=self.config.device,
-                    )
+        with synchronized_cuda_wall_stage("vitpose_initialization", synchronize_before=False):
+            self._model = self._build_model()
+        if self.config.person_detector is not None and self.config.person_detector.enabled:
+            with synchronized_cuda_wall_stage("rfdetr_initialization"):
+                self._person_tracker = RFDETRPersonTracker(self.config.person_detector, device=self.config.device)
 
     def predict(self, frame: np.ndarray, camera_id: str, frame_idx: int) -> PersonPose2D:
-        if self.dry_run:
-            return empty_pose_2d(camera_id, frame_idx)
         if self._model is None:
             raise RuntimeError("ViTPose2DEstimator model is not initialized")
 
@@ -186,9 +176,6 @@ class ViTPose2DEstimator:
         search_radius_px: float,
     ) -> GuidedPose2DResult:
         """Run a fresh heatmap decode near independent multi-view priors."""
-        if self.dry_run:
-            empty = empty_pose_2d(camera_id, frame_idx)
-            return GuidedPose2DResult(empty, empty)
         if self._model is None:
             raise RuntimeError("ViTPose2DEstimator model is not initialized")
         if not hasattr(self._model, "predict_arrays_guided"):
