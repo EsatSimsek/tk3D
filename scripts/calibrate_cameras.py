@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import cv2
@@ -104,7 +105,10 @@ def main() -> None:
         print("calibration completed with errors; inspect calibration_report.json")
 
 
-def calibrate_session(session: Session, config: dict, find_floor: bool = False) -> MultiviewCalibration:
+def calibrate_session(
+    session: Session, config: dict, find_floor: bool = False, read_detections: Callable | None = None,
+    check_cameras: Callable | None = None,
+) -> MultiviewCalibration:
     """All cameras of the session in common axes; ``find_floor`` looks for the board on the floor itself."""
     checker = config["checkerboard"]
     missing = [camera.camera_id for camera in session.cameras if camera.calibration_video_path is None]
@@ -125,6 +129,8 @@ def calibrate_session(session: Session, config: dict, find_floor: bool = False) 
         sync_tolerance_sec=checker.get("sync_tolerance_sec"),
         floor_times_sec=() if find_floor else extrinsics.get("floor_board_times_sec") or (),
         find_floor=find_floor,
+        read_detections=read_detections,
+        check_cameras=check_cameras,
     )
 
 

@@ -4,7 +4,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 import cv2
 import numpy as np
@@ -211,6 +211,18 @@ def collect_checkerboard_detections(
     return detections, image_size
 
 
+def first_board_sec(video_path: str | Path, pattern_size: tuple[int, int], sample_interval_sec: float) -> float | None:
+    """Time in the video at which the board is found first; None when no sampled image shows it."""
+    next_sec = 0.0
+    for _, seconds, frame in iter_video_frames(video_path):
+        if seconds < next_sec - 1e-9:
+            continue
+        next_sec = seconds + sample_interval_sec
+        if detect_checkerboard(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), pattern_size) is not None:
+            return seconds
+    return None
+
+
 def calibrate_multiview_cameras(
     camera_videos: dict[str, str | Path],
     frame_offsets: dict[str, int],
@@ -225,6 +237,8 @@ def calibrate_multiview_cameras(
     sync_tolerance_sec: float | None = None,
     floor_times_sec: Sequence[float] = (),
     find_floor: bool = False,
+    read_detections: Callable | None = None,
+    check_cameras: Callable[[list[CameraCalibration], dict], None] | None = None,
 ) -> MultiviewCalibration:
     """Calibrate every lens, then place all cameras in the reference camera's axes.
 
@@ -233,7 +247,9 @@ def calibrate_multiview_cameras(
     calibration with those lenses held fixed. The cameras do not all have to see the
     board together: it is enough that shared views link them, for example 1-2, 2-3
     and 3-4. ``floor_times_sec`` are common times at which the board lay still on the floor;
-    ``find_floor`` finds those times in the videos instead.
+    ``find_floor`` finds those times in the videos instead. ``read_detections`` stands in for
+    ``collect_checkerboard_detections``. ``check_cameras`` gets the cameras and their report before the
+    slow search for the floor; an error it raises ends the calibration there.
     """
     if find_floor and len(floor_times_sec):
         raise ValueError("Give the floor times or let them be found, not both.")
@@ -256,7 +272,7 @@ def calibrate_multiview_cameras(
     def read_boards(interval_sec: float, floor_times: Sequence[float] | None) -> dict:
         with ThreadPoolExecutor(max_workers=min(len(camera_ids), 4)) as readers:
             found = readers.map(
-                lambda camera_id: collect_checkerboard_detections(
+                lambda camera_id: (read_detections or collect_checkerboard_detections)(
                     video_path=camera_videos[camera_id],
                     pattern_size=pattern_size,
                     sample_interval_sec=interval_sec,
@@ -311,6 +327,8 @@ def calibrate_multiview_cameras(
                 reprojection_error_px=rms_errors[camera_id],
             )
         )
+    if check_cameras is not None:
+        check_cameras(calibrations, position_report)
     floor = None
     if find_floor:
         detections = {camera_id: found for camera_id, (found, _) in read_boards(_FLOOR_SCAN_SEC, None).items()}

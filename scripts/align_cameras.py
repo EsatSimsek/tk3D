@@ -10,7 +10,10 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 
@@ -21,7 +24,7 @@ import yaml
 from scripts.calibrate_cameras import calibrate_session, write_calibration
 from scripts.find_start_offsets import load_poses, offsets_of_part, read_poses, save_poses, synced_session
 from src.calibration_refinement import calibration_consistency_report, consistency_limits
-from src.camera_calibration import video_fps
+from src.camera_calibration import collect_checkerboard_detections, first_board_sec, video_fps
 from src.config_validation import validate_calibration_config
 from src.data_structures import CameraCalibration
 from src.frame_times import video_frame_times
@@ -33,9 +36,11 @@ from src.start_time_offsets import (
     check_later_movement,
     poses_at_common_times,
     refine_offsets_with_calibration,
+    require_visible_athlete,
     suspected_cameras,
 )
-from src.synchronized_clips import DiskFullError, write_synchronized_clips
+from src.stored_readings import StoredReadings, source_files
+from src.synchronized_clips import KEEP_FREE_BYTES, DiskFullError, VideoHeader, clip_bytes, video_header, write_synchronized_clips
 from src.video_io import load_session
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,12 +53,20 @@ STILL_FPS = 5.0
 # away after the boards show there. On 45 recordings this rate raised no false alarm; 10 a second raised two.
 CHECK_FPS = 15.0
 CHECKED_SEC = 15.0
+# Speeds measured on the RTX 4060 laptop with 1080p videos, only for the time told at the beginning: images a second
+# of the 2D model, of one phone's plain reading and of its clip, and seconds per search for a board, held and on the floor.
+MODEL_SPEED, READING_SPEED, CLIP_SPEED = 3.3, 200.0, 10.0
+BOARD_SEC, FLOOR_BOARD_SEC = 0.33, 1.7
 
 ADVICE = {
     "start": "Bütün telefonlar kayda girdikten sonra sporcu bir elini hızla başının üstüne kaldırıp indirmeli; bu sırada "
     "bütün telefonlar onu görmeli ve görüntüde başka kimse olmamalı. El, her videonun kendi {begin:.0f}-{end:.0f}. saniyeleri içinde "
     "kalkmalı: ilk telefonu başlattıktan sonra en geç {end:.0f} saniye içinde son telefonu da başlatın ve eli kaldırın. Daha geç kalktıysa "
     "yeniden çekmeden, daha uzun bir süreyle deneyin: --window 0 {longer:.0f}",
+    "video": "Bu video açılamıyor ya da eksik kopyalanmış. Telefondaki asıl dosyayı USB kablosuyla yeniden aktarın ve komutu yeniden "
+    "çalıştırın.",
+    "no_board": "Klasöre doğru videoyu koyduğunuzu ve tahtanın iç köşe sayısını denetleyin (--pattern; bir sıradaki kare sayısının bir "
+    "eksiğidir). İkisi de doğruysa tahtayı bu telefona da gösterip yeniden çekin.",
     "calibration": "Tahtayı her telefona yakından 15-20 farklı eğimde gösterin. Sonra her komşu telefon çiftinin birlikte "
     "gördüğü 8-10 yerde 2 saniye sabit tutun; sonda yerde 3 ayrı yere 5 saniye bırakın.",
     "check": "Kayıt sırasında bir telefon oynamış ya da el kaldırma yavaş kalmış olabilir. Telefonları sabitleyip hızlı bir el "
@@ -67,8 +80,7 @@ ADVICE = {
     "telefon tahtadan sonra yana yatmış olabilir; telefonları sabitleyip yeniden çekin.",
     "later": "Poomsae'nin son saniyelerinde telefonlar birbiriyle karşılaştırılamadı. Bütün telefonlar sporcuyu baştan ayağa görmeli. "
     "--performance verdiyseniz saniyelerin poomsae'yi gösterdiğini denetleyin ({reference} videosunun saniyeleri).",
-    "disk": "Kayıtta sorun yok, yeniden çekmeyin. Bilgisayarda yer açıp komutu yeniden çalıştırın; bu koşunun "
-    "json\\start_time_poses.npz dosyasını --poses ile verirseniz ilk adım yinelenmez.",
+    "disk": "Kayıtta sorun yok, yeniden çekmeyin. Bilgisayarda yer açıp aynı komutu yeniden çalıştırın.",
     "performance": "Tahta kaldırıldıktan sonra sporcu hazır duruşunda 3 saniye, son hareketten sonra da 3 saniye hiç kıpırdamadan "
     "durmalı; bütün telefonlar onu baştan ayağa görmeli. Yeniden çekmeden denemek için poomsae'nin başladığı ve bittiği saniyeleri "
     "--performance BAŞLANGIÇ BİTİŞ ile verin ({reference} videosunun saniyeleri).",
@@ -92,6 +104,7 @@ def main() -> None:
     parser.add_argument("--performance", nargs=2, type=float, default=None, metavar=("START", "END"),
                         help="Seconds of the first phone's video that hold the poomsae. Default: found by the program")
     parser.add_argument("--poses", default=None, help="start_time_poses.npz of an earlier run; skips the 2D model")
+    parser.add_argument("--read-again", action="store_true", help="Do not use what an earlier attempt read from the same videos")
     parser.add_argument("--model-config", default="config/model_config.yaml")
     parser.add_argument("--output-root", default="outputs")
     parser.add_argument("--run-id", default=None)
@@ -120,7 +133,8 @@ def main() -> None:
         advice = ADVICE[exc.step].format(
             reference=raw_session["cameras"][0]["camera_id"], begin=begin, end=end, longer=2.0 * end
         )
-        raise SystemExit(f"\nHİZALAMA YAPILAMADI.\nNeden: {exc}{suspects}\nNe yapmalı: {advice}") from exc
+        again = "Aynı videolarla yeniden denerseniz okunmuş bölümler yeniden okunmaz; --window değişirse yalnız ilk adım baştan okunur."
+        raise SystemExit(f"\nHİZALAMA YAPILAMADI.\nNeden: {exc}{suspects}\nNe yapmalı: {advice}\n{again}") from exc
     except (Exception, SystemExit, KeyboardInterrupt) as exc:
         mark_run_failed(paths["root"], raw_session["session_id"], run_id, str(exc))
         raise
@@ -150,19 +164,64 @@ def _safe_name(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", text).strip("_.-")[:80] or "video"
 
 
+class _Steps:
+    """Tells which step runs and writes into the report how long each one took, also when it fails."""
+
+    def __init__(self, path: Path, report: dict) -> None:
+        self.path, self.report = path, report
+        self.report["step_seconds"] = {}
+        self.name, self.begun = None, 0.0
+
+    def begin(self, name: str, title: str) -> None:
+        self.end()
+        self.name, self.begun = name, time.perf_counter()
+        print(title, flush=True)
+
+    def end(self) -> None:
+        if self.name is not None:
+            seconds = time.perf_counter() - self.begun
+            self.report["step_seconds"][self.name] = round(seconds, 1)
+            print(f"      {seconds / 60.0:.1f} dakika sürdü", flush=True)
+        self.name = None
+        self.save()
+
+    def save(self) -> None:
+        self.path.write_text(json.dumps(self.report, indent=2, allow_nan=False), encoding="utf-8")
+
+
 def _align(args, raw_session: dict, paths: dict[str, Path]) -> None:
+    # Beside the runs, not inside one: the next attempt is another run.
+    stored = StoredReadings(paths["root"].parents[1] / "stored_readings", reuse=not args.read_again)
+    report = {
+        "reference_camera": raw_session["cameras"][0]["camera_id"], "start_from_movement": None, "calibration": None,
+        "start_refined": None, "readings": stored.report,
+    }  # fmt: skip
+    steps = _Steps(paths["json"] / "alignment_report.json", report)
+    try:
+        _run_steps(args, raw_session, paths, stored, steps)
+    finally:
+        steps.end()
+
+
+def _run_steps(args, raw_session: dict, paths: dict[str, Path], stored: StoredReadings, steps: _Steps) -> None:
     draft = paths["json"] / "session_draft.yaml"
     draft.write_text(yaml.safe_dump(raw_session, sort_keys=False, allow_unicode=True), encoding="utf-8")
     session = load_session(draft)
     names = [camera.camera_id for camera in session.cameras]
     reference = names[0]
+    report = steps.report
     print(f"Telefonlar: {', '.join(names)}", flush=True)
 
-    print("[1/5] Başlama farkları el hareketinden bulunuyor", flush=True)
+    steps.begin("videos", "[0/5] Videolar, boş yer ve tahtanın görünüp görünmediği denetleniyor")
+    _check_videos(args, session, paths["root"], stored)
+
+    steps.begin("start", "[1/5] Başlama farkları el hareketinden bulunuyor")
     if args.poses:
         tracks = load_poses(Path(args.poses), names)[0]
     else:
-        parts = read_poses(session, [tuple(args.window)], 30.0, ROOT / args.model_config)
+        parts = read_poses(
+            session, [tuple(args.window)], 30.0, ROOT / args.model_config, stored=stored, check=_refuse_hidden_athlete
+        )
         save_poses(paths["json"] / "start_time_poses.npz", parts)
         tracks = parts[0]
     try:
@@ -171,43 +230,50 @@ def _align(args, raw_session: dict, paths: dict[str, Path]) -> None:
         found = offsets_of_part(tracks, None, reference, longest_sec)
     except ValueError as exc:
         raise StepFailed("start", exc) from exc
-    report = {"reference_camera": reference, "start_from_movement": found, "calibration": None, "start_refined": None}
-    report_path = paths["json"] / "alignment_report.json"
-    _write_report(report_path, report)
+    report["start_from_movement"] = found
 
-    print("[2/5] Kameraların yeri, lensi ve yer düzlemi tahtadan bulunuyor", flush=True)
+    steps.begin("calibration", "[2/5] Kameraların yeri, lensi ve yer düzlemi tahtadan bulunuyor")
     draft.write_text(synced_session(session, draft, found["offsets_sec"]), encoding="utf-8")
     session = load_session(draft)
     config = _calibration_config(args, session, reference)
+
+    def check_with_athlete(cameras: list[CameraCalibration], position_report: dict) -> None:
+        """Time and place against each other, before the slow search for the floor."""
+        report["calibration"] = position_report
+        try:
+            offsets, geometry = refine_offsets_with_calibration(
+                tracks, {camera.camera_id: camera for camera in cameras}, found["offsets_sec"], reference
+            )
+        except ValueError as exc:
+            raise StepFailed("clock" if isinstance(exc, VideoClockError) else "check", exc) from exc
+        # As the session file holds them. The solver's last digits change from run to run, and what is read next
+        # would then never be the same reading.
+        offsets = {name: round(value, 6) for name, value in offsets.items()}
+        report["start_refined"] = {"offsets_sec": offsets, "geometry": geometry}
+        report["note"] = "The cameras agree with each other; this is not a comparison with an outside measurement."
+
     try:
-        calibration = calibrate_session(session, config, find_floor=True)
+        calibration = calibrate_session(
+            session, config, find_floor=True, read_detections=_stored_board_reader(stored), check_cameras=check_with_athlete
+        )
     except (ValueError, FileNotFoundError) as exc:
         raise StepFailed("calibration", exc) from exc
     report["calibration"] = calibration.report
-    _write_report(report_path, report)
-
-    print("[3/5] Zaman ve yer birbiriyle denetleniyor", flush=True)
     cameras = {camera.camera_id: camera for camera in calibration.cameras}
-    try:
-        offsets, geometry = refine_offsets_with_calibration(tracks, cameras, found["offsets_sec"], reference)
-    except ValueError as exc:
-        raise StepFailed("clock" if isinstance(exc, VideoClockError) else "check", exc) from exc
-    report["start_refined"] = {"offsets_sec": offsets, "geometry": geometry}
-    report["note"] = "The cameras agree with each other; this is not a comparison with an outside measurement."
-    _write_report(report_path, report)
+    offsets, geometry = report["start_refined"]["offsets_sec"], report["start_refined"]["geometry"]
+    print("[3/5] Zaman ve yer birbiriyle denetlendi (yer düzlemi aranmadan önce)", flush=True)
 
-    print("[4/5] Poomsae kısmı bulunuyor ve bütün telefonlarda yeniden denetleniyor", flush=True)
-    window, report["performance"] = _performance(args, session, offsets, calibration.report["last_board_sec"], paths)
-    _write_report(report_path, report)
-    report["later_check"], warning = _check_performance(args, session, offsets, reference, cameras, window, paths)
-    _write_report(report_path, report)
+    steps.begin("performance", "[4/5] Poomsae kısmı bulunuyor ve bütün telefonlarda yeniden denetleniyor")
+    window, report["performance"] = _performance(args, session, offsets, calibration.report["last_board_sec"], paths, stored)
+    steps.save()
+    report["later_check"], warning = _check_performance(args, session, offsets, reference, cameras, window, paths, stored)
 
-    print("[5/5] Bütün telefonlardan aynı anda başlayan videolar yazılıyor", flush=True)
+    steps.begin("clips", "[5/5] Bütün telefonlardan aynı anda başlayan videolar yazılıyor")
     try:
         clips_session, report["clips"] = write_synchronized_clips(session, offsets, window, paths["root"] / "source")
     except ValueError as exc:
         raise StepFailed("disk" if isinstance(exc, DiskFullError) else "performance", exc) from exc
-    _write_report(report_path, report)
+    steps.end()
 
     cameras_path, _ = write_calibration(
         paths["calibration"], config, calibration.cameras, "multiview_common_reference",
@@ -241,7 +307,96 @@ def _align(args, raw_session: dict, paths: dict[str, Path]) -> None:
     print(f'{python} -m scripts.run_poomsae_scoring --profile {profile} --process-video --calibration "{cameras_path}"')
 
 
-def _performance(args, session, offsets: dict[str, float], board_gone_sec: float, paths) -> tuple[tuple[float, float], dict]:
+def _check_videos(args, session, root: Path, stored: StoredReadings) -> None:
+    """What shows soon that an attempt cannot succeed, before the hour that the rest takes.
+
+    A phone that never saw the board is found by reading its video as often as the calibration does, which
+    needs many such images. The search ends at the first board, so a good recording costs about a minute.
+    """
+    headers: dict[str, VideoHeader] = {}
+    for camera in session.cameras:
+        try:
+            headers[camera.camera_id] = video_header(camera.video_path)
+            video_fps(camera.video_path)
+        except (ValueError, FileNotFoundError) as exc:
+            raise StepFailed("video", exc) from exc
+    wanted_sec = args.performance[1] - args.performance[0] if args.performance else 60.0
+    needed = clip_bytes(headers.values(), wanted_sec * min(header.fps for header in headers.values()))
+    free = shutil.disk_usage(root).free
+    if free < KEEP_FREE_BYTES:  # the length of the poomsae is not known yet, but this is too little for any
+        raise StepFailed("disk", DiskFullError(f"Only {free / 1e9:.1f} GB are free"))
+    print(
+        f"      Yaklaşık {_expected_minutes(args, headers):.0f} dakika sürer (RTX 4060 dizüstünün 1080p hızıyla); "
+        "önceki bir denemede okunan bölümler atlanır.\n"
+        f"      {wanted_sec:.0f} saniyelik poomsae için en çok {needed / 1e9:.0f} GB yazılır; {free / 1e9:.0f} GB boş.",
+        flush=True,
+    )
+    if free < needed + KEEP_FREE_BYTES:
+        print("UYARI: Boş yer yetmeyebilir ve bu en sonda anlaşılır. Şimdi yer açın; komutu durdurmak gerekmez.", flush=True)
+
+    pattern, sources = tuple(args.pattern), source_files("src.camera_calibration")
+
+    def shows_board(camera) -> bool:
+        def read() -> dict[str, np.ndarray]:
+            seconds = first_board_sec(camera.calibration_video_path, pattern, 1.0 / BOARDS_PER_SEC)
+            return {"seconds": np.array([] if seconds is None else [seconds], float)}
+
+        settings = {"pattern": pattern, "images_per_sec": BOARDS_PER_SEC}
+        return len(stored.get("first_board", camera.calibration_video_path, settings, sources, read)["seconds"]) > 0
+
+    with ThreadPoolExecutor(max_workers=min(len(headers), 4)) as readers:
+        shown = dict(zip(headers, readers.map(shows_board, session.cameras), strict=True))
+    without = [name for name, seen in shown.items() if not seen]
+    if without:
+        raise StepFailed(
+            "no_board", ValueError(f"No image of the whole video shows a {pattern[0]}x{pattern[1]} board: {', '.join(without)}")
+        )
+
+
+def _expected_minutes(args, headers: dict[str, VideoHeader]) -> float:
+    longest = max(headers.values(), key=lambda header: header.seconds)
+    window = max(min(args.window[1], longest.seconds) - args.window[0], 0.0)
+    images = 0.0 if args.poses else len(headers) * window * 30.0
+    images += len(headers) * CHECKED_SEC * CHECK_FPS
+    if not args.performance:  # after the boards, about the last quarter of a recording
+        images += 2 * longest.seconds / 4.0 * STILL_FPS
+    boards = longest.seconds * (BOARDS_PER_SEC * BOARD_SEC + FLOOR_BOARD_SEC) + 4 * longest.frame_count / READING_SPEED
+    clip_sec = args.performance[1] - args.performance[0] if args.performance else min(60.0, longest.seconds)
+    clips = clip_sec * min(header.fps for header in headers.values()) / CLIP_SPEED
+    return (images / MODEL_SPEED + boards + clips) / 60.0
+
+
+def _refuse_hidden_athlete(name: str, track) -> None:
+    try:
+        require_visible_athlete(name, track)
+    except ValueError as exc:
+        raise StepFailed("start", exc) from exc
+
+
+def _stored_board_reader(stored: StoredReadings):
+    """``collect_checkerboard_detections`` that asks the stored readings first."""
+    sources = source_files("src.camera_calibration")
+
+    def detections(video_path, **settings) -> tuple[dict[int, tuple[float, np.ndarray]], tuple[int, int]]:
+        def read() -> dict[str, np.ndarray]:
+            found, size = collect_checkerboard_detections(video_path, **settings)
+            return {
+                "instants": np.array(list(found), dtype=np.int64),
+                "seconds": np.array([seconds for seconds, _ in found.values()], float),
+                "corners": np.array([corners for _, corners in found.values()]),
+                "size": np.array(size),
+            }
+
+        arrays = stored.get("boards", Path(video_path), settings, sources, read)
+        rows = zip(arrays["instants"], arrays["seconds"], arrays["corners"], strict=True)
+        return {int(i): (float(seconds), corners) for i, seconds, corners in rows}, tuple(int(v) for v in arrays["size"])
+
+    return detections
+
+
+def _performance(
+    args, session, offsets: dict[str, float], board_gone_sec: float, paths, stored: StoredReadings
+) -> tuple[tuple[float, float], dict]:
     if args.performance:
         return tuple(args.performance), {"basis": "given", "last_board_sec": board_gone_sec}
     pair = replace(session, cameras=session.cameras[:2])
@@ -253,7 +408,7 @@ def _performance(args, session, offsets: dict[str, float], board_gone_sec: float
         if min(ends) - board_gone_sec < 5.0:
             raise ValueError(f"The board was still seen at {board_gone_sec:.1f} s, at the end of the recording")
         part = max(board_gone_sec - max(shifts), 0.0), min(ends) - min(shifts)
-        tracks = read_poses(pair, [part], STILL_FPS, ROOT / args.model_config)
+        tracks = read_poses(pair, [part], STILL_FPS, ROOT / args.model_config, stored=stored)
         save_poses(paths["json"] / "performance_poses.npz", tracks)
         window, periods = find_performance(tracks[0], offsets, board_gone_sec)
     except ValueError as exc:
@@ -263,11 +418,11 @@ def _performance(args, session, offsets: dict[str, float], board_gone_sec: float
 
 def _check_performance(
     args, session, offsets: dict[str, float], reference: str, cameras: dict[str, CameraCalibration],
-    window: tuple[float, float], paths,
+    window: tuple[float, float], paths, stored: StoredReadings,
 ) -> tuple[dict, str | None]:  # fmt: skip
     """Whether phones and clocks are at the end of the poomsae what they were at the hand raise and the boards."""
     part = max(window[0], window[1] - CHECKED_SEC), window[1]
-    tracks = read_poses(session, [part], CHECK_FPS, ROOT / args.model_config, offsets_sec=offsets)
+    tracks = read_poses(session, [part], CHECK_FPS, ROOT / args.model_config, offsets_sec=offsets, stored=stored)
     save_poses(paths["json"] / "later_check_poses.npz", tracks)
     try:
         report = check_later_movement(tracks[0], cameras, offsets, reference)
@@ -311,10 +466,6 @@ def _calibration_config(args, session, reference: str) -> dict:
             "extrinsics": {"world_origin_camera": reference, "floor_board_times_sec": []},
         }
     )
-
-
-def _write_report(path: Path, report: dict) -> None:
-    path.write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")
 
 
 if __name__ == "__main__":

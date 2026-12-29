@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import json
 import shutil
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import NamedTuple
 
 import cv2
 import numpy as np
@@ -24,11 +26,27 @@ from .multiview_sync import synchronized_frame_map
 IMAGE_TIMES_NAME = "image_time_errors.json"
 # Largest expected size of a losslessly stored image, bytes per pixel, and what must stay free.
 _BYTES_PER_PIXEL = 1.2
-_KEEP_FREE_BYTES = 5e9
+KEEP_FREE_BYTES = 5e9
 
 
 class DiskFullError(ValueError):
     """The disk has no room for the clips; filming again would not help."""
+
+
+class VideoHeader(NamedTuple):
+    fps: float
+    width: int
+    height: int
+    frame_count: int
+
+    @property
+    def seconds(self) -> float:
+        return self.frame_count / self.fps if self.fps > 0.0 else 0.0
+
+
+def clip_bytes(headers: Iterable[VideoHeader], image_count: float) -> float:
+    """Room to keep free for lossless clips of that many images per camera."""
+    return sum(_BYTES_PER_PIXEL * header.width * header.height * image_count for header in headers)
 
 
 def write_synchronized_clips(
@@ -38,8 +56,8 @@ def write_synchronized_clips(
     names = [camera.camera_id for camera in session.cameras]
     with ThreadPoolExecutor(max_workers=min(len(names), 4)) as readers:
         times = dict(zip(names, readers.map(lambda camera: video_frame_times(camera.video_path), session.cameras), strict=True))
-    headers = {camera.camera_id: _video_header(camera.video_path) for camera in session.cameras}
-    rates = {name: typical_frame_rate(times[name], headers[name][0]) for name in names}
+    headers = {camera.camera_id: video_header(camera.video_path) for camera in session.cameras}
+    rates = {name: typical_frame_rate(times[name], headers[name].fps) for name in names}
     fps = min(rates.values())
     timeline = [
         frame
@@ -52,15 +70,15 @@ def write_synchronized_clips(
     if len(timeline) < 2:
         raise ValueError(f"The cameras share no images between {window_sec[0]:.1f} and {window_sec[1]:.1f} s")
     directory.mkdir(parents=True, exist_ok=False)
-    needed = sum(_BYTES_PER_PIXEL * headers[name][1] * headers[name][2] * len(timeline) for name in names)
+    needed = clip_bytes(headers.values(), len(timeline))
     free = shutil.disk_usage(directory).free
-    if free < needed + _KEEP_FREE_BYTES:
+    if free < needed + KEEP_FREE_BYTES:
         raise DiskFullError(f"The clips may need {needed / 1e9:.0f} GB and only {free / 1e9:.0f} GB are free")
 
     def write(camera: CameraView) -> Path:
         wanted = [frame.local_frame_indices[camera.camera_id] for frame in timeline]
         path = directory / f"{camera.camera_id}.avi"
-        _write_clip(camera.video_path, wanted, path, fps, headers[camera.camera_id][1:])
+        _write_clip(camera.video_path, wanted, path, fps, headers[camera.camera_id][1:3])
         return path
 
     with ThreadPoolExecutor(max_workers=min(len(names), 4)) as writers:
@@ -70,7 +88,7 @@ def write_synchronized_clips(
     payload = {
         "session_id": session.session_id,
         "task_name": session.task_name,
-        "fps": _video_header(clips[0])[0],
+        "fps": video_header(clips[0]).fps,
         "cameras": [{"camera_id": name, "video_path": path.name} for name, path in zip(names, clips, strict=True)],
         "sync": {"method": "synchronized_clips", "image_time_errors": IMAGE_TIMES_NAME,
                  "clips_start_sec": round(timeline[0].timestamp_sec, 3)},
@@ -92,7 +110,7 @@ def write_synchronized_clips(
     return session_path, report
 
 
-def _video_header(path: Path) -> tuple[float, int, int]:
+def video_header(path: Path) -> VideoHeader:
     capture = cv2.VideoCapture(str(path))
     try:
         if not capture.isOpened():
@@ -101,7 +119,8 @@ def _video_header(path: Path) -> tuple[float, int, int]:
         ok, image = capture.read()
         if not ok:
             raise ValueError(f"The video has no readable image: {path}")
-        return float(capture.get(cv2.CAP_PROP_FPS)), image.shape[1], image.shape[0]
+        frame_count = max(int(capture.get(cv2.CAP_PROP_FRAME_COUNT)), 0)
+        return VideoHeader(float(capture.get(cv2.CAP_PROP_FPS)), image.shape[1], image.shape[0], frame_count)
     finally:
         capture.release()
 

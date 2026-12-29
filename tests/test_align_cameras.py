@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -11,7 +12,7 @@ from scripts import align_cameras
 from scripts.find_start_offsets import save_poses
 from src.camera_calibration import MultiviewCalibration, load_calibration_bundle
 from src.start_time_offsets import VideoClockError
-from src.synchronized_clips import DiskFullError
+from src.synchronized_clips import DiskFullError, VideoHeader, video_header
 from src.video_io import load_session
 from tests.test_start_time_offsets import PHONES, _camera, _errors_ms, _track, later_tracks
 
@@ -21,7 +22,7 @@ UP = np.eye(4)
 def _command(
     tmp_path: Path, monkeypatch, raises: tuple[float, ...] = (15.0,), swap: bool = False, error: str = "",
     found: bool = True, wrong_clock: bool = False, later: dict | None = None,
-    full_disk: bool = False,
+    full_disk: bool = False, board_sec: float | None = 20.0,
 ) -> tuple:  # fmt: skip
     """The command with stored athlete readings and a finished board calibration of the simulated phones."""
     folder = tmp_path / "Taegeuk çekimi 1"
@@ -33,7 +34,7 @@ def _command(
     asked = []
     clips = []
 
-    def calibrate(session, config, find_floor):
+    def calibrate(session, config, find_floor, read_detections, check_cameras):
         asked.append((session, config, find_floor))
         if error:
             raise ValueError(error)
@@ -42,6 +43,7 @@ def _command(
             cameras["p2"].rotation_vector, cameras["p2"].translation_vector = (
                 cameras["p4"].rotation_vector, cameras["p4"].translation_vector,
             )
+        check_cameras(list(cameras.values()), {"multiview_rms_px": 0.4})
         report = {"multiview_rms_px": 0.4, "floor": {"boards": 3, "height_difference_mm": 1.0}, "last_board_sec": 30.0}
         return MultiviewCalibration(list(cameras.values()), report, UP)
 
@@ -52,7 +54,7 @@ def _command(
         clips.append((session, offsets, window))
         return directory / "session.yaml", {"start_sec": window[0], "end_sec": window[1], "frame_count": 900, "size_bytes": 1e9}
 
-    def read_poses(session, windows, sample_fps, model_config, offsets_sec=None):
+    def read_poses(session, windows, sample_fps, model_config, offsets_sec=None, stored=None, check=None):
         asked.append((session, windows))
         if offsets_sec is not None:
             assert _errors_ms(offsets_sec) < 4.0
@@ -72,6 +74,8 @@ def _command(
         monkeypatch.setattr(align_cameras, "refine_offsets_with_calibration", refuse_clock)
     monkeypatch.setattr(align_cameras, "calibrate_session", calibrate)
     monkeypatch.setattr(align_cameras, "video_fps", lambda path: 30.0)
+    monkeypatch.setattr(align_cameras, "video_header", lambda path: VideoHeader(30.0, 1920, 1080, 2700))
+    monkeypatch.setattr(align_cameras, "first_board_sec", lambda path, pattern, interval: board_sec)
     monkeypatch.setattr(align_cameras, "video_frame_times", lambda path: np.arange(0.0, 90.0, 0.1))
     monkeypatch.setattr(align_cameras, "write_synchronized_clips", write_clips)
     monkeypatch.setattr(align_cameras, "read_poses", read_poses)
@@ -144,6 +148,7 @@ def test_a_phone_that_rose_a_few_centimetres_is_named_in_a_warning(tmp_path, mon
         ({"later": {"raises": ()}}, "son saniyelerinde telefonlar birbiriyle karşılaştırılamadı"),
         ({"raises": ()}, "en geç 60 saniye içinde son telefonu da başlatın .*--window 0 120"),
         ({"full_disk": True}, "72 GB(.|\n)*Ne yapmalı: Kayıtta sorun yok, yeniden çekmeyin"),
+        ({"board_sec": None}, "9x6 board: p1, p2, p3, p4(.|\n)*--pattern"),
         ({"found": False}, "--performance BAŞLANGIÇ BİTİŞ ile verin \\(p1 videosunun"),
     ],
 )
@@ -157,6 +162,31 @@ def test_a_failed_step_writes_no_result_and_says_what_to_film_again(tmp_path, mo
     assert not (root / "session_synced.yaml").exists()
     assert not (root / "calibration" / "cameras.json").exists()
     assert json.loads((root / "run_state.json").read_text(encoding="utf-8"))["status"] == "failed"
+
+
+def test_what_the_attempt_needs_is_told_before_anything_slow(tmp_path, monkeypatch, capsys) -> None:
+    asked, _ = _command(tmp_path, monkeypatch)
+    monkeypatch.setattr(align_cameras.shutil, "disk_usage", lambda path: SimpleNamespace(free=20e9))
+    align_cameras.main()  # it may still be enough: how long the poomsae is shows later
+    shown = capsys.readouterr().out
+    # Four phones, 60 s of 1080p at 30 images a second.
+    assert shown.index("18 GB yazılır; 20 GB boş") < shown.index("UYARI: Boş yer yetmeyebilir") < shown.index("[1/5]")
+    assert "dakika sürer" in shown[: shown.index("[1/5]")]
+
+    asked.clear()
+    monkeypatch.setattr(align_cameras.shutil, "disk_usage", lambda path: SimpleNamespace(free=4e9))
+    monkeypatch.setattr(sys, "argv", [*sys.argv[:-1], "r2"])
+    with pytest.raises(SystemExit, match="Only 4.0 GB are free(.|\n)*yer açıp aynı komutu"):
+        align_cameras.main()
+    assert not asked
+
+
+def test_a_video_that_cannot_be_opened_is_named_before_anything_slow(tmp_path, monkeypatch) -> None:
+    asked, _ = _command(tmp_path, monkeypatch)
+    monkeypatch.setattr(align_cameras, "video_header", video_header)  # the videos of this test are empty files
+    with pytest.raises(SystemExit, match="p1.MP4(.|\n)*asıl dosyayı USB"):
+        align_cameras.main()
+    assert not asked
 
 
 def test_a_board_left_in_view_until_the_end_is_named(tmp_path, monkeypatch) -> None:

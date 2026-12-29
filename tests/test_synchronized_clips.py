@@ -86,7 +86,7 @@ def test_clips_are_refused_without_shared_images_or_room(tmp_path: Path, monkeyp
     session = _session(tmp_path)
     with pytest.raises(ValueError, match="share no images"):
         write_synchronized_clips(session, OFFSETS, (10.0, 12.0), tmp_path / "a")
-    monkeypatch.setattr(synchronized_clips, "_KEEP_FREE_BYTES", 1e18)
+    monkeypatch.setattr(synchronized_clips, "KEEP_FREE_BYTES", 1e18)
     with pytest.raises(DiskFullError, match="GB are free"):
         write_synchronized_clips(session, OFFSETS, (1.0, 2.0), tmp_path / "b")
 

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Callable
+from functools import lru_cache
 from pathlib import Path
 
 import cv2
@@ -11,11 +13,12 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 
 from src.camera_calibration import load_calibration_bundle
-from src.data_structures import Session
+from src.data_structures import CameraView, Session
 from src.frame_times import FrameClock
 from src.progress import ProgressBar
 from src.run_outputs import create_run_output_tree, mark_run_completed, mark_run_failed
 from src.start_time_offsets import PoseTrack, VideoClockError, offsets_from_motion, refine_offsets_with_calibration
+from src.stored_readings import StoredReadings, content_sha256, source_files
 from src.video_io import load_session
 
 
@@ -125,34 +128,67 @@ def offsets_of_part(tracks: dict[str, PoseTrack], calibrations, reference: str, 
 
 def read_poses(
     session: Session, windows: list[tuple[float, float]], sample_fps: float, model_config: Path,
-    offsets_sec: dict[str, float] | None = None,
-) -> list[dict[str, PoseTrack]]:
-    """Body points of every camera in every window: seconds of each video, or common time with ``offsets_sec``."""
+    offsets_sec: dict[str, float] | None = None, stored: StoredReadings | None = None,
+    check: Callable[[str, PoseTrack], None] | None = None,
+) -> list[dict[str, PoseTrack]]:  # fmt: skip
+    """Body points of every camera in every window: seconds of each video, or common time with ``offsets_sec``.
+
+    ``stored`` keeps what was read and gives it back when nothing it depends on has changed. ``check`` sees
+    every camera as soon as it is read, so that an unusable video ends the work before the next one is read.
+    """
     from src.reframed_pose2d import estimator_from_config
 
+    model = _model_settings(model_config) if stored else {}
+    sources = source_files("scripts.find_start_offsets", "src.reframed_pose2d") if stored else []
     parts: list[dict[str, PoseTrack]] = []
     for window in windows:
-        # A fresh person tracker for every part: the athlete may stand elsewhere by then.
-        estimator = estimator_from_config(model_config, sample_fps)
+        # A fresh person tracker for every part: the athlete may stand elsewhere by then. It keeps its state
+        # per camera, so a camera taken from the store changes nothing for the others.
+        estimator = lru_cache(maxsize=1)(lambda: estimator_from_config(model_config, sample_fps))
         tracks = {}
         for camera in session.cameras:
             shift = offsets_sec[camera.camera_id] if offsets_sec else 0.0
             start, end = max(window[0] - shift, 0.0), window[1] - shift
-            times, points, scores = [], [], []
-            progress = ProgressBar(f"{camera.camera_id} {start:g}-{end:g} s", max(int((end - start) * sample_fps), 1))
-            for frame_index, seconds, frame in _frames(camera.video_path, start, end, sample_fps):
-                pose = estimator.predict(frame, camera_id=camera.camera_id, frame_idx=frame_index)
-                times.append(seconds)
-                points.append(pose.keypoints_xy[:17])
-                scores.append(pose.scores[:17])
-                if len(times) % 30 == 0:
-                    progress.print(len(times))
-            progress.done()
-            if len(times) < 10:
-                raise SystemExit(f"{camera.camera_id}: the video has no frames between {start:g} and {end:g} s")
-            tracks[camera.camera_id] = PoseTrack(np.array(times), np.array(points, float), np.array(scores, float))
+
+            def read(camera=camera, start=start, end=end) -> dict[str, np.ndarray]:
+                return _read_camera(estimator(), camera, start, end, sample_fps)
+
+            settings = {"start_sec": start, "end_sec": end, "sample_fps": sample_fps, "model": model}
+            arrays = stored.get("poses", camera.video_path, settings, sources, read) if stored else read()
+            track = tracks[camera.camera_id] = PoseTrack(arrays["times"], arrays["points"], arrays["scores"])
+            if check is not None:
+                check(camera.camera_id, track)
         parts.append(tracks)
     return parts
+
+
+def _read_camera(estimator, camera: CameraView, start: float, end: float, sample_fps: float) -> dict[str, np.ndarray]:
+    times, points, scores = [], [], []
+    progress = ProgressBar(f"{camera.camera_id} {start:g}-{end:g} s", max(int((end - start) * sample_fps), 1))
+    for frame_index, seconds, frame in _frames(camera.video_path, start, end, sample_fps):
+        pose = estimator.predict(frame, camera_id=camera.camera_id, frame_idx=frame_index)
+        times.append(seconds)
+        points.append(pose.keypoints_xy[:17])
+        scores.append(pose.scores[:17])
+        if len(times) % 30 == 0:
+            progress.print(len(times))
+    progress.done()
+    if len(times) < 10:
+        raise SystemExit(f"{camera.camera_id}: the video has no frames between {start:g} and {end:g} s")
+    return {"times": np.array(times), "points": np.array(points, float), "scores": np.array(scores, float)}
+
+
+def _model_settings(model_config: Path) -> dict:
+    """Everything of the 2D model that the body points depend on: its settings and the content of its files."""
+    from src.person_tracking import rfdetr_checkpoint_path
+
+    config = yaml.safe_load(model_config.read_text(encoding="utf-8"))
+    pose, detector = config["pose2d"], config.get("person_detector") or {}
+    files = [ROOT / pose["config_path"], ROOT / pose["checkpoint_path"]]
+    if detector.get("enabled"):
+        files.append(rfdetr_checkpoint_path(detector.get("model_variant", "small")))
+    contents = {file.name: content_sha256(file) if file.is_file() else None for file in files}
+    return {"pose2d": pose, "person_detector": detector, "files": contents}
 
 
 def _frames(video_path: Path, start: float, end: float, sample_fps: float):

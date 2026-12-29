@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from scripts import align_cameras
-from src import multiview_application
+from src import camera_calibration, multiview_application
 from src.artifact_io import load_json_object
 from src.camera_calibration import checkerboard_object_points, load_calibration_bundle
 from src.data_structures import PersonPose2D
@@ -183,14 +183,14 @@ def phone_videos(tmp_path_factory) -> Path:
     return folder
 
 
-def _align(monkeypatch, folder: Path, output: Path, *extra: str) -> Path:
+def _align(monkeypatch, folder: Path, output: Path, run_id: str = "r1") -> Path:
     monkeypatch.setattr("src.reframed_pose2d.estimator_from_config", lambda config, fps: PaintedNumberReader())
     monkeypatch.setattr(sys, "argv", [
         "align", "--videos", str(folder), "--square-size-m", str(SQUARE_M), "--window", "0", "30",
-        "--output-root", str(output), "--run-id", "r1", *extra,
+        "--output-root", str(output), "--run-id", run_id,
     ])  # fmt: skip
     align_cameras.main()
-    return output / "deneme" / "runs" / "r1"
+    return output / "deneme" / "runs" / run_id
 
 
 @pytest.fixture(scope="module")
@@ -237,6 +237,43 @@ def test_a_phone_that_turns_after_the_boards_stops_the_command_and_leaves_no_res
     assert not (root / "session_synced.yaml").exists()
     assert not (root / "calibration" / "cameras.json").exists()
     assert not (root / "source").exists()
+
+
+def _numbers(value, name: tuple = ()) -> dict:
+    """Every single value of nested dictionaries and lists under its path."""
+    if isinstance(value, (dict, list)):
+        items = value.items() if isinstance(value, dict) else enumerate(value)
+        return {path: leaf for key, item in items for path, leaf in _numbers(item, (*name, key)).items()}
+    return {name: value}
+
+
+def _require_same(found, expected) -> None:
+    found, expected = _numbers(found), _numbers(expected)
+    assert set(found) == set(expected)
+    for name, value in found.items():  # with the same boards the solver itself changes by up to 2e-7
+        close = pytest.approx(expected[name], rel=1e-6, abs=1e-5) if isinstance(value, float) else expected[name]
+        assert value == close, name
+
+
+def test_a_second_attempt_reads_nothing_again_and_gives_the_same_result(aligned, phone_videos, monkeypatch) -> None:
+    def unexpected(*_args, **_kwargs):
+        raise AssertionError("read again")
+
+    monkeypatch.setattr(PaintedNumberReader, "predict", unexpected)
+    monkeypatch.setattr(camera_calibration, "detect_checkerboard", unexpected)
+    monkeypatch.setattr(camera_calibration, "detect_floor_board", unexpected)
+    second = _align(monkeypatch, phone_videos, aligned.output, run_id="r2")
+
+    report = load_json_object(second / "json" / "alignment_report.json")
+    # Two phones: first board, start, boards, floor, later check; and the still search in both.
+    assert [entry["reused"] for entry in aligned.report["readings"]] == [False] * 12
+    assert [entry["reused"] for entry in report["readings"]] == [True] * 12
+    _require_same({**report, "readings": 0, "step_seconds": 0}, {**aligned.report, "readings": 0, "step_seconds": 0})
+    files = ["session_synced.yaml", "source/session.yaml", *(f"source/{name}.avi" for name in PHONES)]
+    for file in files:
+        assert (second / file).read_bytes() == (aligned.root / file).read_bytes(), file
+    first_cameras, second_cameras = (load_json_object(root / "calibration" / "cameras.json") for root in (aligned.root, second))
+    _require_same(second_cameras["cameras"], first_cameras["cameras"])
 
 
 def _reconstruct(monkeypatch, aligned, output: Path, **options) -> multiview_application.MultiviewRunResult:

@@ -359,12 +359,21 @@ Set-Location "$env:USERPROFILE\Desktop\tk3D"
 | 1080p 30 | yaklaşık 2 saat | 7 GB | 23 GB |
 | 1080p 60 | yaklaşık 2,5 saat | 13 GB | 41 GB |
 
-Boş yer yetmezse komut videoları yazmadan durur; yeniden çekmek gerekmez.
+Komut başta yaklaşık süreyi, bir dakikalık poomsae için gereken yeri ve boş yeri yazar. Boş yer yetmezse videoları yazmadan durur; yeniden
+çekmek gerekmez.
+
+**Yeniden deneme.** Komut her videodan okuduğunu `outputs\<klasör adı>\stored_readings` altında saklar. Aynı videolarla yeniden çalıştırınca
+okunmuş bölümler yeniden okunmaz: dört telefonluk 7 dakikalık kayıtta yaklaşık 75 dakika yerine 10-15 dakika sürer (hesap; dört telefonla
+ölçülmedi). Videonun içeriği, ayarlar, okuyan kod ya da kurulu paketler değiştiyse o bölüm baştan okunur; yarım ya da bozuk dosya
+kullanılmaz. `--window` değişirse ilk ve en uzun adım (yaklaşık yarım saat) yeniden yapılır. Bir telefonun dosyası değişirse o telefon baştan
+okunur, öbürlerinin ilk adımı saklanandan gelir. Saklananı hiç kullanmamak için `--read-again` ekleyin.
+
+Uzun adımlardan önce şunlara bakılır: videolar açılıyor mu, boş yer var mı, tahta her telefonda en az bir kez bulunuyor mu (yaklaşık 1 dakika).
+Tahta bir telefonda hiç yoksa ya da `--pattern` yanlışsa komut baştaki birkaç dakikada durur.
 
 Komut bitince sıradaki iki komutu (kaydın profili, sonra 3B ve kural analizi) yazar; ayak boyunu sporcunun ölçüsüyle değiştirin. Kesilen
 videolar kayıpsızdır. Poomsae yanlış yerden kesildiyse saniyeleri
-`--performance BAŞLANGIÇ BİTİŞ` ile verin; ilk telefonun videosunun saniyeleridir. `--poses` önceki koşunun
-`json\start_time_poses.npz` dosyasını kullanır ve ilk adımı yeniden çalıştırmaz. Bir adım güvenilir değilse oturum ve kalibrasyon yazılmaz; nedeni ve neyin yeniden çekileceği
+`--performance BAŞLANGIÇ BİTİŞ` ile verin; ilk telefonun videosunun saniyeleridir. Bir adım güvenilir değilse oturum ve kalibrasyon yazılmaz; nedeni ve neyin yeniden çekileceği
 söylenir.
 
 Aynı 15 saniyede telefonların hâlâ tahtadaki yerlerinde olup olmadığı da denetlenir. Belirgin oynayan telefon kaydı durdurur ve adı yazılır;

@@ -90,13 +90,17 @@ class _Motion:
     raises: int
 
 
+def require_visible_athlete(name: str, track: PoseTrack) -> None:
+    if _torso_px(_confident_points(track, _MIN_SCORE)) is None:
+        raise ValueError(f"{name}: the athlete's shoulders and hips are hardly visible in the searched part.")
+
+
 def offsets_from_motion(
     tracks: Mapping[str, PoseTrack], reference: str, max_offset_sec: float = 30.0
 ) -> tuple[dict[str, float], dict[str, Any]]:
     """Offsets of every camera relative to ``reference``, good to about one frame."""
     for name, track in tracks.items():
-        if _torso_px(_confident_points(track, _MIN_SCORE)) is None:
-            raise ValueError(f"{name}: the athlete's shoulders and hips are hardly visible in the searched part.")
+        require_visible_athlete(name, track)
     motions = {name: _vertical_motion(track, only_raises=True) for name, track in tracks.items()}
     use_raises = all(motion.raises for motion in motions.values())
     without = [name for name, motion in motions.items() if not motion.raises]
