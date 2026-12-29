@@ -69,6 +69,17 @@ $assets = @(
         Destination = Join-Path $repositoryPath "weights\vitpose_huge_wholebody_256x192.pth"
     },
     @{
+        # Source code of the 2D model (ViTPose, Apache 2.0). Packages made before 30 December 2026 lack it.
+        Package = "repo\external\vitpose\mmpose\models\backbones\vit_moe.py"
+        Destination = Join-Path $repositoryPath "external\vitpose\mmpose\models\backbones\vit_moe.py"
+        Optional = $true
+    },
+    @{
+        Package = "repo\external\vitpose\LICENSE"
+        Destination = Join-Path $repositoryPath "external\vitpose\LICENSE"
+        Optional = $true
+    },
+    @{
         Package = "user_home\.roboflow\models\rf-detr-small.pth"
         Destination = Join-Path $userProfilePath ".roboflow\models\rf-detr-small.pth"
     }
@@ -93,6 +104,10 @@ foreach ($line in Get-Content -LiteralPath $manifestPath -Encoding UTF8) {
 function Get-Sha256Lower([string]$Path) {
     return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
+
+$assets = @($assets | Where-Object {
+    -not $_.Optional -or (Test-Path -LiteralPath (Join-Path $packagePath $_.Package) -PathType Leaf)
+})
 
 foreach ($asset in $assets) {
     $source = Join-Path $packagePath $asset.Package
@@ -146,6 +161,12 @@ foreach ($asset in $assets) {
         throw "SHA-256 mismatch after copy: $destination"
     }
     Write-Host "INSTALLED   $destination"
+}
+
+if (-not (Test-Path -LiteralPath (Join-Path $repositoryPath "external\vitpose\mmpose\models\backbones\vit_moe.py") -PathType Leaf)) {
+    Write-Warning "The package does not hold the source code of the 2D model. Nothing is downloaded here; run these two commands:"
+    Write-Host "git clone https://github.com/ViTAE-Transformer/ViTPose.git external\vitpose"
+    Write-Host "git -C external\vitpose checkout c050ed29112da7704797cc1a65af0234b525010d"
 }
 
 Write-Host "TK3D external assets are installed. Next step: tk3d-check"

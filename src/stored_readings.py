@@ -36,7 +36,7 @@ WITHOUT_EFFECT = {
     "src.refusals": frozenset({"Refusal", "UnreadableVideo"}),  # end a reading, never alter it
     "src.progress": frozenset({"ProgressBar"}),  # prints
     "src.performance": frozenset({"profile_stage", "synchronized_cuda_wall_stage", "cuda_event_stage"}),  # clocks
-    "src.model_runtime": frozenset({"ModelRuntimeError"}),
+    "src.model_runtime": frozenset({"ModelRuntimeError", "require_model_source"}),  # end a reading, never alter it
     "src.config_validation": frozenset({"validate_model_config"}),  # refuses settings; the settings are in the key
 }
 

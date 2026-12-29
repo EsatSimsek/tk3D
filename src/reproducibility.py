@@ -15,8 +15,10 @@ import yaml
 from src.artifact_io import sha256_file
 from src.camera_calibration import PRODUCTION_CALIBRATION_MODES, load_calibration_bundle
 from src.config_validation import validate_model_config
+from src.model_runtime import missing_model_source
 from src.person_tracking import rfdetr_checkpoint_path
 from src.run_manifest import environment_provenance
+from src.vitpose_plus_runtime import MODEL_SOURCE
 
 
 class ReproducibilityStatus(StrEnum):
@@ -269,6 +271,18 @@ def _check_model_assets(
         scope="CURRENT_ACTIVE",
         path=_resolve(root, pose["checkpoint_path"]),
         label=f"{pose['model_name']} checkpoint selected by pose2d.checkpoint_path",
+    )
+    source = root / MODEL_SOURCE
+    missing = missing_model_source(source)
+    checks.append(
+        ReproducibilityCheck(
+            name="vitpose_model_source",
+            category=RequirementCategory.EXTERNAL_MODEL,
+            scope="CURRENT_ACTIVE",
+            status="WARN" if missing else "PASS",
+            message=missing or "2B modelin kaynak kodu (external/vitpose) yerinde",
+            path=str(source),
+        )
     )
     detector = config.get("person_detector", {})
     variant = str(detector.get("model_variant", "small"))

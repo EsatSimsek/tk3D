@@ -61,6 +61,7 @@ TK3D_PAYLASIM_PAKETI/
 │   │   └── reference/              # doğrulanmış 3B pose + gözlenen 2B CSV
 │   ├── outputs/poomsae_1_zed2i_20260731_trimmed/
 │   │   └── calibration/cameras.json
+│   ├── external/vitpose/           # 2B modelin kaynak kodu ve lisansı (eski pakette olmayabilir)
 │   └── weights/
 │       └── vitpose_huge_wholebody_256x192.pth
 ├── user_home/.roboflow/models/
@@ -141,7 +142,7 @@ Kurucu şu işlemleri yapar:
 - AVI, SVO2, zaman eşleme ve referans pose dosyalarını deponun `data` dizinine
   kopyalar;
 - üretim kalibrasyonunu `outputs/<session_id>/calibration` altına koyar;
-- ViTPose ağırlığını `weights` altına koyar;
+- ViTPose ağırlığını `weights` altına, pakette varsa kaynak kodunu `external/vitpose` altına koyar;
 - RF-DETR ağırlığını `%USERPROFILE%\.roboflow\models` altına koyar;
 - kopyalama öncesi ve sonrası SHA-256 doğrulaması yapar;
 - var olan farklı bir dosyanın üzerine `-Force` verilmeden yazmaz.
@@ -152,6 +153,15 @@ Yalnız paketi kontrol etmek, hiçbir şey kopyalamamak için:
 Set-Location "$env:USERPROFILE\Desktop\tk3D"
 $paket = "D:\TK3D_PAYLASIM_PAKETI"
 .\scripts\install_shared_assets.ps1 -PackageRoot $paket -VerifyOnly
+```
+
+Pakette `external/vitpose` yoksa kurucu bunu söyler ama kendisi bir şey indirmez. 2B model bu kaynak kodu olmadan açılmaz. Resmî depodan
+(ViTPose, Apache 2.0, yaklaşık 35 MB) denenen sürümü şöyle alın:
+
+```powershell
+Set-Location "$env:USERPROFILE\Desktop\tk3D"
+git clone https://github.com/ViTAE-Transformer/ViTPose.git external\vitpose
+git -C external\vitpose checkout c050ed29112da7704797cc1a65af0234b525010d
 ```
 
 ## 4. Kurulum doğrulaması

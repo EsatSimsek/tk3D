@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from src.camera_calibration import load_calibration_bundle
+from src.model_runtime import MODEL_COMMIT, MODEL_REPOSITORY
 from src.reproducibility import ReproducibilityStatus, check_reproducibility
 
 
@@ -25,10 +26,18 @@ def test_clean_checkout_without_research_assets_is_partially_ready(tmp_path) -> 
     assert report.current_active_ready is False
     checks = {check.name: check for check in report.checks}
     assert checks["vitpose_checkpoint"].status == "WARN"
+    source = checks["vitpose_model_source"]
+    assert source.status == "WARN" and "bu bilgisayarda yok" in source.message and MODEL_COMMIT in source.message
     assert checks["active_session"].status == "WARN"
     assert checks["active_calibration"].status == "WARN"
     assert checks["model_config"].status == "PASS"
     json.dumps(report.to_dict(), allow_nan=False)
+
+
+def test_the_model_source_is_told_from_one_place_and_one_state() -> None:
+    for name in ("README.md", "scripts/install_shared_assets.ps1"):
+        text = (REPOSITORY_ROOT / name).read_text(encoding="utf-8")
+        assert f"git clone {MODEL_REPOSITORY} external\\vitpose" in text and f"checkout {MODEL_COMMIT}" in text, name
 
 
 def test_missing_repository_contract_is_not_ready(tmp_path) -> None:

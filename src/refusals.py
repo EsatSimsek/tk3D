@@ -14,6 +14,7 @@ REASONS = {
     "video_ended": "{file} videosu {frame}. kareden önce bitiyor.",
     "image_unreadable": "{file} videosunun {frame}. karesi okunamıyor.",
     "seconds_not_in_video": "{name} videosunda {start_sec:.1f}-{end_sec:.1f}. saniyeler yok.",
+    "model_source_missing": "2B modelin kaynak kodu (external/vitpose) bu bilgisayarda yok: {path}.",
     "copied_video": "Aynı video klasörde iki kez var: {files}.",
     "split_video": "{second}, {first} videosunun bittiği yerden devam ediyor: aynı telefonun iki dosyaya bölünmüş kaydı ya da "
     "arka arkaya iki kaydı görünüyor.",

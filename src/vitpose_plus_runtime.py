@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 
 from .data_structures import COCO_WHOLEBODY_KEYPOINTS
-from .model_runtime import ModelRuntimeError
+from .model_runtime import ModelRuntimeError, require_model_source
 from .performance import cuda_event_stage, profile_stage
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -548,8 +548,7 @@ def _load_vit_moe_class(repo_root: Path) -> Any:
     source = (trusted_root / MODEL_SOURCE.relative_to(MODEL_ROOT)).resolve()
     if trusted_root not in source.parents:
         raise ModelRuntimeError(f"ViTPose source escaped the configured repository root: {source}")
-    if not source.exists():
-        raise ModelRuntimeError(f"Official ViTPose repository not found: {repo_root}")
+    require_model_source(source)
 
     class _Registry:
         @staticmethod

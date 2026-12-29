@@ -28,6 +28,7 @@ from src.calibration_refinement import calibration_consistency_report, consisten
 from src.config_validation import validate_calibration_config
 from src.data_structures import CameraCalibration
 from src.frame_times import missing_tail_sec, read_recording
+from src.model_runtime import HOW_TO_GET_MODEL_SOURCE, ModelSourceMissingError
 from src.performance_window import find_performance
 from src.phone_recordings import (
     common_spans,
@@ -108,6 +109,7 @@ ADVICE = {
     "telefon tahtadan sonra yana yatmış olabilir; telefonları sabitleyip yeniden çekin.",
     "later": "Poomsae'nin son saniyelerinde telefonlar birbiriyle karşılaştırılamadı. Bütün telefonlar sporcuyu baştan ayağa görmeli. "
     "--performance verdiyseniz saniyelerin poomsae'yi gösterdiğini denetleyin ({reference} videosunun saniyeleri).",
+    "model": "Kayıtta sorun yok; kurulum eksik. " + HOW_TO_GET_MODEL_SOURCE,
     "clip": "Kayıtta sorun yok, yeniden çekmeyin. Diskte yer olduğunu ve klasöre yazılabildiğini denetleyip aynı komutu yeniden çalıştırın.",
     "disk": "Kayıtta sorun yok, yeniden çekmeyin. Bilgisayarda yer açıp aynı komutu yeniden çalıştırın.",
     "performance": "Tahta kaldırıldıktan sonra sporcu hazır duruşunda 3 saniye, son hareketten sonra da 3 saniye hiç kıpırdamadan "
@@ -270,6 +272,8 @@ def _run_steps(args, raw_session: dict, paths: dict[str, Path], stored: StoredRe
         parts = read_poses(
             session, [tuple(args.window)], 30.0, ROOT / args.model_config, stored=stored, check=_refuse_hidden_athlete
         )
+    except ModelSourceMissingError as exc:
+        raise StepFailed("model", exc) from exc
     except Refusal as exc:
         raise StepFailed("start", exc) from exc
     save_poses(paths["json"] / "start_time_poses.npz", parts)

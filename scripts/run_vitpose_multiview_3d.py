@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import sys
 
+from src.model_runtime import ModelSourceMissingError
 from src import multiview_application as _application
 
 MultiviewQualityError = _application.MultiviewQualityError
@@ -130,7 +131,7 @@ def main() -> int:
     )
     try:
         run_multiview_pose(options)
-    except MultiviewQualityError as exc:
+    except (MultiviewQualityError, ModelSourceMissingError) as exc:
         parser.exit(1, f"{exc}\n")
     return 0
 

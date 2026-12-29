@@ -11,6 +11,7 @@ import pytest
 
 from scripts import align_cameras
 from src.camera_calibration import MultiviewCalibration, load_calibration_bundle
+from src.model_runtime import require_model_source
 from src.refusals import Refusal
 from src.start_time_offsets import VideoClockError
 from src.synchronized_clips import DiskFullError, VideoHeader, video_header
@@ -23,7 +24,7 @@ UP = np.eye(4)
 def _command(
     tmp_path: Path, monkeypatch, raises: tuple[float, ...] = (15.0,), swap: bool = False, error: Exception | None = None,
     found: bool = True, wrong_clock: bool = False, later: dict | None = None,
-    full_disk: bool = False, board_sec: float | None = 20.0, stops: dict[str, float] | None = None,
+    full_disk: bool = False, no_model: bool = False, board_sec: float | None = 20.0, stops: dict[str, float] | None = None,
 ) -> tuple:  # fmt: skip
     """The command with stored athlete readings and a finished board calibration of the simulated phones."""
     folder = tmp_path / "Taegeuk çekimi 1"
@@ -57,6 +58,8 @@ def _command(
     def read_poses(session, windows, sample_fps, model_config, offsets_sec=None, stored=None, check=None):
         if check is not None:  # the first reading, which looks for the hand raise
             assert windows == [(0.0, 60.0)]
+            if no_model:
+                require_model_source(tmp_path / "vit_moe.py")
             tracks = {name: _track(name, raises=raises) for name in PHONES}
             for name, track in tracks.items():
                 check(name, track)
@@ -169,6 +172,7 @@ def test_a_phone_that_rose_a_few_centimetres_is_named_in_a_warning(tmp_path, mon
         ({"raises": ()}, "en geç 60 saniye içinde son telefonu da başlatın .*--window 0 120"),
         ({"full_disk": True}, "72 GB(.|\n)*Ne yapmalı: Kayıtta sorun yok, yeniden çekmeyin"),
         ({"board_sec": None}, "9x6 köşeli tahta bulunamayan telefon: p1, p2, p3, p4(.|\n)*--pattern"),
+        ({"no_model": True}, "2B modelin kaynak kodu .external/vitpose. bu bilgisayarda yok(.|\\n)*Kayıtta sorun yok; kurulum eksik"),
         ({"found": False}, "--performance BAŞLANGIÇ BİTİŞ ile verin \\(p1 videosunun"),
     ],
 )

@@ -6,6 +6,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from .refusals import Refusal
+
 
 @dataclass(slots=True)
 class ModelRuntimeStatus:
@@ -26,8 +28,33 @@ class ModelRuntimeStatus:
     message: str
 
 
+# The code of the 2D model is not part of this repository. This is the state it was tested with (Apache 2.0).
+MODEL_REPOSITORY = "https://github.com/ViTAE-Transformer/ViTPose.git"
+MODEL_COMMIT = "c050ed29112da7704797cc1a65af0234b525010d"
+HOW_TO_GET_MODEL_SOURCE = (
+    "Paylaşım paketinde varsa scripts\\install_shared_assets.ps1 kopyalar; yoksa proje klasöründe şu iki komutu çalıştırın:\n"
+    f"git clone {MODEL_REPOSITORY} external\\vitpose\n"
+    f"git -C external\\vitpose checkout {MODEL_COMMIT}"
+)
+
+
 class ModelRuntimeError(RuntimeError):
     pass
+
+
+class ModelSourceMissingError(Refusal, ModelRuntimeError):
+    """The message is Turkish, because it is what the person who installs the project reads."""
+
+
+def missing_model_source(path: Path) -> str | None:
+    if path.is_file():
+        return None
+    return f"2B modelin kaynak kodu (external/vitpose) bu bilgisayarda yok: {path}. {HOW_TO_GET_MODEL_SOURCE}"
+
+
+def require_model_source(path: Path) -> None:
+    if message := missing_model_source(path):
+        raise ModelSourceMissingError("model_source_missing", message, path=path)
 
 
 def check_model_runtime(section: dict[str, Any], project_root: str | Path) -> ModelRuntimeStatus:
@@ -53,6 +80,11 @@ def check_model_runtime(section: dict[str, Any], project_root: str | Path) -> Mo
     allow_unapproved_adapter = section.get("allow_unapproved_adapter") is True
 
     missing = []
+    if backend == "tk3d_vitpose_plus":
+        from .vitpose_plus_runtime import MODEL_SOURCE
+
+        if message := missing_model_source(root / MODEL_SOURCE):
+            missing.append(message)
     if not backend_available:
         missing.append(f"backend '{backend}' is not importable")
     if not config_exists:

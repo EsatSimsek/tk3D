@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import sys
+
 import yaml
 import pytest
 import torch
 
+from scripts import run_vitpose_multiview_3d
+from src import vitpose_plus_runtime
 from src.config_validation import validate_calibration_config, validate_model_config
-from src.model_runtime import check_model_runtime
+from src.model_runtime import ModelSourceMissingError, check_model_runtime
 
 
 def test_model_runtime_reports_missing_files_and_backend(tmp_path) -> None:
@@ -26,6 +30,24 @@ def test_model_runtime_reports_missing_files_and_backend(tmp_path) -> None:
     assert status.checkpoint_valid is False
     assert status.checkpoint_compatible is False
     assert "config file is missing" in status.message
+
+
+def test_the_2d_model_says_in_turkish_that_its_source_is_missing(tmp_path, monkeypatch, capsys) -> None:
+    with pytest.raises(ModelSourceMissingError, match="bu bilgisayarda yok(.|\\n)*git clone https://github.com/ViTAE-Transformer"):
+        vitpose_plus_runtime._load_vit_moe_class(tmp_path)
+    status = check_model_runtime({"backend": "tk3d_vitpose_plus"}, tmp_path)
+    assert status.ready is False and "bu bilgisayarda yok" in status.message
+
+    def missing(_options) -> None:
+        vitpose_plus_runtime._load_vit_moe_class(tmp_path)
+
+    monkeypatch.setattr(run_vitpose_multiview_3d, "run_multiview_pose", missing)
+    monkeypatch.setattr(sys, "argv", ["tk3d-multiview", "--session", "session.yaml"])
+    with pytest.raises(SystemExit) as stopped:
+        run_vitpose_multiview_3d.main()
+    assert stopped.value.code == 1
+    shown = capsys.readouterr().err
+    assert "2B modelin kaynak kodu (external/vitpose)" in shown and "Traceback" not in shown
 
 
 def test_model_config_rejects_non_wholebody_keypoint_count() -> None:
