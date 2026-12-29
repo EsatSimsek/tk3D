@@ -141,13 +141,15 @@ def test_an_unclear_movement_is_pointed_at_when_its_cues_speak_against_it() -> N
     def checks(hand: str) -> dict:
         return {"heading": {"status": "match"}, "lead_foot": {"status": "match"}, "active_hand": {"status": hand}}
 
+    movements = load_poomsae_spec(SPEC_PATH)["movements"]
     segments = _segments(["M15", "M16", "M17", "M18"])
-    cues = [{"continues_into_next": False} for _ in segments]
+    unread = {"lead_foot": None, "active_hand": None, "level": None}
+    cues = [{"continues_into_next": False, **unread} for _ in segments]
     for index, segment in enumerate(segments):
         segment["motion_episode"] = {"candidate_episode_id": index}
 
     def doubt(findings: list[dict]) -> list[dict]:
-        return doubtful_movements(segments, findings, cues)
+        return doubtful_movements(segments, findings, cues, movements)
 
     for segment, hand in zip(segments, ("match", "match", "match", "mismatch"), strict=True):
         segment["identity_checks"] = checks(hand)
@@ -161,6 +163,15 @@ def test_an_unclear_movement_is_pointed_at_when_its_cues_speak_against_it() -> N
     assert doubt([]) == []
     cues[1]["continues_into_next"] = False
     segments[3]["identity_checks"] = checks("match")
+    assert doubt([]) == []
+
+    # Only the direction differs: the movement was done, and its direction has a rule of its own.
+    segments[2]["presence"] = {"status": "performed"}
+    segments[3]["identity_checks"] = {**checks("match"), "heading": {"status": "mismatch"}}
+    assert [item["movement_ids"] for item in doubt([])] == [["M18"]]
+    cues[3].update(lead_foot="right", active_hand="right", level="low")  # the height is not the punch's
+    assert [item["movement_ids"] for item in doubt([])] == [["M18"]]
+    cues[3]["level"] = "middle"
     assert doubt([]) == []
 
 

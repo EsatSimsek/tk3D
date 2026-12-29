@@ -375,7 +375,7 @@ def detect_automatic_segments(
         findings = extra_techniques(cues, groups, performed, movements, segments, observed, facing) + left_out_movements(
             segments, [movement["movement_id"] for movement in movements], observed, ready_before_first=ready_before, fps=fps)
         findings += wrong_hand_blocks(segments, findings, cues, movements)
-        findings += doubtful_movements(segments, findings, cues)
+        findings += doubtful_movements(segments, findings, cues, movements)
     return {
         "motion_energy": energy,
         "smoothed_motion_energy": smoothed,

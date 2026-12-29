@@ -337,16 +337,24 @@ def wrong_hand_blocks(
     return result
 
 
+def _only_the_way_differs(segment: dict[str, Any], cues: list[dict[str, Any]], wanted: dict[str, dict[str, Any]]) -> bool:
+    """Foot, hand and the hand's height are the movement's own: it was done (AD-103). SQ-02 asks about its direction."""
+    cue = cues[segment["motion_episode"]["candidate_episode_id"]]
+    return all(cue[key] is not None and cue[key] == wanted[segment["movement_id"]][key] for key in CUES)
+
+
 def doubtful_movements(
-    segments: list[dict[str, Any]], findings: list[dict[str, Any]], cues: list[dict[str, Any]],
+    segments: list[dict[str, Any]], findings: list[dict[str, Any]], cues: list[dict[str, Any]], movements: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     """Movements the finder cannot say were performed, and whose foot, hand or heading speaks against them.
 
     One of two neighbours was then left out, but not which. Where the athlete ran on into them
     without a pause the finder can be just as unsure although nothing is missing (a punch in
-    place moves the body too little to be a part of its own), so nothing is said there. The
+    place moves the body too little to be a part of its own), so nothing is said there. Nor is
+    anything said when only the direction differs: that is a question about how, not whether. The
     page marks unclear movements in its list either way.
     """
+    wanted = {movement["movement_id"]: expected_cues(movement) for movement in movements}
     groups: list[tuple[int, list[dict[str, Any]]]] = []
     for index, segment in enumerate(segments):
         if (segment.get("presence") or {}).get("status") == "unclear":
@@ -356,7 +364,7 @@ def doubtful_movements(
     result: list[dict[str, Any]] = []
     for index, group in groups:
         checks = [check["status"] for segment in group for check in (segment.get("identity_checks") or {}).values()]
-        if "mismatch" not in checks:
+        if "mismatch" not in checks or all(_only_the_way_differs(segment, cues, wanted) for segment in group):
             continue
         if index:
             before = segments[index - 1]["motion_episode"]["candidate_episode_id"]
