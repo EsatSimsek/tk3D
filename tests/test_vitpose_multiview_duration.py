@@ -19,7 +19,7 @@ from src.multiview_application import (
     quality_failure_message,
 )
 from scripts.setup_aist_test import DEFAULT_SEQUENCE, KNOWN_FRAME_OFFSETS
-from src.data_structures import empty_pose_2d
+from src.data_structures import COCO_WHOLEBODY_KEYPOINTS, PersonPose2D
 from src.multiview_sync import synchronized_frame_map
 
 
@@ -185,8 +185,10 @@ def test_the_overlay_video_is_never_cut_silently(tmp_path) -> None:
         writer.write(np.zeros((48, 64, 3), np.uint8))
     writer.release()
     frames = synchronized_frame_map({"cam": 30}, {"cam": 30.0})  # 20 more than the video holds
+    nobody = PersonPose2D(
+        "cam", 0, np.full((COCO_WHOLEBODY_KEYPOINTS, 2), np.nan), np.zeros(COCO_WHOLEBODY_KEYPOINTS), np.zeros(COCO_WHOLEBODY_KEYPOINTS, dtype=bool))
     with pytest.raises(SystemExit, match="cam: video frame 10 cannot be read"):
         _write_synced_pose_overlay(
-            video, tmp_path / "out.mp4", "cam", [empty_pose_2d("cam", 0)], None, frames,
+            video, tmp_path / "out.mp4", "cam", [nobody], None, frames,
             output_fps=30.0, source_fps=30.0, progress_every=10,
         )

@@ -1,16 +1,27 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
-from src.artifact_io import load_json_object, write_json_atomic
+from src.artifact_io import load_json_object
 from src.run_outputs import (
     create_run_output_tree,
     mark_run_complete,
     mark_run_completed,
     mark_run_failed,
     mark_run_running,
-    resolve_latest_run,
 )
+
+
+def _latest(output_root: Path) -> Path:
+    """The run that ``latest_run.json`` names: a completed one, in its own folder."""
+    marker = load_json_object(output_root / "session" / "latest_run.json")
+    root = Path(marker["run_root"])
+    assert marker["status"] == "complete" and root == (output_root / "session" / "runs" / marker["run_id"]).resolve()
+    state = load_json_object(root / "run_state.json")
+    assert (state["session_id"], state["run_id"], state["status"]) == ("session", marker["run_id"], "completed")
+    return root
 
 
 def test_run_outputs_are_isolated_and_not_overwritten(tmp_path) -> None:
@@ -20,7 +31,7 @@ def test_run_outputs_are_isolated_and_not_overwritten(tmp_path) -> None:
     mark_run_running(paths["root"], "session", run_id)
     mark_run_complete(tmp_path, "session", run_id, paths["root"])
 
-    assert resolve_latest_run(tmp_path, "session") == paths["root"]
+    assert _latest(tmp_path) == paths["root"]
     assert load_json_object(paths["root"] / "run_state.json")["status"] == "completed"
     with pytest.raises(FileExistsError):
         create_run_output_tree(tmp_path, "session", "run-1")
@@ -43,14 +54,14 @@ def test_failed_or_incomplete_run_never_replaces_latest_success(tmp_path) -> Non
     mark_run_running(failed["root"], "session", failed_id)
     mark_run_failed(failed["root"], "session", failed_id, "synthetic processing failure")
 
-    assert resolve_latest_run(tmp_path, "session") == first["root"]
+    assert _latest(tmp_path) == first["root"]
     state = load_json_object(failed["root"] / "run_state.json")
     assert state["status"] == "failed"
     assert state["error"] == "synthetic processing failure"
 
     _, incomplete = create_run_output_tree(tmp_path, "session", "incomplete")
     mark_run_running(incomplete["root"], "session", "incomplete")
-    assert resolve_latest_run(tmp_path, "session") == first["root"]
+    assert _latest(tmp_path) == first["root"]
 
 
 def test_deferred_multistage_completion_promotes_only_after_final_stage(tmp_path) -> None:
@@ -61,39 +72,13 @@ def test_deferred_multistage_completion_promotes_only_after_final_stage(tmp_path
     mark_run_running(combined["root"], "session", combined_id)
     mark_run_completed(combined["root"], "session", combined_id)
 
-    assert resolve_latest_run(tmp_path, "session") == first["root"]
+    assert _latest(tmp_path) == first["root"]
 
     mark_run_running(combined["root"], "session", combined_id)
-    assert resolve_latest_run(tmp_path, "session") == first["root"]
+    assert _latest(tmp_path) == first["root"]
 
     mark_run_complete(tmp_path, "session", combined_id, combined["root"])
-    assert resolve_latest_run(tmp_path, "session") == combined["root"]
-
-
-@pytest.mark.parametrize("mutation", ["missing_state", "wrong_run", "wrong_session", "nested_root", "wrong_marker_id"])
-def test_latest_rejects_missing_or_mismatched_lifecycle(tmp_path, mutation) -> None:
-    run_id, paths = create_run_output_tree(tmp_path, "session", "run-1")
-    marker = mark_run_complete(tmp_path, "session", run_id, paths["root"])
-    state_path = paths["root"] / "run_state.json"
-    state = load_json_object(state_path)
-    if mutation == "missing_state":
-        state_path.unlink()
-    elif mutation in {"wrong_run", "wrong_session"}:
-        state["run_id" if mutation == "wrong_run" else "session_id"] = "other"
-        write_json_atomic(state_path, state)
-    else:
-        payload = load_json_object(marker)
-        if mutation == "nested_root":
-            nested = paths["root"] / "nested"
-            nested.mkdir()
-            write_json_atomic(nested / "run_state.json", state)
-            payload["run_root"] = str(nested)
-        else:
-            payload["run_id"] = "other"
-        write_json_atomic(marker, payload)
-
-    with pytest.raises(ValueError):
-        resolve_latest_run(tmp_path, "session")
+    assert _latest(tmp_path) == combined["root"]
 
 
 def test_failed_run_cannot_restart_or_replace_latest_success(tmp_path) -> None:
@@ -111,4 +96,4 @@ def test_failed_run_cannot_restart_or_replace_latest_success(tmp_path) -> None:
 
     assert (failed["root"] / "run_state.json").read_bytes() == state_before
     assert marker.read_bytes() == marker_before
-    assert resolve_latest_run(tmp_path, "session") == previous["root"]
+    assert _latest(tmp_path) == previous["root"]

@@ -170,13 +170,6 @@ class TriangulatedPose3D:
         self.used_cameras = _as_shape(self.used_cameras, (COCO_WHOLEBODY_KEYPOINTS,), "used_cameras")
 
 
-def empty_pose_2d(camera_id: str, frame_idx: int) -> PersonPose2D:
-    xy = np.full((COCO_WHOLEBODY_KEYPOINTS, 2), np.nan, dtype=float)
-    scores = np.zeros(COCO_WHOLEBODY_KEYPOINTS, dtype=float)
-    valid = np.zeros(COCO_WHOLEBODY_KEYPOINTS, dtype=bool)
-    return PersonPose2D(camera_id=camera_id, frame_idx=frame_idx, keypoints_xy=xy, scores=scores, valid_mask=valid)
-
-
 def _as_shape(array: np.ndarray, shape: tuple[int, ...], name: str) -> np.ndarray:
     value = np.asarray(array)
     if value.shape != shape:

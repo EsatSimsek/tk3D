@@ -38,11 +38,6 @@ class ProgressBar:
         print(flush=True)
 
 
-def print_step(step: int, total: int, label: str) -> None:
-    percent = step / total * 100.0 if total else 100.0
-    print(f"[{step}/{total}] {label} ({percent:5.1f}%)", flush=True)
-
-
 def _format_seconds(seconds: float) -> str:
     total = int(round(max(seconds, 0.0)))
     minutes, secs = divmod(total, 60)

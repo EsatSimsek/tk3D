@@ -74,35 +74,6 @@ def mark_run_complete(output_root: str | Path, session_id: str, run_id: str, run
     return marker
 
 
-def resolve_latest_run(output_root: str | Path, session_id: str) -> Path:
-    _validate_component(session_id, "session_id")
-    marker = Path(output_root).resolve() / session_id / "latest_run.json"
-    if not marker.exists():
-        raise FileNotFoundError(f"No completed run marker found: {marker}")
-    raw = load_json_object(marker)
-    run_id = raw.get("run_id")
-    _validate_component(run_id, "run_id")
-    root_value = raw.get("run_root")
-    if not isinstance(root_value, str) or not root_value.strip():
-        raise ValueError(f"Invalid latest run marker: {marker}")
-    root = Path(root_value).resolve()
-    expected_parent = (Path(output_root).resolve() / session_id / "runs").resolve()
-    if (
-        root.parent != expected_parent or root.name != run_id
-        or raw.get("status") != "complete" or not root.is_dir()
-    ):
-        raise ValueError(f"Invalid latest run marker: {marker}")
-    state_path = root / "run_state.json"
-    if not state_path.is_file():
-        raise ValueError(f"Latest run lifecycle state is missing: {state_path}")
-    state = load_json_object(state_path)
-    if state.get("session_id") != session_id or state.get("run_id") != run_id:
-        raise ValueError(f"Latest run lifecycle identity mismatch: {state_path}")
-    if state.get("status") != "completed":
-        raise ValueError(f"Latest run is not completed according to its lifecycle state: {state_path}")
-    return root
-
-
 def _update_run_state(
     run_root: str | Path,
     session_id: str,
