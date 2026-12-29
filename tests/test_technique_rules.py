@@ -876,9 +876,12 @@ def test_without_a_direction_reference_direction_rules_do_not_decide(
     assert _candidates(report) == set()
 
 
-def test_rules_stay_silent_at_an_end_moment_that_was_not_seen(performance: Performance, catalogue: dict) -> None:
+@pytest.mark.parametrize(("end_moment", "said"), [("not_seen", "noktalar o anda kayıp"), ("not_clear", "eller görünüyor ama durmadı")])
+def test_rules_stay_silent_at_an_end_moment_that_was_not_seen(
+    performance: Performance, catalogue: dict, end_moment: str, said: str,
+) -> None:
     timeline, segments = performance.timeline, performance.timeline["segments"]
-    marked = [{**item, "end_moment": "not_seen"} if item["movement_id"] == "M14" else item for item in segments]
+    marked = [{**item, "end_moment": end_moment} if item["movement_id"] == "M14" else item for item in segments]
     before = _results(performance.evaluate(catalogue))
     performance.timeline = {**timeline, "segments": marked}
     try:
@@ -887,7 +890,8 @@ def test_rules_stay_silent_at_an_end_moment_that_was_not_seen(performance: Perfo
         performance.timeline = timeline
     changed = {key: item for key, item in results.items() if item != before[key]}
     assert changed and {movement for movement, _rule in changed} == {"M14"}
-    assert {(item["state"], item["reason"]) for item in changed.values()} == {("not_measurable", "end_moment_not_seen")}
+    assert {(item["state"], item["reason"]) for item in changed.values()} == {("not_measurable", f"end_moment_{end_moment}")}
+    assert said in REASON_LABELS[f"end_moment_{end_moment}"]
     # The kick is read at its own moment and keeps its measurement.
     assert results["M14", "AC-02"] == before["M14", "AC-02"] and results["M14", "AC-02"]["state"] == "measured_only"
 

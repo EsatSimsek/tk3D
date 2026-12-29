@@ -49,6 +49,10 @@ class Scenario:
     # Movements done twice in a row, and movements done without the kick they should have.
     repeated: tuple[str, ...] = ()
     without_kick: tuple[str, ...] = ()
+    # Movements done the wrong way round (degrees to the left of the right direction, in steps of
+    # 90) and movements whose last technique the other hand does.
+    turned: tuple[tuple[str, int], ...] = ()
+    other_hand: tuple[str, ...] = ()
     # After this many movements the athlete goes back to the ready stance and starts again.
     restart_after: int | None = None
     # Frames the athlete waits in the chamber before striking (no error, only slow).
@@ -208,6 +212,14 @@ def _plan(movements: list[dict[str, Any]], scenario: Scenario) -> list[dict[str,
             continue
         if name in scenario.without_kick:
             movement = {**movement, "techniques": [item for item in movement["techniques"] if item["technique_id"] != "ap_chagi"]}
+        for turned, degrees in scenario.turned:
+            if name == turned:
+                ways = sorted(_DIRECTIONS, key=lambda way: _DIRECTIONS[way] % 360.0)
+                movement = {**movement, "direction": ways[(ways.index(movement["direction"]) + degrees // 90) % 4]}
+        if name in scenario.other_hand:
+            movement = {**movement, "techniques": [
+                item if item["technique_id"] in {"ap_chagi", "kihap"} else {**item, "side": "left" if item["side"] == "right" else "right"}
+                for item in movement["techniques"]]}
         plan += [movement] * (2 if name in scenario.repeated else 1)
     if scenario.restart_after is not None:
         plan = [*plan[:scenario.restart_after], {"movement_id": _READY_AGAIN}, *plan]

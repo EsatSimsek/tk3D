@@ -111,6 +111,11 @@ def _print_summary(summary: dict[str, Any], summary_path: Path) -> None:
             "Bitiş anı görülemeyen hareket (noktalar kayıp; kuralları ölçülmez): "
             + ", ".join(coverage["end_moment_not_seen_ids"])
         )
+    if coverage.get("end_moment_not_clear_ids"):
+        print(
+            "Bittiği an belli olmayan hareket (eller görünüyor ama durmuyor; kuralları ölçülmez): "
+            + ", ".join(coverage["end_moment_not_clear_ids"])
+        )
     if coverage.get("end_moment_uncertain_ids"):
         print(
             "Bitiş anı belirsiz hareket (eller tam durmadan yavaşlıyor; bitiş karesini videoda kontrol edin): "

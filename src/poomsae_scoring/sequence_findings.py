@@ -15,6 +15,8 @@ at what the finder leaves over and says it.
   front of the body further than in a step (AD-097). A leg that was not seen, or a foot
   that rose more than in a step but less than in a kick, is not called a missing kick.
 
+* A low block done with the other hand is said here, because its rule cannot see it (AD-103).
+
 Everything here is a review candidate or something to look at. Nothing carries points.
 """
 
@@ -278,6 +280,30 @@ def left_out_movements(
     return findings
 
 
+def wrong_hand_blocks(
+    segments: list[dict[str, Any]], findings: list[dict[str, Any]], cues: list[dict[str, Any]], movements: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Low blocks finished by the other hand.
+
+    G-02 asks whether the movement's own hand ends in the technique's zone. The pulled fist at
+    the belt lies in the zone of the low block, so there it cannot tell the hands apart. The
+    other hand in front, at the height of the low block, in the right stance and direction can.
+    """
+    wanted = {movement["movement_id"]: expected_cues(movement) for movement in movements}
+    result = []
+    for segment in segments:
+        checks, expected = segment.get("identity_checks") or {}, wanted[segment["movement_id"]]
+        cue = cues[segment["motion_episode"]["candidate_episode_id"]]
+        if expected["level"] != "low" or cue["level"] != "low" or segment["end_moment"]["status"] != "seen":
+            continue
+        if [checks.get(key, {}).get("status") for key in ("heading", "lead_foot", "active_hand")] != ["match", "match", "mismatch"]:
+            continue
+        if any(segment["movement_id"] in item["movement_ids"] for item in findings):
+            continue
+        result.append(_finding("wrong_hand", "candidate", segment["movement_id"], cue))
+    return result
+
+
 def doubtful_movements(
     segments: list[dict[str, Any]], findings: list[dict[str, Any]], cues: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
@@ -359,7 +385,7 @@ def kick_evidence(points: np.ndarray, side: str, start: int, end: int, fps: floa
 
 # The catalogue's SQ-01 counts a missing, extra or displaced movement as a wrong movement
 # (G-02); a second start has its own rule. A finding is a candidate for that rule.
-FINDING_RULES = {"repeated": "G-02", "extra": "G-02", "left_out": "G-02", "kick_missing": "G-02", "restarted": "G-08"}
+FINDING_RULES = {"repeated": "G-02", "extra": "G-02", "left_out": "G-02", "wrong_hand": "G-02", "kick_missing": "G-02", "restarted": "G-08"}
 
 
 def kick_finding(segment: dict[str, Any], evidence: dict[str, Any]) -> dict[str, Any] | None:
@@ -381,7 +407,7 @@ def form_findings(
     rows = []
     for number, item in enumerate(sorted([*timeline.get("sequence_findings", []), *kicks], key=lambda row: row["start_frame"]), start=1):
         rule = rules[FINDING_RULES[item["kind"]]]
-        related = None if item["kind"] in {"restarted", "kick_missing"} else rules["SQ-01"]
+        related = None if item["kind"] in {"restarted", "kick_missing", "wrong_hand"} else rules["SQ-01"]
         rows.append({
             "finding_id": f"SEQ{number:02d}", **item,
             "movement_id": item["movement_ids"][0], "movement_label": "; ".join(names[name] for name in item["movement_ids"]),

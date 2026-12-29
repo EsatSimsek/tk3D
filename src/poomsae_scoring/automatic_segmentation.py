@@ -19,7 +19,7 @@ from src.poomsae_scoring.contracts import (
     validate_movement_timeline,
     validate_poomsae_spec,
 )
-from src.poomsae_scoring.sequence_findings import doubtful_movements, extra_techniques, left_out_movements, stands_ready
+from src.poomsae_scoring.sequence_findings import doubtful_movements, extra_techniques, left_out_movements, stands_ready, wrong_hand_blocks
 from src.poomsae_scoring.timeline_review import timeline_review_status
 from src.poomsae_scoring.fixation import (
     SEGMENTATION_ENERGY_JOINTS, SEGMENTATION_ENERGY_SIGNAL, SEGMENTATION_MINIMUM_FINITE_JOINTS,
@@ -112,7 +112,8 @@ def build_automatic_segmentation_diagnostics(
             "detected_candidate_count": len(detection["candidate_episodes"]),
             "selected_movement_count": len(detection["segments"]),
             "movement_count_match": len(detection["segments"]) == expected_count,
-            "end_moment_not_seen_ids": [s["movement_id"] for s in detection["segments"] if s["end_moment"]["status"] != "seen"],
+            "end_moment_not_seen_ids": [s["movement_id"] for s in detection["segments"] if s["end_moment"]["status"] == "not_seen"],
+            "end_moment_not_clear_ids": [s["movement_id"] for s in detection["segments"] if s["end_moment"]["status"] == "not_clear"],
             "end_moment_uncertain_ids": [
                 s["movement_id"] for s in detection["segments"] if s["end_moment"].get("range", {}).get("timing") == "uncertain"],
             "not_found_movement_ids": [key for key, row in detection["movement_presence"].items() if row["status"] == "not_found"],
@@ -373,6 +374,7 @@ def detect_automatic_segments(
     if "movement_indices" in selection:
         findings = extra_techniques(cues, groups, performed, movements, segments, observed, facing) + left_out_movements(
             segments, [movement["movement_id"] for movement in movements], observed, ready_before_first=ready_before, fps=fps)
+        findings += wrong_hand_blocks(segments, findings, cues, movements)
         findings += doubtful_movements(segments, findings, cues)
     return {
         "motion_energy": energy,
@@ -738,7 +740,7 @@ def build_segmentation_timeline(
         check = (segment.get("direction_check") or {}).get("status")
         unclear = (segment.get("presence") or {}).get("status") == "unclear"
         misplaced = segment.get("boundary_status") == "unclear"
-        not_seen = (segment.get("end_moment") or {}).get("status") == "not_seen"
+        end_moment = (segment.get("end_moment") or {}).get("status", "seen")
         segments.append({
             "sequence_index": int(segment["sequence_index"]),
             "movement_id": segment["movement_id"],
@@ -746,8 +748,8 @@ def build_segmentation_timeline(
             "end_frame": int(segment["end_frame"]),
             "anchors": {phase: int(frame) for phase, frame in segment["anchors"].items() if frame is not None},
             "confidence": float(segment["confidence"]),
-            "label_status": "ambiguous" if check == "mismatch" or unclear or misplaced or not_seen or recording_start == "unclear" else "provisional",
-            **({"end_moment": "not_seen"} if not_seen else {}),
+            "label_status": "ambiguous" if check == "mismatch" or unclear or misplaced or end_moment != "seen" or recording_start == "unclear" else "provisional",
+            **({"end_moment": end_moment} if end_moment != "seen" else {}),
         })
     timeline = {
         "schema_version": 2,

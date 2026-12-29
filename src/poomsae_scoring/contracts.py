@@ -426,9 +426,9 @@ def validate_movement_timeline(
             } | ({"end_moment"} if "end_moment" in segment else set()),
             f"timeline segment {expected_index}",
         )
-        # Set by the detector when lost points hide the end of the technique.
-        if "end_moment" in segment and (segment["end_moment"] != "not_seen" or segment["label_status"] == "confirmed"):
-            raise ScoringContractError("timeline end_moment can only say not_seen, on an unconfirmed segment")
+        # Set by the detector when lost points hide the end of the technique, or no end shows in what is seen.
+        if "end_moment" in segment and (segment["end_moment"] not in {"not_seen", "not_clear"} or segment["label_status"] == "confirmed"):
+            raise ScoringContractError("timeline end_moment can only say not_seen or not_clear, on an unconfirmed segment")
         # sequence_index is the movement's place in the PoomsaeSpec. It runs 1, 2, 3...
         # unless a movement was not found (coverage.not_found_movement_ids).
         movement_id = segment["movement_id"]
@@ -572,7 +572,7 @@ def validate_movement_timeline(
 
 def _validate_sequence_findings(payload: Any, movement_ids: list[str], frame_count: int) -> list[dict[str, Any]]:
     """What the detector says was left out or done again; see ``sequence_findings``."""
-    details = {"repeated": set(), "restarted": {"after_movement"}, "extra": {"looks_like"}, "left_out": {"where"}}
+    details = {"repeated": set(), "wrong_hand": set(), "restarted": {"after_movement"}, "extra": {"looks_like"}, "left_out": {"where"}}
     if not isinstance(payload, list):
         raise ScoringContractError("MovementTimeline sequence_findings must be a list")
     for finding in payload:

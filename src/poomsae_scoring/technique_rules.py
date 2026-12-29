@@ -344,8 +344,8 @@ def evaluate_technique_rules(
             foot_reference, trunk_reference, head,
         )
         blocks = {} if ctx is None else _movement_blocks(ctx, gates) | _covered_point_blocks(ctx, gates, camera_centres)
-        if segment is not None and segment.get("end_moment") == "not_seen":
-            blocks["end_moment"] = "end_moment_not_seen"
+        if segment is not None and "end_moment" in segment:
+            blocks["end_moment"] = f"end_moment_{segment['end_moment']}"
         if ctx is not None and ctx.kick is not None:
             # From the end of the movement before: the kick may start before this one's first frame.
             evidence = kick_evidence(

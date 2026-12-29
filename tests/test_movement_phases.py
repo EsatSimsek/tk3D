@@ -187,20 +187,44 @@ def test_a_movement_does_not_end_while_its_kicking_foot_is_in_the_air() -> None:
     assert info["unclear_boundary_indices"] == []
 
 
-def test_a_movement_the_two_readings_end_at_different_parts_is_named() -> None:
-    movements = [{"movement_id": f"M0{index}", "direction": "initial_left", "stance": "left_ap_seogi",
-                  "techniques": [{"technique_id": technique, "side": "left"}]}
-                 for index, technique in ((1, "momtong_jireugi"), (2, "arae_makki"))]
-    # The second part ends at punch height and runs on: it is the chamber of the low block,
-    # and only the careful reading sees that.
+def _two_left_techniques() -> list[dict]:
+    return [{"movement_id": f"M0{index}", "direction": "initial_left", "stance": "left_ap_seogi",
+             "techniques": [{"technique_id": technique, "side": "left"}]}
+            for index, technique in ((1, "momtong_jireugi"), (2, "arae_makki"))]
+
+
+def test_the_chamber_of_the_next_movement_ends_no_movement() -> None:
+    # The second part ends at the wrong height for the punch and runs on: it is the chamber of the
+    # low block. Its front foot fits the punch better, and until AD-103 that decided.
     cues = [
         {**_cue(90.0, 0.0, None, "left"), "level": "middle"},
         {**_cue(90.0, 90.0, "left", "left"), "level": "low", "continues_into_next": True},
         {**_cue(90.0, 90.0, "left", "left"), "level": "low"},
     ]
+    groups, info = align_sequence(cues, _two_left_techniques())
+    assert groups[0] == (0, 0) and groups[-1][1] == 2
+    assert info["unclear_boundary_indices"] == []
+
+
+def test_a_movement_done_the_wrong_way_round_keeps_its_place() -> None:
+    """The next movement's chamber faces the right way, but it is not this movement."""
+    cues = [
+        {**_cue(-90.0, 0.0, "left", "left"), "level": "middle"},  # the punch, to the other side
+        {**_cue(90.0, -90.0, None, "left"), "level": "high", "continues_into_next": True},
+        {**_cue(90.0, 90.0, "right", "right"), "level": "low"},
+    ]
+    movements = _two_left_techniques()
+    movements[1].update(stance="right_ap_seogi", techniques=[{"technique_id": "arae_makki", "side": "right"}])
     groups, info = align_sequence(cues, movements)
-    assert groups[0] == (0, 1)
-    assert info["unclear_boundary_indices"] == [0]
+    assert groups[0] == (0, 0) and groups[-1][1] == 2
+    assert info["cue_checks"][0]["heading"]["status"] == "mismatch"
+
+
+def test_the_last_movement_done_the_wrong_way_round_is_not_dropped() -> None:
+    first = {**_cue(90.0, 0.0, "left", "left"), "level": "middle"}
+    for level, found in (("low", 2), ("high", 1)):  # another height: moving about after the form
+        groups, _info = align_sequence([first, {**_cue(-90.0, 90.0, "left", "left"), "level": level}], _two_left_techniques())
+        assert len(groups) == found
 
 
 def test_heading_reads_shoulders_then_hips() -> None:
@@ -447,6 +471,22 @@ def test_an_end_moment_hidden_by_lost_points_is_said_to_be_unseen() -> None:
     by_id = {segment["movement_id"]: segment for segment in timeline["segments"]}
     assert by_id["M02"]["end_moment"] == "not_seen" and by_id["M02"]["label_status"] == "ambiguous"
     assert "end_moment" not in by_id["M01"]
+
+
+def test_hands_in_view_that_never_stop_are_not_called_lost_points() -> None:
+    from src.poomsae_scoring.fixation import prepare_fixation_signals
+    from src.poomsae_scoring.movement_phases import end_moment_evidence
+
+    _spec, data = _dropout_form(seed=1, dropout_ratio=0.0, noise_m=0.0, movement_count=2)
+    lost = {key: np.array(value) if isinstance(value, np.ndarray) else value for key, value in data["quality"].items()}
+    lost["reliability_valid_mask"][80:95, 9] = False
+    found = [
+        end_moment_evidence(prepare_fixation_signals(data["points"], data["fps"], quality=quality), data["points"], "left",
+                            start=60, fixation=100, end=120, slowdown_observed=False)
+        for quality in (data["quality"], lost)
+    ]
+    assert [(item["status"], item["reason"]) for item in found] == [
+        ("not_clear", "slowdown_not_observed"), ("not_seen", "slowdown_not_observed")]
 
 
 def test_a_hand_that_slows_down_without_stopping_makes_the_end_moment_uncertain() -> None:

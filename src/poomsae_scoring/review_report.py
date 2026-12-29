@@ -789,6 +789,7 @@ def _unlabelled_segmentation_section(
         label = _escape(segment["movement_id"]) + (" · yapılıp yapılmadığı belirsiz" if unclear else "") + (
             " · yeri şüpheli, komşu hareketle karışmış olabilir" if segment.get("boundary_status") == "unclear" else "") + (
             " · bitiş anı görülemedi" if end_moment.get("status") == "not_seen" else
+            " · bittiği an belli değil" if end_moment.get("status") == "not_clear" else
             f" · bitiş anı belirsiz ({int(reach['earliest_frame'])}–{int(reach['latest_frame'])})" if reach.get("timing") == "uncertain" else "")
         rows.append((segment["movement_id"],
             f'''<tr><td><code>{label}</code></td><td>{int(segment["start_frame"])}</td>

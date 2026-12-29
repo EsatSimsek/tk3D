@@ -276,6 +276,40 @@ def test_each_form_error_is_found_from_the_points_on(ideal: Ideal, catalogue: di
         assert rows["M02", "SQ-02"]["state"] == "conforms" and rows["READY", "HZ-05"]["state"] == "conforms"
 
 
+# The athlete does the movement itself wrongly from the start; the finder has to place it all the same.
+WRONG_MOVEMENTS: dict[str, tuple[Scenario, str, str, list[tuple[str, list[str]]]]] = {
+    "M03 the other way": (Scenario("turned", seed=101, noise_m=0.010, turned=(("M03", 180),)), "M03", "SQ-02", []),
+    "M09 a quarter too far": (Scenario("turned", seed=102, noise_m=0.010, turned=(("M09", 90),)), "M09", "SQ-02", []),
+    "M18 the other way": (Scenario("turned", seed=103, noise_m=0.010, turned=(("M18", 180),), still_end=150), "M18", "SQ-02", []),
+    "M08 the other hand": (Scenario("hand", seed=104, noise_m=0.010, other_hand=("M08",)), "M08", "JR-11", []),
+    "M11 the other hand": (Scenario("hand", seed=105, noise_m=0.010, other_hand=("M11",)), "M11", "", [("wrong_hand", ["M11"])]),
+}
+
+
+@pytest.mark.parametrize("step", [1, 2])
+@pytest.mark.parametrize("name", sorted(WRONG_MOVEMENTS))
+def test_a_movement_done_wrongly_keeps_its_place_and_is_found(ideal: Ideal, catalogue: dict, name: str, step: int) -> None:
+    scenario, movement_id, rule_id, findings = WRONG_MOVEMENTS[name]
+    data = generate_performance(ideal.spec["movements"], scenario)
+    pose = {"keypoints_3d_world": data["points"][::step], "sample_fps": data["fps"] / step,
+            **{key: value[::step] for key, value in data["quality"].items()}}
+    segmentation, _ = build_automatic_segmentation_diagnostics(pose, ideal.spec)
+    ends = {item["movement_id"]: item["anchors"]["fixation"] * step for item in segmentation["segments"]}
+    assert max(abs(ends[row["movement_id"]] - row["fixation"]) for row in data["truth"]) <= 10
+    timeline = build_segmentation_timeline(
+        segmentation, ideal.spec, timeline_id="wrong", source_binding=ideal.timeline["source_binding"])
+    direction = derive_athlete_local_direction_reference(pose, ideal.spec, timeline, load_direction_reference_config(PROFILE_PATH))
+    report = evaluate_technique_rules(
+        pose, ideal.spec, timeline, catalogue, direction_reference=direction["reference"], foot_length_m=ideal.foot)
+    assert [(item["kind"], item["movement_ids"]) for item in report["form_findings"]] == findings
+    flagged = {(section["movement_id"], item["rule_id"]) for section in report["sections"] for item in section["results"]
+               if item["state"] == "candidate" and item["rule_id"] in {"SQ-02", "JR-10", "JR-11"}}
+    assert flagged == ({(movement_id, rule_id)} if rule_id else set())
+    if findings:
+        events = build_rule_events(report, timeline)["events"]
+        assert "M11 öbür elle yapılmış görünüyor" in events[0]["user_explanation"]["title"]
+
+
 def test_a_performance_over_ninety_seconds_is_found(ideal: Ideal, catalogue: dict) -> None:
     rule = next(item for item in catalogue["rules"] if item["id"] == "G-09")
     ordered = sorted(ideal.segments.values(), key=lambda item: item["start_frame"])

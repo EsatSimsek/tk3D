@@ -50,6 +50,7 @@ REASON_LABELS = {
     "limit_beyond_body_reach": "hata resminin sınırı, ölçüm payıyla bedenin ulaşamayacağı kadar uzak",
     "local_foot_scale_not_measurable": "kayıttaki ayak ölçeği ölçülemedi",
     "end_moment_not_seen": "tekniğin bitişi görülemedi; noktalar o anda kayıp",
+    "end_moment_not_clear": "tekniğin bittiği an belli değil; eller görünüyor ama durmadı",
     "kick_not_seen": "tekme görülmedi; bacak görünüyor ama ayak adımdakinden fazla kalkmadı",
     "movement_not_in_recording": "kayıtta yok",
     "movement_not_found": "kayıtta bulunamadı; yapılmamış olabilir, videoda kontrol edin",
@@ -200,6 +201,9 @@ def _form_text(finding: dict[str, Any]) -> tuple[str, str, str, str]:
         return (f"{names} yanında fazladan hareket olabilir", "Hiçbir hareketin yerine oturmayan bir teknik",
                 "18 hareket kitaptaki sırayla yapılır",
                 f"En çok {like} hareketine benziyor; sırası değişmiş de olabilir." if like else "Formdaki hiçbir harekete benzemiyor.")
+    if kind == "wrong_hand":
+        return (f"{names} öbür elle yapılmış görünüyor", "Alt bloğu öbür el bitirdi", "Bloğu hareketin kendi eli yapar",
+                "Yön ve öndeki ayak doğru; önde ve aşağıda biten el öbür el.")
     if kind == "left_out":
         return (f"{names} atlanmış görünüyor" if sure else f"{names} yapıldı mı belli değil",
                 "Hareket görülmedi" if sure else "Yapıldığı söylenemiyor", "18 hareket kitaptaki sırayla yapılır",

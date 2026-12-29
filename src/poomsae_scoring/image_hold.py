@@ -65,7 +65,7 @@ def hold_windows(report: dict[str, Any]) -> list[dict[str, Any]]:
             "movement_id": segment["movement_id"], "side": side if side in {"left", "right"} else None,
             "strike_frame": strike, "end_moment_frame": int(end_moment),
             "first_frame": max(1, strike - frames_at_rate(STRIKE_MARGIN_FRAMES, float(report["fps"]))), "last_frame": int(segment["end_frame"]),
-            "end_moment_seen": (segment.get("end_moment") or {}).get("status") != "not_seen",
+            "end_moment": (segment.get("end_moment") or {}).get("status", "seen"),
             "recording_ends": int(segment["end_frame"]) >= int(report["frame_count"]) - 1,
         })
     return windows
@@ -192,8 +192,8 @@ def judge_hold(
         "onset_frame": None, "end_frame": None, "duration_sec": None, "onset_delay_sec": None,
         "duration_range_sec": None, "moving_parts": [], "limit_leg_lengths_per_sec": limit, "minimum_hold_sec": params.minimum_hold_sec,
     }
-    if not window.get("end_moment_seen", True):
-        return {**row, "reason": "end_moment_not_seen"}
+    if window.get("end_moment", "seen") != "seen":
+        return {**row, "reason": f"end_moment_{window['end_moment']}"}
     if observed < minimum:
         return {**row, "status": "too_short_to_tell", "reason": "next_movement_or_recording_end_follows_at_once"}
     hands = [f"{window['side']}_hand"] if window["side"] else ["left_hand", "right_hand"]
@@ -272,6 +272,7 @@ REASON_LABELS = {
     "a_body_part_was_not_seen_in_both_cameras": "Vücudun bir bölümü iki kamerada birden ölçülemedi.",
     "finishing_hand_not_seen_moving_in_the_images": "Vuruşun hareketi görüntüde ölçülemedi; durma da söylenemez.",
     "end_moment_not_seen": "Tekniğin bitişi görülemedi; durma da aranmadı.",
+    "end_moment_not_clear": "Tekniğin bittiği an belli değil; durma da aranmadı.",
     "next_movement_or_recording_end_follows_at_once": "Bitişten hemen sonra hareket ya da kayıt değişiyor.",
 }
 PART_LABELS = {"left_hand": "sol el", "right_hand": "sağ el", "left_foot": "sol ayak", "right_foot": "sağ ayak", "torso": "gövde"}
