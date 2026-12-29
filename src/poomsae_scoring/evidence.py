@@ -114,13 +114,13 @@ def build_movement_evidence(
         },
         "segments": segment_reports,
         "interpretation": (
-            "Measurements are replayable evidence for the labeled part of the recording. "
+            "Ölçümler, kaydın hareket olarak bulunan bölümü içindir ve yeniden üretilebilir. "
             + (
-                "The recording does not contain the complete Poomsae, and "
+                "Kayıt poomsae'nin tamamını içermiyor ve "
                 if is_partial
-                else "The recording coverage is complete, but "
+                else "Kayıt poomsae'nin tamamını içeriyor, ama "
             )
-            + "no source-approved numeric error thresholds are active, so no Accuracy score or deduction is produced."
+            + "onaylanmış sayısal hata sınırı yok; bu yüzden doğruluk puanı ya da kesinti üretilmez."
         ),
     }
     return _json_safe(report), [_json_safe(row) for row in rows]

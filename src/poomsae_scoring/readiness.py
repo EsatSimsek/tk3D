@@ -13,6 +13,22 @@ from src.poomsae_scoring.contracts import (
 )
 
 
+# Why ``timeline_review_status`` does not count the timeline as reviewed; the code itself stays in ``timeline_review``.
+_REVIEW_REASONS = {
+    "invalid_timeline": "çizelge okunamadı",
+    "missing_review_record": "inceleme kaydı yok",
+    "missing_timeline_segments": "çizelgede hareket yok",
+    "invalid_review_record": "inceleme kaydı geçersiz",
+    "review_timeline_digest_mismatch": "çizelge, incelendikten sonra değişmiş",
+    "missing_source_pose_digest": "3B dosyanın özeti yazılmamış",
+    "timeline_label_source_not_reviewed": "etiketlerin kaynağı incelenmiş sayılmıyor",
+    "timeline_segment_not_confirmed": "onaylanmamış hareket var",
+    "missing_phase_anchors": "faz anı eksik",
+    "movement_not_in_review_scope": "bütün hareketler incelenmemiş",
+    "movement_boundaries_not_reviewed": "hareket sınırları incelenmemiş",
+}
+
+
 def assess_accuracy_readiness(
     rule_pack: dict[str, Any],
     poomsae_spec: dict[str, Any],
@@ -32,31 +48,31 @@ def assess_accuracy_readiness(
         blockers.append({"code": code, "message": message})
 
     if pack["status"] != "active":
-        block("rule_pack_not_active", "RulePack must be active.")
+        block("rule_pack_not_active", "Kural paketi etkin değil.")
     if spec["rule_pack_id"] != pack["rule_pack_id"]:
-        block("rule_pack_mismatch", "PoomsaeSpec references a different RulePack.")
+        block("rule_pack_mismatch", "Poomsae tanımı başka bir kural paketine bağlı.")
     if spec["status"] != "active":
-        block("poomsae_spec_not_active", "PoomsaeSpec must be active before deductions can be applied.")
+        block("poomsae_spec_not_active", "Poomsae tanımı taslak; onaylanmadan kesinti uygulanamaz.")
     if spec["sequence_status"] != "active":
-        block("movement_sequence_not_active", "The source-transcribed movement sequence is not active.")
+        block("movement_sequence_not_active", "Kaynaktan yazılan hareket sırası henüz onaylı değil.")
     if spec["blocked_reasons"]:
-        block("poomsae_spec_has_source_gaps", "PoomsaeSpec still records unresolved source or tolerance gaps.")
+        block("poomsae_spec_has_source_gaps", "Poomsae tanımında çözülmemiş kaynak ya da tolerans boşluğu var.")
     if timeline["status"] != "complete":
-        block("movement_timeline_not_complete", "MovementTimeline must be complete.")
+        block("movement_timeline_not_complete", "Hareket çizelgesi tamamlanmış sayılmıyor.")
     if timeline["coverage"]["recording_scope"] == "partial_sequence":
         block(
             "partial_source_recording",
-            "The source recording contains only a declared prefix of the Poomsae sequence.",
+            "Kayıt poomsae'nin yalnız bir bölümünü içeriyor.",
         )
     elif len(timeline["segments"]) != len(spec["movements"]):
-        block("movement_count_mismatch", "MovementTimeline does not contain every PoomsaeSpec movement.")
+        block("movement_count_mismatch", "Hareket çizelgesinde poomsae'nin bütün hareketleri yok.")
     if any(segment["label_status"] != "confirmed" for segment in timeline["segments"]):
-        block("unconfirmed_timeline_labels", "Every movement interval must be confirmed.")
+        block("unconfirmed_timeline_labels", "Hareketlerin yeri insan tarafından onaylanmadı.")
     review = timeline_review_status(timeline)
     if review["status"] != "verified":
-        block("timeline_human_review_unverified", "Content-bound video review is required: " + review["reason"])
+        block("timeline_human_review_unverified", "Hareket çizelgesi videoda bir insan tarafından denetlenip onaylanmadı: " + _REVIEW_REASONS.get(review["reason"], review["reason"]) + ".")
     if any(not segment["anchors"] for segment in timeline["segments"]):
-        block("missing_phase_anchors", "Every movement interval needs at least one phase anchor.")
+        block("missing_phase_anchors", "Her harekette en az bir faz anı olmalı.")
 
     pose_binding = _verify_pose_binding(timeline["source_binding"], root)
     if pose_binding["status"] != "verified":
@@ -106,8 +122,8 @@ def assess_accuracy_readiness(
         "wholebody_diagnostic_binding": diagnostic_binding,
         "blockers": blockers,
         "interpretation": (
-            "Ready means the source, schema, sequence and pose-binding gates passed for provisional "
-            "rule scoring. It does not mean judge-calibrated or official scoring."
+            "Hazır, yalnız kaynak, biçim, sıra ve 3B dosya denetimlerinin geçtiği anlamına gelir. "
+            "Hakemle ayarlanmış ya da resmî puanlama anlamına gelmez."
         ),
     }
 
@@ -121,14 +137,14 @@ def _verify_wholebody_diagnostics(
     if report is None:
         return {
             "status": "wholebody_diagnostics_not_provided",
-            "message": "WholeBody diagnostics were not supplied to this readiness check.",
+            "message": "Vücut ölçümleri raporu verilmedi.",
         }
     if not isinstance(report, dict):
-        return {"status": "wholebody_diagnostics_invalid", "message": "WholeBody diagnostics must be a mapping."}
+        return {"status": "wholebody_diagnostics_invalid", "message": "Vücut ölçümleri raporu okunamadı."}
     if report.get("movement_timeline_id") != timeline["timeline_id"]:
         return {
             "status": "wholebody_timeline_mismatch",
-            "message": "WholeBody diagnostics reference a different MovementTimeline.",
+            "message": "Vücut ölçümleri başka bir hareket çizelgesine ait.",
         }
     contract = report.get("keypoint_contract", {})
     if contract.get("keypoint_count") != 133 or set(contract.get("groups_used", [])) != {
@@ -140,30 +156,30 @@ def _verify_wholebody_diagnostics(
     }:
         return {
             "status": "wholebody_contract_mismatch",
-            "message": "WholeBody diagnostics do not prove use of the required 133-point groups.",
+            "message": "Vücut ölçümlerinde gereken 133 noktanın kullanıldığı görülmüyor.",
         }
     report_pose_sha256 = report.get("bindings", {}).get("pose", {}).get("sha256")
     if expected_pose_sha256 is None or report_pose_sha256 != expected_pose_sha256:
         return {
             "status": "wholebody_pose_binding_mismatch",
-            "message": "WholeBody diagnostics do not bind to the exact pose artifact used by the timeline.",
+            "message": "Vücut ölçümleri, çizelgenin kullandığı 3B dosyaya ait değil.",
         }
     if report.get("numeric_score_enabled") is not False or report.get("accuracy_score") is not None:
         return {
             "status": "wholebody_fail_closed_contract_broken",
-            "message": "WholeBody diagnostics unexpectedly enabled or emitted a numeric score.",
+            "message": "Vücut ölçümleri raporunda beklenmeyen bir puan var.",
         }
     coverage = report.get("coverage", {})
     if coverage.get("coverage_gate_passed") is not True:
         return {
             "status": "wholebody_metric_coverage_below_minimum",
-            "message": "WholeBody metric coverage does not pass its declared minimum quality gate.",
+            "message": "Vücut ölçümlerinin yeterli bölümü yapılamadı; kalite sınırının altında.",
             "measurement_coverage_ratio": coverage.get("measurement_coverage_ratio"),
             "minimum_required_ratio": coverage.get("minimum_required_ratio"),
         }
     return {
         "status": "verified",
-        "message": "WholeBody diagnostics match the timeline, pose hash, 133-point contract and coverage gate.",
+        "message": "Vücut ölçümleri çizelgeyle, 3B dosyayla ve kalite sınırıyla uyumlu.",
         "measurement_coverage_ratio": coverage.get("measurement_coverage_ratio"),
         "minimum_required_ratio": coverage.get("minimum_required_ratio"),
     }
@@ -178,7 +194,7 @@ def _verify_pose_binding(source_binding: dict[str, Any], root: Path) -> dict[str
     except ValueError:
         return {
             "status": "pose_file_outside_workspace",
-            "message": "The bound pose file resolves outside the workspace.",
+            "message": "Bağlı 3B dosya proje klasörünün dışında.",
             "pose_file": str(pose_path),
             "expected_sha256": source_binding["pose_file_sha256"],
             "actual_sha256": None,
@@ -186,7 +202,7 @@ def _verify_pose_binding(source_binding: dict[str, Any], root: Path) -> dict[str
     if not pose_path.is_file():
         return {
             "status": "pose_file_missing",
-            "message": "The bound pose file does not exist.",
+            "message": "Bağlı 3B dosya bulunamadı.",
             "pose_file": str(pose_path),
             "expected_sha256": source_binding["pose_file_sha256"],
             "actual_sha256": None,
@@ -196,14 +212,14 @@ def _verify_pose_binding(source_binding: dict[str, Any], root: Path) -> dict[str
     if expected_sha256 is None or actual_sha256 != expected_sha256.lower():
         return {
             "status": "pose_sha256_mismatch",
-            "message": "The bound pose file SHA-256 does not match the MovementTimeline.",
+            "message": "Bağlı 3B dosya, çizelgenin yazıldığı dosya değil (özet uyuşmuyor).",
             "pose_file": str(pose_path),
             "expected_sha256": expected_sha256,
             "actual_sha256": actual_sha256,
         }
     return {
         "status": "verified",
-        "message": "The bound pose file exists inside the workspace and its SHA-256 matches.",
+        "message": "Bağlı 3B dosya yerinde ve özeti uyuşuyor.",
         "pose_file": str(pose_path),
         "expected_sha256": expected_sha256,
         "actual_sha256": actual_sha256,

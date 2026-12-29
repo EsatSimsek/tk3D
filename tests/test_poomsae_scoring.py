@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 import hashlib
+import re
 from pathlib import Path
 
 import numpy as np
@@ -314,6 +315,21 @@ def test_project_accuracy_readiness_is_blocked_by_source_and_timeline_gaps(tmp_p
         "poomsae_spec_not_active",
         "wholebody_diagnostics_not_provided",
     }
+
+
+def test_the_reasons_shown_for_a_missing_score_are_turkish(tmp_path: Path) -> None:
+    """Codes and field names stay; what a person reads on the page is Turkish."""
+    from src.poomsae_scoring import readiness
+
+    english = re.compile(r"\b(the|must|does|not|every|recording|review|pose|movement|timeline|diagnostics|ready|score)\b", re.IGNORECASE)
+    spec = load_poomsae_spec(DRAFT_SPEC_PATH)
+    report = assess_accuracy_readiness(
+        load_rule_pack(RULE_PACK_PATH), spec, load_movement_timeline(DRAFT_TIMELINE_PATH, spec), workspace_root=tmp_path)
+    shown = [report["interpretation"], *(item["message"] for item in report["blockers"]), *readiness._REVIEW_REASONS.values()]
+    assert len(shown) > 15 and not [text for text in shown if english.search(text)]
+    assert any("inceleme kaydı yok" in text for text in shown) and report["timeline_review"]["reason"] == "missing_review_record"
+    source = Path(readiness.__file__).read_text(encoding="utf-8")
+    assert not [text for text in re.findall(r'"message": "([^"]+)"|block\("[a-z_]+", "([^"]+)"\)', source) if english.search(" ".join(text))]
 
 
 def test_project_accuracy_readiness_reports_missing_pose_separately(tmp_path: Path) -> None:
