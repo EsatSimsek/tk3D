@@ -19,6 +19,7 @@ from src.data_structures import (
     coco_hand_joint,
 )
 from src.frame_windows import radius_at_rate
+from src.pixel_limits import errors_for_limits
 from src.poomsae_scoring.contracts import (
     ScoringContractError,
     load_yaml_mapping,
@@ -669,7 +670,8 @@ def _pose_arrays(payload: dict[str, Any], timeline: dict[str, Any], gates: dict[
         raise ScoringContractError(f"WholeBody keypoints must have shape {expected}, got {keypoints.shape}")
     valid = np.asarray(payload.get("reliability_valid_mask"), dtype=bool)
     cameras = np.asarray(payload.get("used_cameras"), dtype=float)
-    reprojection = np.asarray(payload.get("reprojection_error"), dtype=float)
+    # The limit holds for the reference camera: compared is the error as that camera would show it (AD-102).
+    reprojection = errors_for_limits(payload)
     for name, value in (("reliability_valid_mask", valid), ("used_cameras", cameras), ("reprojection_error", reprojection)):
         if value.shape != expected[:2]:
             raise ScoringContractError(f"{name} must have shape {expected[:2]}")
@@ -687,7 +689,6 @@ def _pose_arrays(payload: dict[str, Any], timeline: dict[str, Any], gates: dict[
         "points": points,
         "quality_mask": quality,
         "cameras": cameras,
-        "reprojection": reprojection,
         "min_trajectory_valid_ratio": gates["min_segment_group_valid_ratio"],
     }
     if "hand_palm_length_body_scale_min" in gates:

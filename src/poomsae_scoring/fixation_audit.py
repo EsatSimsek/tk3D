@@ -7,6 +7,8 @@ from pathlib import Path
 
 import numpy as np
 
+from src.pixel_limits import errors_for_limits
+
 from .contracts import ScoringContractError
 from .fixation import FixationParameters, prepare_fixation_signals
 
@@ -52,7 +54,8 @@ def build_fixation_audit(pose: dict, report: dict) -> dict:
         elif key == "used_cameras":
             masks[label] = ~np.isfinite(values) | (values < parameters.minimum_cameras)
         else:
-            masks[label] = ~np.isfinite(values) | (values < 0) | (values > parameters.maximum_reprojection_px)
+            compared = errors_for_limits(pose)  # the distribution below stays in the cameras' own pixels
+            masks[label] = ~np.isfinite(compared) | (compared < 0) | (compared > parameters.maximum_reprojection_px)
     reasons = pose.get("reliability_rejection_reasons")
     reasons = np.asarray(reasons, dtype=int) if reasons is not None else None
     if reasons is not None and reasons.shape != points.shape[:2]:

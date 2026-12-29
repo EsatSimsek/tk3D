@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 
+from src.pixel_limits import REFERENCE_ERROR_KEY, errors_for_limits
 from src.poomsae_scoring.contracts import ScoringContractError
 
 
@@ -25,7 +26,7 @@ class FixationParameters:
     peak_speed_fraction: float = 0.25
     orientation_speed_deg_sec: float = 25.0
     exit_threshold_multiplier: float = 1.5
-    maximum_reprojection_px: float = 15.0
+    maximum_reprojection_px: float = 15.0  # at the reference focal length (AD-102)
     minimum_cameras: int = 2
     # Technique completion: the later of the two hands whose speed first falls to this
     # fraction of its own episode peak. Engineering default; 0.25-0.50 gave the same frames within 4 on the
@@ -77,7 +78,9 @@ def prepare_fixation_signals(
                 raise ScoringContractError("fixation reliability mask must contain booleans")
             valid &= values
         else:
-            values = np.asarray(values, dtype=float)
+            values = np.asarray(values, dtype=float) if name == "used_cameras" else errors_for_limits(quality)
+            if values.shape != points.shape[:2]:
+                raise ScoringContractError(f"fixation {REFERENCE_ERROR_KEY} shape does not match pose")
             valid &= np.isfinite(values)
             valid &= (values >= params.minimum_cameras) if name == "used_cameras" else (
                 (values >= 0) & (values <= params.maximum_reprojection_px)

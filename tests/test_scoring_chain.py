@@ -20,6 +20,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from src.pixel_limits import REFERENCE_ERROR_KEY
 from src.poomsae_scoring import application, derive_athlete_local_direction_reference
 from src.poomsae_scoring.automatic_segmentation import build_automatic_segmentation_diagnostics, build_segmentation_timeline
 from src.poomsae_scoring.direction_reference import load_direction_reference_config
@@ -43,11 +44,11 @@ def _form(ideal: Ideal) -> np.ndarray:
     return points + np.apply_along_axis(lambda column: np.convolve(column, np.ones(11) / 11, mode="same"), 0, jitter)
 
 
-def _rule_rows(ideal: Ideal, step: int) -> list[dict[str, str]]:
-    points = _form(ideal)[::step]
+def _rule_rows(ideal: Ideal, points: np.ndarray, step: int = 1, **quality: np.ndarray) -> list[dict[str, str]]:
+    points = points[::step]
     shape = points.shape[:2]
     pose = {"keypoints_3d_world": points, "sample_fps": ideal.fps / step, "reliability_valid_mask": np.ones(shape, dtype=bool),
-            "used_cameras": np.full(shape, 2), "reprojection_error": np.ones(shape)}
+            "used_cameras": np.full(shape, 2), "reprojection_error": np.ones(shape), **quality}
     segmentation, _ = build_automatic_segmentation_diagnostics(pose, ideal.spec)
     timeline = build_segmentation_timeline(
         segmentation, ideal.spec, timeline_id="chain", source_binding=ideal.timeline["source_binding"])
@@ -68,7 +69,8 @@ def _rule_rows(ideal: Ideal, step: int) -> list[dict[str, str]]:
 def test_every_rule_result_of_the_made_form_is_unchanged(step: int) -> None:
     with (FIXTURES / f"synthetic_rule_results_{60 // step}.csv").open(encoding="utf-8", newline="") as stream:
         stored = list(csv.DictReader(stream))
-    rows = _rule_rows(Ideal(), step)
+    ideal = Ideal()
+    rows = _rule_rows(ideal, _form(ideal), step)
     assert len(rows) == len(stored) == 502
 
     def same(first: str, second: str) -> bool:
@@ -79,6 +81,19 @@ def test_every_rule_result_of_the_made_form_is_unchanged(step: int) -> None:
     changed = [(old, new) for old, new in zip(stored, rows, strict=True)
                if any(old[key] != new[key] for key in COLUMNS[:5]) or not all(same(old[key], new[key]) for key in COLUMNS[5:])]
     assert not changed, f"{len(changed)} results changed, the first: {changed[:3]}"
+
+
+def test_a_larger_picture_changes_no_rule_result() -> None:
+    """The same errors of direction, filmed in 720p, in 1080p and in 4K (AD-102)."""
+    ideal = Ideal()
+    points = _form(ideal)[:ideal.segments["M04"]["end_frame"] + 1]
+    # Up to just above the 8 px of the rules, so the limit removes some points.
+    errors = np.random.default_rng(8).uniform(3.0, 8.2, points.shape[:2])
+    small = _rule_rows(ideal, points, reprojection_error=errors)
+    for ratio in (1.42, 2.85):
+        assert _rule_rows(ideal, points, **{"reprojection_error": errors * ratio, REFERENCE_ERROR_KEY: errors}) == small
+    measured = [sum(bool(row["value"]) for row in rows) for rows in (small, _rule_rows(ideal, points, reprojection_error=errors * 1.42))]
+    assert measured[0] > 40 and measured[1] < measured[0] / 2  # read as plain pixels the 1080p recording is refused
 
 
 def test_the_whole_workflow_runs_from_the_points_to_the_page(tmp_path: Path) -> None:
@@ -113,7 +128,7 @@ def main() -> None:
         text = io.StringIO()
         writer = csv.DictWriter(text, COLUMNS, lineterminator="\n")
         writer.writeheader()
-        writer.writerows(_rule_rows(ideal, step))
+        writer.writerows(_rule_rows(ideal, _form(ideal), step))
         target = FIXTURES / f"synthetic_rule_results_{60 // step}.csv"
         target.write_text(text.getvalue(), encoding="utf-8", newline="\n")
         print(target)

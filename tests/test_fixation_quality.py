@@ -252,6 +252,12 @@ def test_audit_preserves_reliability_rejection_and_explains_derived_hand_gap():
     assert joint["rejected_frame_counts"]["insufficient_cameras"] == 0
     assert joint["upstream_reason_bits"]["base_quality"] == 41
     json.dumps(audit, allow_nan=False)
+    # A 4K camera shows 28 px where the reference camera shows 10: accepted, and shown as 28 (AD-102).
+    larger = {**pose, "reprojection_error": np.full((180, 133), 28.0)}
+    for extra, rejected in (({}, 41), ({"reprojection_error_at_reference_focal": np.full((180, 133), 10.0)}, 0)):
+        audit = build_fixation_audit({**larger, **extra}, report)
+        assert audit["candidates"][0]["joints"]["left_hip"]["rejected_frame_counts"]["reprojection_rejected"] == rejected
+        assert audit["reprojection_px"]["median"] == 28.0
 
 
 def test_blind_page_contains_no_model_proposals_or_existing_labels():

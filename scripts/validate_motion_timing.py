@@ -17,6 +17,7 @@ from src.ground_truth_io import load_pose_sequence_json
 from src.motion_timing_validation import (
     clock_offset_frames, compare_stops, compare_strike_ends, reference_wholebody, summarize_stops, summarize_strikes,
 )
+from src.pixel_limits import REFERENCE_ERROR_KEY
 from src.poomsae_scoring.automatic_segmentation import detect_automatic_segments
 from src.poomsae_scoring.contracts import load_poomsae_spec
 from src.poomsae_scoring.fixation import prepare_fixation_signals
@@ -32,7 +33,8 @@ def validate_run(session_path: Path, run_dir: Path) -> dict:
     if count != len(truth.points_m) or not np.isclose(fps, float(truth.fps)):
         raise SystemExit(f"{run_dir}: poz ve hareket yakalama aynı kare sayısı ve hızda olmalı (stride 1 ile çalıştırın)")
     quality = {key: np.asarray(pose.metadata[key], dtype=kind) for key, kind in
-               (("reliability_valid_mask", bool), ("used_cameras", float), ("reprojection_error", float))}
+               (("reliability_valid_mask", bool), ("used_cameras", float), ("reprojection_error", float), (REFERENCE_ERROR_KEY, float))
+               if key != REFERENCE_ERROR_KEY or key in pose.metadata}
     quality["inference_stride"] = pose.metadata.get("inference_stride", 1)
     reference_points, reference_quality = reference_wholebody(truth.points_m, truth.joint_names)
     system = prepare_fixation_signals(pose.points_m, fps, quality=quality)
