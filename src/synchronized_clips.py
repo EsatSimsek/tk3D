@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import time
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -25,6 +26,8 @@ from .multiview_sync import synchronized_frame_map
 from .refusals import Refusal, UnreadableVideo
 
 IMAGE_TIMES_NAME = "image_time_errors.json"
+# Added to the folder's name until every clip is in it: a program that was stopped leaves a folder that tells so.
+UNFINISHED_SUFFIX = "_yarim"
 # Largest expected size of a losslessly stored image, bytes per pixel, and what must stay free.
 _BYTES_PER_PIXEL = 1.2
 KEEP_FREE_BYTES = 5e9
@@ -89,25 +92,29 @@ def write_synchronized_clips(
             "seconds_not_shared", f"The cameras do not share {lost_sec:.1f} s of the seconds {window_sec[0]:.1f} to {window_sec[1]:.1f}",
             start_sec=window_sec[0], end_sec=window_sec[1],
         )
-    directory.mkdir(parents=True, exist_ok=False)
+    if directory.exists():
+        raise FileExistsError(f"The clips would replace what is already there: {directory}")
     needed = clip_bytes(headers.values(), len(timeline))
-    free = shutil.disk_usage(directory).free
+    free = shutil.disk_usage(directory.parent).free
     if free < needed + KEEP_FREE_BYTES:
         raise DiskFullError(
             "disk_too_small", f"The clips may need {needed / 1e9:.0f} GB and only {free / 1e9:.0f} GB are free",
             needed_gb=needed / 1e9, free_gb=free / 1e9,
         )
 
+    unfinished = directory.with_name(directory.name + UNFINISHED_SUFFIX)
+    unfinished.mkdir()
+
     def write(camera: CameraView) -> Path:
         wanted = [frame.local_frame_indices[camera.camera_id] for frame in timeline]
-        path = directory / f"{camera.camera_id}.avi"
+        path = unfinished / f"{camera.camera_id}.avi"
         _write_clip(camera.video_path, wanted, path, fps, headers[camera.camera_id][1:3])
         return path
 
     with ThreadPoolExecutor(max_workers=min(len(names), 4)) as writers:
         clips = list(writers.map(write, session.cameras))
     errors = {name: [round(frame.image_time_errors_sec[name], 7) for frame in timeline] for name in names}
-    (directory / IMAGE_TIMES_NAME).write_text(json.dumps(errors, allow_nan=False), encoding="utf-8")
+    (unfinished / IMAGE_TIMES_NAME).write_text(json.dumps(errors, allow_nan=False), encoding="utf-8")
     payload = {
         "session_id": session.session_id,
         "task_name": session.task_name,
@@ -116,8 +123,7 @@ def write_synchronized_clips(
         "sync": {"method": "synchronized_clips", "image_time_errors": IMAGE_TIMES_NAME,
                  "clips_start_sec": round(timeline[0].timestamp_sec, 3)},
     }
-    session_path = directory / "session.yaml"
-    session_path.write_text(yaml.safe_dump(payload, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    (unfinished / "session.yaml").write_text(yaml.safe_dump(payload, sort_keys=False, allow_unicode=True), encoding="utf-8")
     report = {
         "start_sec": timeline[0].timestamp_sec,
         "end_sec": timeline[-1].timestamp_sec,
@@ -130,7 +136,19 @@ def write_synchronized_clips(
         },
         "size_bytes": sum(path.stat().st_size for path in clips),
     }
-    return session_path, report
+    _rename(unfinished, directory)
+    return directory / "session.yaml", report
+
+
+def _rename(source: Path, target: Path) -> None:
+    """A virus scanner may hold a video for a moment after it was written."""
+    for _ in range(20):
+        try:
+            source.rename(target)
+            return
+        except PermissionError:
+            time.sleep(0.5)
+    source.rename(target)
 
 
 def video_header(path: Path) -> VideoHeader:

@@ -372,6 +372,10 @@ okunmuş bölümler yeniden okunmaz: dört telefonluk 7 dakikalık kayıtta yakl
 kullanılmaz. `--window` değişirse ilk ve en uzun adım (yaklaşık yarım saat) yeniden yapılır. Bir telefonun dosyası değişirse o telefon baştan
 okunur, öbürlerinin ilk adımı saklanandan gelir. Saklananı hiç kullanmamak için `--read-again` ekleyin.
 
+**Yer açma.** Asıl telefon videolarını hiçbir zaman silmeyin. Analizini yaptığınız denemenin `source` klasörü kalmalı; öbür denemelerin
+`outputs\<klasör adı>\runs\<deneme>\source` klasörleri ve yarıda kalan `source_yarim` klasörleri silinebilir. Komut bunların yerini ve
+boyutunu başta yazar, kendisi hiçbir şey silmez.
+
 Uzun adımlardan önce şunlara bakılır: videolar açılıyor mu, boş yer var mı, tahta her telefonda en az bir kez bulunuyor mu (yaklaşık 1 dakika).
 Tahta bir telefonda hiç yoksa ya da `--pattern` yanlışsa komut baştaki birkaç dakikada durur.
 

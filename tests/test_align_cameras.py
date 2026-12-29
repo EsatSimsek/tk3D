@@ -202,6 +202,22 @@ def test_what_the_attempt_needs_is_told_before_anything_slow(tmp_path, monkeypat
     assert not asked
 
 
+def test_clips_of_earlier_attempts_are_listed_and_left_alone(tmp_path, monkeypatch, capsys) -> None:
+    _command(tmp_path, monkeypatch)
+    runs = _root(tmp_path).parent
+    for run, folder, status in (("a1", "source", "completed"), ("a2", "source_yarim", "failed"), ("a3", "json", "failed")):
+        (runs / run / folder).mkdir(parents=True)
+        (runs / run / folder / "p1.avi").write_bytes(b"0" * 60_000_000)
+        (runs / run / "run_state.json").write_text(json.dumps({"status": status}), encoding="utf-8")
+    align_cameras.main()
+    shown = capsys.readouterr().out
+    assert "Önceki denemelerin kesilmiş videoları 0.1 GB tutuyor; program silmez:" in shown
+    assert f"{runs / 'a1' / 'source'}  0.1 GB (tamamlanmış hizalama)" in shown
+    assert f"{runs / 'a2' / 'source_yarim'}  0.1 GB (yarıda kalmış deneme, silinebilir)" in shown
+    assert str(runs / "a3") not in shown
+    assert (runs / "a2" / "source_yarim" / "p1.avi").is_file()
+
+
 def test_a_video_that_cannot_be_opened_is_named_before_anything_slow(tmp_path, monkeypatch) -> None:
     asked, _ = _command(tmp_path, monkeypatch)
     monkeypatch.setattr(align_cameras, "video_header", video_header)  # the videos of this test are empty files

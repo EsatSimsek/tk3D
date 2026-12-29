@@ -616,3 +616,11 @@ def test_diagnostic_scripts_can_run_without_the_package_installed() -> None:
     ):
         source = (ROOT / "scripts" / name).read_text(encoding="utf-8")
         assert "sys.path.insert(0, str(ROOT))" in source, name
+
+
+def test_profiles_of_own_recordings_stay_out_of_git() -> None:
+    profiles = "config/scoring/profiles"
+    own, kept = f"{profiles}/kayit_1.yaml", [f"{profiles}/poomsae1_trimmed.yaml", f"{profiles}/poomsae1_trimmed_manual.yaml"]
+    asked = subprocess.run(
+        ["git", "check-ignore", "--no-index", own, *kept], cwd=application.ROOT, capture_output=True, text=True, check=False)  # fmt: skip
+    assert asked.stdout.split() == [own], asked.stderr

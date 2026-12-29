@@ -91,6 +91,31 @@ def test_clips_are_refused_without_shared_images_or_room(tmp_path: Path, monkeyp
         write_synchronized_clips(session, OFFSETS, (1.0, 2.0), tmp_path / "b")
 
 
+def test_a_stopped_program_leaves_a_folder_that_says_it_is_unfinished(tmp_path: Path, monkeypatch) -> None:
+    session = _session(tmp_path)
+
+    def stop(*_args) -> None:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch, pytest.raises(KeyboardInterrupt):
+        patch.setattr(synchronized_clips, "_write_clip", stop)
+        write_synchronized_clips(session, OFFSETS, (1.0, 2.0), tmp_path / "clips")
+    assert (tmp_path / "clips_yarim").is_dir() and not (tmp_path / "clips").exists()
+
+    path, _ = write_synchronized_clips(session, OFFSETS, (1.0, 2.0), tmp_path / "whole")
+    assert path.parent == tmp_path / "whole" and not (tmp_path / "whole_yarim").exists()
+    with pytest.raises(FileExistsError):
+        write_synchronized_clips(session, OFFSETS, (1.0, 2.0), tmp_path / "whole")
+
+
+def test_a_window_that_one_camera_does_not_have_is_never_cut_silently(tmp_path: Path) -> None:
+    """The second camera begins 0.7125 s after the first, and the first ends at 4 s."""
+    session = _session(tmp_path)
+    for window in ((0.2, 2.0), (1.0, 4.6)):
+        with pytest.raises(ValueError, match="do not share"):
+            write_synchronized_clips(session, OFFSETS, window, tmp_path / "clips")
+
+
 def test_a_session_with_unusable_image_times_is_refused(tmp_path: Path) -> None:
     path, _ = write_synchronized_clips(_session(tmp_path), OFFSETS, (1.0, 2.0), tmp_path / "clips")
     times = path.parent / synchronized_clips.IMAGE_TIMES_NAME

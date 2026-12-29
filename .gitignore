@@ -56,6 +56,11 @@ data/poomsae_1_zed2i_20260731_trimmed/
 *.svo2
 output/
 
+# Profiles of own recordings hold paths of this computer; the two of the repository stay tracked
+/config/scoring/profiles/*
+!/config/scoring/profiles/poomsae1_trimmed.yaml
+!/config/scoring/profiles/poomsae1_trimmed_manual.yaml
+
 # Local scratch and one-off ZED inspection helpers
 tmp/
 check_svo.py

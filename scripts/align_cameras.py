@@ -51,6 +51,7 @@ from src.start_time_offsets import (
 from src.stored_readings import StoredReadings, source_files
 from src.synchronized_clips import (
     KEEP_FREE_BYTES,
+    UNFINISHED_SUFFIX,
     ClipNotWrittenError,
     DiskFullError,
     VideoHeader,
@@ -399,6 +400,7 @@ def _check_videos(args, session, root: Path, stored: StoredReadings) -> dict[str
         f"      {wanted_sec:.0f} saniyelik poomsae için en çok {needed / 1e9:.0f} GB yazılır; {free / 1e9:.0f} GB boş.",
         flush=True,
     )
+    _show_older_clips(root)
     if free < needed + KEEP_FREE_BYTES:
         print("UYARI: Boş yer yetmeyebilir ve bu en sonda anlaşılır. Şimdi yer açın; komutu durdurmak gerekmez.", flush=True)
 
@@ -438,6 +440,22 @@ def _check_videos(args, session, root: Path, stored: StoredReadings) -> dict[str
             "no_board", f"No image of the whole video shows a {pattern[0]}x{pattern[1]} board: {', '.join(without)}",
             columns=pattern[0], rows=pattern[1], names=", ".join(without)))  # fmt: skip
     return frame_times
+
+
+def _show_older_clips(root: Path) -> None:
+    """Every attempt leaves gigabytes; which of them are still needed only the user knows, so nothing is deleted here."""
+    found = []
+    for run in sorted(path for path in root.parent.iterdir() if path != root):
+        for name in ("source", "source" + UNFINISHED_SUFFIX):
+            size = sum(path.stat().st_size for path in (run / name).glob("*") if path.is_file())
+            if size:
+                state = run / "run_state.json"
+                whole = name == "source" and state.is_file() and json.loads(state.read_text(encoding="utf-8")).get("status") == "completed"
+                found.append((run / name, size, "tamamlanmış hizalama" if whole else "yarıda kalmış deneme, silinebilir"))
+    if found:
+        print(f"      Önceki denemelerin kesilmiş videoları {sum(size for _, size, _ in found) / 1e9:.1f} GB tutuyor; program silmez:")
+        for path, size, kind in found:
+            print(f"        {path}  {size / 1e9:.1f} GB ({kind})")
 
 
 def _expected_minutes(args, headers: dict[str, VideoHeader]) -> float:
