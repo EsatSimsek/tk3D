@@ -23,8 +23,8 @@ import yaml
 
 from scripts.calibrate_cameras import calibrate_session, write_calibration
 from scripts.find_start_offsets import offsets_of_part, read_poses, save_poses, synced_session
+from src.board_reading import collect_checkerboard_detections, first_board_sec, video_fps
 from src.calibration_refinement import calibration_consistency_report, consistency_limits
-from src.camera_calibration import collect_checkerboard_detections, first_board_sec, video_fps
 from src.config_validation import validate_calibration_config
 from src.data_structures import CameraCalibration
 from src.frame_times import missing_tail_sec, read_recording
@@ -402,7 +402,7 @@ def _check_videos(args, session, root: Path, stored: StoredReadings) -> dict[str
     if free < needed + KEEP_FREE_BYTES:
         print("UYARI: Boş yer yetmeyebilir ve bu en sonda anlaşılır. Şimdi yer açın; komutu durdurmak gerekmez.", flush=True)
 
-    pattern, sources = tuple(args.pattern), source_files("src.camera_calibration")
+    pattern, sources = tuple(args.pattern), source_files("src.board_reading")
 
     def shows_board(camera) -> bool:
         def read() -> dict[str, np.ndarray]:
@@ -462,7 +462,7 @@ def _refuse_hidden_athlete(name: str, track) -> None:
 
 def _stored_board_reader(stored: StoredReadings, seen_sec: dict[str, float]):
     """``collect_checkerboard_detections`` that asks the stored readings first; ``seen_sec`` gets each video's last board."""
-    sources = source_files("src.camera_calibration")
+    sources = source_files("src.board_reading")
 
     def detections(video_path, **settings) -> tuple[dict[int, tuple[float, np.ndarray]], tuple[int, int]]:
         def read() -> dict[str, np.ndarray]:

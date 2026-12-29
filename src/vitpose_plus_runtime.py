@@ -11,6 +11,11 @@ from .data_structures import COCO_WHOLEBODY_KEYPOINTS
 from .model_runtime import ModelRuntimeError
 from .performance import cuda_event_stage, profile_stage
 
+ROOT = Path(__file__).resolve().parents[1]
+# The official ViTPose repository; only this one file of it is loaded.
+MODEL_ROOT = Path("external/vitpose")
+MODEL_SOURCE = MODEL_ROOT / "mmpose/models/backbones/vit_moe.py"
+
 
 def _wholebody_flip_index() -> np.ndarray:
     index = np.arange(COCO_WHOLEBODY_KEYPOINTS, dtype=int)
@@ -62,7 +67,7 @@ class ViTPosePlusWholeBodyInferencer:
         self.allow_unapproved_adapter = bool(allow_unapproved_adapter)
         self.heatmap_offsets_xy = np.zeros((COCO_WHOLEBODY_KEYPOINTS, 2), dtype=float)
         self.device = self._resolve_device(device)
-        self.repo_root = repo_root or Path("external/vitpose")
+        self.repo_root = repo_root or ROOT / MODEL_ROOT
         self._torch = self._import_torch()
         self._model = self._build_model()
 
@@ -540,7 +545,7 @@ def _initial_person_bbox(frame: np.ndarray) -> np.ndarray | None:
 
 def _load_vit_moe_class(repo_root: Path) -> Any:
     trusted_root = repo_root.resolve()
-    source = (trusted_root / "mmpose" / "models" / "backbones" / "vit_moe.py").resolve()
+    source = (trusted_root / MODEL_SOURCE.relative_to(MODEL_ROOT)).resolve()
     if trusted_root not in source.parents:
         raise ModelRuntimeError(f"ViTPose source escaped the configured repository root: {source}")
     if not source.exists():

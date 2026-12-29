@@ -4,13 +4,11 @@ import json
 import math
 from pathlib import Path
 import re
-from typing import Iterator
 
 import numpy as np
 import yaml
 
 from .data_structures import CameraView, Session
-from .refusals import UnreadableVideo
 
 
 _SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$")
@@ -109,33 +107,6 @@ def ensure_output_tree(output_root: str | Path, session_id: str) -> dict[str, Pa
     for path in paths.values():
         path.mkdir(parents=True, exist_ok=True)
     return paths
-
-
-def iter_video_frames(video_path: str | Path, stride: int = 1) -> Iterator[tuple[int, float, object]]:
-    import cv2
-
-    if not isinstance(stride, int) or isinstance(stride, bool) or stride < 1:
-        raise ValueError("stride must be a positive integer")
-    capture = cv2.VideoCapture(str(video_path))
-    if not capture.isOpened():
-        raise UnreadableVideo("video_unopenable", f"Could not open video: {video_path}", file=Path(video_path).name)
-
-    from .frame_times import FrameClock
-
-    fps = capture.get(cv2.CAP_PROP_FPS) or 0.0
-    clock = FrameClock(capture) if fps > 0 else None
-    frame_idx = 0
-    try:
-        while True:
-            ok, frame = capture.read()
-            if not ok:
-                break
-            timestamp_sec = clock.seconds() if clock is not None else 0.0
-            if frame_idx % stride == 0:
-                yield frame_idx, timestamp_sec, frame
-            frame_idx += 1
-    finally:
-        capture.release()
 
 
 def _validated_id(value: object, label: str) -> str:

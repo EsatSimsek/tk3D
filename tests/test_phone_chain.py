@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from scripts import align_cameras
-from src import camera_calibration, multiview_application
+from src import board_reading, multiview_application
 from src.artifact_io import load_json_object
 from src.camera_calibration import checkerboard_object_points, load_calibration_bundle
 from src.data_structures import PersonPose2D
@@ -267,8 +267,8 @@ def test_a_second_attempt_reads_nothing_again_and_gives_the_same_result(aligned,
         raise AssertionError("read again")
 
     monkeypatch.setattr(PaintedNumberReader, "predict", unexpected)
-    monkeypatch.setattr(camera_calibration, "detect_checkerboard", unexpected)
-    monkeypatch.setattr(camera_calibration, "detect_floor_board", unexpected)
+    monkeypatch.setattr(board_reading, "detect_checkerboard", unexpected)
+    monkeypatch.setattr(board_reading, "detect_floor_board", unexpected)
     second = _align(monkeypatch, phone_videos, aligned.output, run_id="r2")
 
     report = load_json_object(second / "json" / "alignment_report.json")

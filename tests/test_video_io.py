@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from src.video_io import ensure_output_tree, iter_video_frames, load_session
+from src.frame_times import iter_video_frames
+from src.video_io import ensure_output_tree, load_session
 
 
 def test_session_rejects_duplicate_camera_ids(tmp_path) -> None:

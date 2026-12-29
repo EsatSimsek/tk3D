@@ -6,21 +6,22 @@ from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 
-import cv2
 import numpy as np
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 
 from src.camera_calibration import load_calibration_bundle
-from src.data_structures import CameraView, Session
-from src.frame_times import FrameClock
-from src.progress import ProgressBar
-from src.refusals import Refusal, UnreadableVideo
+from src.data_structures import Session
+from src.pose_reading import read_body_points
 from src.run_outputs import create_run_output_tree, mark_run_completed, mark_run_failed
 from src.start_time_offsets import PoseTrack, VideoClockError, offsets_from_motion, refine_offsets_with_calibration
 from src.stored_readings import StoredReadings, content_sha256, source_files
 from src.video_io import load_session
+from src.vitpose_plus_runtime import MODEL_SOURCE
+
+# What decides the body points of a stored reading, with everything these import.
+POSE_READERS = ("src.pose_reading", "src.reframed_pose2d")
 
 
 def main() -> None:
@@ -139,8 +140,8 @@ def read_poses(
     """
     from src.reframed_pose2d import estimator_from_config
 
-    model = _model_settings(model_config) if stored else {}
-    sources = source_files("scripts.find_start_offsets", "src.reframed_pose2d") if stored else []
+    model = model_settings(model_config) if stored else {}
+    sources = source_files(*POSE_READERS) if stored else []
     parts: list[dict[str, PoseTrack]] = []
     for window in windows:
         # A fresh person tracker for every part: the athlete may stand elsewhere by then. It keeps its state
@@ -152,7 +153,7 @@ def read_poses(
             start, end = max(window[0] - shift, 0.0), window[1] - shift
 
             def read(camera=camera, start=start, end=end) -> dict[str, np.ndarray]:
-                return _read_camera(estimator(), camera, start, end, sample_fps)
+                return read_body_points(estimator(), camera.video_path, camera.camera_id, start, end, sample_fps)
 
             settings = {"start_sec": start, "end_sec": end, "sample_fps": sample_fps, "model": model}
             arrays = stored.get("poses", camera.video_path, settings, sources, read) if stored else read()
@@ -163,59 +164,18 @@ def read_poses(
     return parts
 
 
-def _read_camera(estimator, camera: CameraView, start: float, end: float, sample_fps: float) -> dict[str, np.ndarray]:
-    times, points, scores = [], [], []
-    progress = ProgressBar(f"{camera.camera_id} {start:g}-{end:g} s", max(int((end - start) * sample_fps), 1))
-    for frame_index, seconds, frame in _frames(camera.video_path, start, end, sample_fps):
-        pose = estimator.predict(frame, camera_id=camera.camera_id, frame_idx=frame_index)
-        times.append(seconds)
-        points.append(pose.keypoints_xy[:17])
-        scores.append(pose.scores[:17])
-        if len(times) % 30 == 0:
-            progress.print(len(times))
-    progress.done()
-    if len(times) < 10:
-        raise Refusal(
-            "seconds_not_in_video", f"{camera.camera_id}: the video has no frames between {start:g} and {end:g} s",
-            name=camera.camera_id, start_sec=start, end_sec=end,
-        )
-    return {"times": np.array(times), "points": np.array(points, float), "scores": np.array(scores, float)}
-
-
-def _model_settings(model_config: Path) -> dict:
+def model_settings(model_config: Path) -> dict:
     """Everything of the 2D model that the body points depend on: its settings and the content of its files."""
     from src.person_tracking import rfdetr_checkpoint_path
 
     config = yaml.safe_load(model_config.read_text(encoding="utf-8"))
     pose, detector = config["pose2d"], config.get("person_detector") or {}
-    files = [ROOT / pose["config_path"], ROOT / pose["checkpoint_path"]]
+    # The model's own code is loaded from outside this repository, so it is no source file of ours.
+    files = [ROOT / pose["config_path"], ROOT / pose["checkpoint_path"], ROOT / MODEL_SOURCE]
     if detector.get("enabled"):
         files.append(rfdetr_checkpoint_path(detector.get("model_variant", "small")))
     contents = {file.name: content_sha256(file) if file.is_file() else None for file in files}
     return {"pose2d": pose, "person_detector": detector, "files": contents}
-
-
-def _frames(video_path: Path, start: float, end: float, sample_fps: float):
-    """Decoded frames of one part; skipped frames are only stepped over, so frame numbers stay exact."""
-    capture = cv2.VideoCapture(str(video_path))
-    try:
-        if not capture.isOpened():
-            raise UnreadableVideo("video_unopenable", f"Could not open video: {video_path}", file=Path(video_path).name)
-        clock = FrameClock(capture)
-        next_sec = start
-        frame_index = 0
-        while capture.grab():
-            seconds = clock.seconds()
-            if seconds > end:
-                break
-            if seconds >= next_sec - 0.25 / sample_fps:
-                next_sec = max(next_sec + 1.0 / sample_fps, seconds)
-                ok, frame = capture.retrieve()
-                if ok:
-                    yield frame_index, seconds, frame
-            frame_index += 1
-    finally:
-        capture.release()
 
 
 def save_poses(path: Path, parts: list[dict[str, PoseTrack]]) -> None:

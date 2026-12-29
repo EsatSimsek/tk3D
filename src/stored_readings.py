@@ -31,6 +31,15 @@ _DIGEST_BYTES = 32
 
 Arrays = dict[str, np.ndarray]
 
+# Names a reading imports that cannot change its numbers, and why.
+WITHOUT_EFFECT = {
+    "src.refusals": frozenset({"Refusal", "UnreadableVideo"}),  # end a reading, never alter it
+    "src.progress": frozenset({"ProgressBar"}),  # prints
+    "src.performance": frozenset({"profile_stage", "synchronized_cuda_wall_stage", "cuda_event_stage"}),  # clocks
+    "src.model_runtime": frozenset({"ModelRuntimeError"}),
+    "src.config_validation": frozenset({"validate_model_config"}),  # refuses settings; the settings are in the key
+}
+
 
 class StoredReadings:
     """The readings of one session. With ``reuse=False`` nothing stored is used, but new readings are still kept."""
@@ -81,7 +90,11 @@ def _content_sha256(path: Path, _state: tuple[int, int]) -> str:
 
 
 def source_files(*modules: str) -> list[Path]:
-    """The files of these modules (``src.camera_calibration``) and of every project module they import."""
+    """The files of these modules (``src.board_reading``) and of every project module they import.
+
+    Only an import of nothing but names in ``WITHOUT_EFFECT`` is left out. A new import, or another name
+    from the same file, is part of the reading without anybody having to think of it.
+    """
     found: set[Path] = set()
     waiting = [_module_file(module) for module in modules]
     if None in waiting:
@@ -97,6 +110,8 @@ def source_files(*modules: str) -> list[Path]:
                 waiting += [_module_file(alias.name) for alias in node.names]
             elif isinstance(node, ast.ImportFrom):
                 base = ".".join(part for part in (package if node.level else "", node.module or "") if part)
+                if {alias.name for alias in node.names} <= WITHOUT_EFFECT.get(base, frozenset()):
+                    continue
                 waiting += [_module_file(base), *(_module_file(f"{base}.{alias.name}") for alias in node.names)]
     return sorted(found)
 

@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 import pytest
 
+from src import board_reading
 from src import camera_calibration as cc
 
 PATTERN = (9, 6)
@@ -280,7 +281,7 @@ def _board_image(square_px: int, quarter_turns: int = 0) -> np.ndarray:
 
 
 def test_small_distant_squares_keep_their_own_corners() -> None:
-    corners = cc.detect_checkerboard(_board_image(10), PATTERN).reshape(6, 9, 2)
+    corners = board_reading.detect_checkerboard(_board_image(10), PATTERN).reshape(6, 9, 2)
 
     expected = np.stack(np.meshgrid(np.arange(9), np.arange(6)), axis=-1) * 10.0 + [150 + 19.5, 100 + 19.5]
     assert np.abs(corners - expected).max() < 0.5
@@ -291,16 +292,16 @@ def test_a_board_seen_at_a_low_angle_on_the_floor_is_found() -> None:
     flat = np.full((480, 640), 120, np.uint8)
     flat[200:236, 150:438] = cv2.resize(upright, (288, 36), interpolation=cv2.INTER_AREA)
 
-    corners = cc.detect_floor_board(flat, PATTERN)
+    corners = board_reading.detect_floor_board(flat, PATTERN)
 
-    assert cc.detect_checkerboard(flat, PATTERN) is None
+    assert board_reading.detect_checkerboard(flat, PATTERN) is None
     expected = np.stack(np.meshgrid(np.arange(9) * 24.0, np.arange(6) * 4.0), axis=-1) + [150 + 47.5, 200 + 7.5]
     assert np.abs(corners.reshape(6, 9, 2) - expected).max() < 0.5
 
 
 def test_upside_down_board_is_numbered_from_the_same_square() -> None:
-    upright = cc.detect_checkerboard(_board_image(16), PATTERN).reshape(-1, 2)
-    upside_down = cc.detect_checkerboard(_board_image(16, quarter_turns=2), PATTERN).reshape(-1, 2)
+    upright = board_reading.detect_checkerboard(_board_image(16), PATTERN).reshape(-1, 2)
+    upside_down = board_reading.detect_checkerboard(_board_image(16, quarter_turns=2), PATTERN).reshape(-1, 2)
 
     assert upright[0, 0] < upright[-1, 0]
     assert upside_down[0, 0] > upside_down[-1, 0]
@@ -312,13 +313,13 @@ def test_every_phone_is_read_at_the_same_instants(monkeypatch) -> None:
         for index in range(int(4 * fps)):
             yield index, index / fps, np.zeros((4, 4, 3), np.uint8)
 
-    monkeypatch.setattr(cc, "iter_video_frames", frames)
-    monkeypatch.setattr(cc, "video_fps", lambda name: PHONES[name][3])
-    monkeypatch.setattr(cc, "detect_checkerboard", lambda gray, pattern: np.zeros((54, 1, 2), np.float32))
+    monkeypatch.setattr(board_reading, "iter_video_frames", frames)
+    monkeypatch.setattr(board_reading, "video_fps", lambda name: PHONES[name][3])
+    monkeypatch.setattr(board_reading, "detect_checkerboard", lambda gray, pattern: np.zeros((54, 1, 2), np.float32))
     interval = 10 / 30.0
 
     views = {
-        name: cc.collect_checkerboard_detections(name, PATTERN, interval, start_sec=phone[4])[0]
+        name: board_reading.collect_checkerboard_detections(name, PATTERN, interval, start_sec=phone[4])[0]
         for name, phone in PHONES.items()
     }
 

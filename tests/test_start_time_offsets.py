@@ -13,6 +13,7 @@ from scripts import find_start_offsets
 from src.calibration_refinement import calibration_consistency_report
 from src.camera_calibration import save_calibrations
 from src.data_structures import CameraCalibration
+from src import pose_reading
 from src.start_time_offsets import (
     CameraMovedError,
     PoseTrack,
@@ -279,7 +280,7 @@ def test_every_video_is_read_at_the_same_common_seconds(monkeypatch) -> None:
         return ((index, start + index / 15.0, None) for index in range(20))
 
     monkeypatch.setattr("src.reframed_pose2d.estimator_from_config", lambda config, fps: Estimator())
-    monkeypatch.setattr(find_start_offsets, "_frames", frames)
+    monkeypatch.setattr(pose_reading, "_frames", frames)
     session = SimpleNamespace(cameras=[SimpleNamespace(camera_id=name, video_path=name) for name in ("a", "b")])
     find_start_offsets.read_poses(session, [(3.0, 9.0)], 15.0, None, offsets_sec={"a": 0.0, "b": 4.5})
     assert asked == {"a": (3.0, 9.0), "b": (0.0, 4.5)}

@@ -14,7 +14,8 @@ from src.refusals import REASONS, Refusal, UnreadableVideo, in_turkish
 ROOT = Path(__file__).resolve().parents[1]
 # Everything ``scripts/align_cameras.py`` runs that can refuse a recording.
 MODULES = (
-    "scripts/align_cameras.py", "scripts/find_start_offsets.py", "src/camera_calibration.py", "src/frame_times.py",
+    "scripts/align_cameras.py", "scripts/find_start_offsets.py", "src/board_reading.py", "src/camera_calibration.py",
+    "src/frame_times.py", "src/pose_reading.py",
     "src/performance_window.py", "src/phone_recordings.py", "src/start_time_offsets.py", "src/synchronized_clips.py",
 )  # fmt: skip
 REFUSALS = {"Refusal", "UnreadableVideo", "DiskFullError", "ClipNotWrittenError", "CameraMovedError", "VideoClockError"}
@@ -22,7 +23,7 @@ REFUSALS = {"Refusal", "UnreadableVideo", "DiskFullError", "ClipNotWrittenError"
 NOT_ABOUT_A_RECORDING = {
     "calibrate_multiview_cameras": 3, "collect_checkerboard_detections": 1, "shared_board_instants": 1,
     "calibrate_single_camera": 1, "representative_extrinsic_index": 1, "save_calibrations": 2, "load_calibration_bundle": 1,
-    "_validate_calibration": 3, "load_poses": 1,
+    "_validate_calibration": 3, "load_poses": 1, "iter_video_frames": 1,
 }  # fmt: skip
 
 

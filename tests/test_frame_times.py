@@ -9,10 +9,9 @@ import numpy as np
 import pytest
 
 from src.data_structures import COCO_WHOLEBODY_KEYPOINTS, PersonPose2D
-from src.frame_times import has_constant_rate, missing_tail_sec, typical_frame_rate, video_frame_times
+from src.frame_times import has_constant_rate, iter_video_frames, missing_tail_sec, typical_frame_rate, video_frame_times
 from src.multiview_application import _check_announced_length, _write_synced_pose_overlay
 from src.multiview_sync import align_poses_to_timeline, synchronized_frame_map
-from src.video_io import iter_video_frames
 
 
 def _video(path: Path, keep: str = "1") -> Path:

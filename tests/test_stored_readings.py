@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import cv2
@@ -130,13 +131,56 @@ def test_a_full_disk_does_not_stop_the_work(store, monkeypatch, capsys) -> None:
     assert "saklanamadı" in capsys.readouterr().out
 
 
-def test_the_code_that_reads_is_part_of_the_key() -> None:
-    names = {path.name for path in source_files("scripts.find_start_offsets", "src.reframed_pose2d")}
-    assert {"find_start_offsets.py", "pose2d_estimator.py", "person_tracking.py", "vitpose_plus_runtime.py", "pose_temporal.py",
-            "frame_times.py"} <= names  # fmt: skip
-    assert {"camera_calibration.py", "video_io.py", "frame_times.py"} <= {path.name for path in source_files("src.camera_calibration")}
+def _names(*modules: str) -> set[str]:
+    return {path.relative_to(stored_readings.ROOT).as_posix() for path in source_files(*modules)}
+
+
+def test_a_reading_depends_on_the_code_that_makes_it_and_on_nothing_else() -> None:
+    """A file more or less here is a decision: must every recording be read again when it changes?"""
+    assert _names(*find_start_offsets.POSE_READERS) == {
+        "src/pose_reading.py", "src/reframed_pose2d.py", "src/pose2d_estimator.py", "src/person_tracking.py", "src/pose_temporal.py",
+        "src/vitpose_plus_runtime.py", "src/data_structures.py", "src/frame_times.py",
+    }  # fmt: skip
+    assert _names("src.board_reading") == {"src/board_reading.py", "src/frame_times.py"}
+    assert _names("src.frame_times") == {"src/frame_times.py"}
     with pytest.raises(ValueError, match="src.missing"):
         source_files("src.missing")
+
+
+def test_a_new_import_is_part_of_the_key_without_being_listed(tmp_path, monkeypatch) -> None:
+    package = tmp_path / "src"
+    package.mkdir()
+    (package / "progress.py").write_text("from .helper import smooth\nclass ProgressBar: ...\n", encoding="utf-8")
+    (package / "helper.py").write_text("def smooth(): ...\n", encoding="utf-8")
+    monkeypatch.setattr(stored_readings, "ROOT", tmp_path)
+    for line, expected in (
+        ("from .progress import ProgressBar", {"src/reading.py"}),
+        ("from .progress import ProgressBar, smooth", {"src/reading.py", "src/progress.py", "src/helper.py"}),
+        ("from . import progress", {"src/reading.py", "src/progress.py", "src/helper.py"}),
+        ("import src.progress", {"src/reading.py", "src/progress.py", "src/helper.py"}),
+        ("def late():\n    from src.helper import smooth", {"src/reading.py", "src/helper.py"}),
+    ):
+        (package / "reading.py").write_text(line + "\n", encoding="utf-8")
+        assert _names("src.reading") == expected, line
+
+
+def test_names_left_out_of_the_key_exist_and_are_used() -> None:
+    text = {path: path.read_text(encoding="utf-8") for path in source_files(*find_start_offsets.POSE_READERS, "src.board_reading")}
+    for module, names in stored_readings.WITHOUT_EFFECT.items():
+        defined = (stored_readings.ROOT / (module.replace(".", "/") + ".py")).read_text(encoding="utf-8")
+        for name in names:
+            assert re.search(rf"^(class|def) {name}\b", defined, re.MULTILINE), name
+            assert any(re.search(rf"\b{name}\b", source) for source in text.values()), name
+
+
+def test_code_loaded_while_running_is_in_the_key_as_well(tmp_path) -> None:
+    """Such code cannot be found by reading imports. There is one such file: the source of the ViTPose model."""
+    loading = {path.name for path in source_files(*find_start_offsets.POSE_READERS, "src.board_reading")
+               if re.search(r"\bexec\(|import_module\(|__import__\(|spec_from_file", path.read_text(encoding="utf-8"))}  # fmt: skip
+    assert loading == {"vitpose_plus_runtime.py"}
+    config = tmp_path / "model.yaml"
+    config.write_text("pose2d: {config_path: none.py, checkpoint_path: none.pth}\n", encoding="utf-8")
+    assert "vit_moe.py" in find_start_offsets.model_settings(config)["files"]
 
 
 def test_only_the_replaced_video_is_read_again(tmp_path, monkeypatch) -> None:
