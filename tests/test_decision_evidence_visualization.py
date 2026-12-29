@@ -132,3 +132,33 @@ def test_a_picture_keeps_its_shape_in_its_pane() -> None:
     x, y = _screen_point((700.0, 400.0, 0.9), scale, offset)
     assert abs(x - columns.mean()) <= 1 and abs(y - rows.mean()) <= 1
     assert (pane[:, :offset[0]] == 24).all() and (pane[:, 960 - offset[0]:] == 24).all()
+
+
+@pytest.mark.parametrize("upright", [False, True])
+def test_the_pair_preview_keeps_both_pictures_in_shape(tmp_path: Path, upright: bool) -> None:
+    from scripts.preview_camera_pair import write_pair_preview
+
+    sizes, pictures = [(640, 360), (360, 640) if upright else (640, 360)], []
+    for index, (width, height) in enumerate(sizes):
+        image = np.full((height, width, 3), 60, dtype=np.uint8)
+        cv2.circle(image, (width // 2, height // 2), 90, (255, 255, 255), -1)
+        writer = cv2.VideoWriter(str(tmp_path / f"{index}.avi"), cv2.VideoWriter_fourcc(*"MJPG"), 10.0, (width, height))
+        for _frame in range(3):
+            writer.write(image)
+        writer.release()
+        capture = cv2.VideoCapture(str(tmp_path / f"{index}.avi"))
+        pictures.append(capture.read()[1])
+        capture.release()
+    write_pair_preview(tmp_path / "0.avi", tmp_path / "1.avi", tmp_path / "pair.mp4", "a", "b", max_frames=3, tile_width=960)
+    capture = cv2.VideoCapture(str(tmp_path / "pair.mp4"))
+    ok, frame = capture.read()
+    capture.release()
+    assert ok and frame.shape == (540, 1920, 3)
+    for tile in (frame[60:, :960], frame[60:, 960:]):  # below the names
+        rows, columns = np.nonzero(tile[:, :, 0] > 160)
+        assert abs(np.ptp(rows) - np.ptp(columns)) <= 4
+    if not upright:  # what was written before, pixel for pixel
+        from src.poomsae_scoring.video_cards import fit_picture
+
+        for picture in pictures:
+            np.testing.assert_array_equal(fit_picture(picture, 960, 540, interpolation=cv2.INTER_LINEAR)[0], cv2.resize(picture, (960, 540)))

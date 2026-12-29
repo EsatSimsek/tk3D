@@ -8,6 +8,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 
+from src.poomsae_scoring.video_cards import fit_picture
 from src.video_io import ensure_output_tree, load_session
 
 
@@ -68,8 +69,9 @@ def write_pair_preview(
             ok_b, frame_b = cap_b.read()
             if not ok_a or not ok_b:
                 break
-            tile_a = cv2.resize(frame_a, (tile_width, tile_height))
-            tile_b = cv2.resize(frame_b, (tile_width, tile_height))
+            # The tile has the first camera's shape; a second phone held the other way keeps its own.
+            tile_a = fit_picture(frame_a, tile_width, tile_height, interpolation=cv2.INTER_LINEAR)[0]
+            tile_b = fit_picture(frame_b, tile_width, tile_height, interpolation=cv2.INTER_LINEAR)[0]
             _draw_label(tile_a, label_a, frame_idx)
             _draw_label(tile_b, label_b, frame_idx)
             writer.write(np.hstack([tile_a, tile_b]))
