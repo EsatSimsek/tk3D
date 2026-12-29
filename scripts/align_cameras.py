@@ -37,7 +37,7 @@ from src.phone_recordings import (
     refuse_copies,
     shared_performance,
 )
-from src.refusals import Refusal, in_turkish
+from src.refusals import Refusal, UnreadableVideo, in_turkish
 from src.run_outputs import create_run_output_tree, mark_run_completed, mark_run_failed
 from src.start_time_offsets import (
     CameraMovedError,
@@ -49,7 +49,15 @@ from src.start_time_offsets import (
     suspected_cameras,
 )
 from src.stored_readings import StoredReadings, source_files
-from src.synchronized_clips import KEEP_FREE_BYTES, DiskFullError, VideoHeader, clip_bytes, video_header, write_synchronized_clips
+from src.synchronized_clips import (
+    KEEP_FREE_BYTES,
+    ClipNotWrittenError,
+    DiskFullError,
+    VideoHeader,
+    clip_bytes,
+    video_header,
+    write_synchronized_clips,
+)
 from src.video_io import load_session
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -99,6 +107,7 @@ ADVICE = {
     "telefon tahtadan sonra yana yatmış olabilir; telefonları sabitleyip yeniden çekin.",
     "later": "Poomsae'nin son saniyelerinde telefonlar birbiriyle karşılaştırılamadı. Bütün telefonlar sporcuyu baştan ayağa görmeli. "
     "--performance verdiyseniz saniyelerin poomsae'yi gösterdiğini denetleyin ({reference} videosunun saniyeleri).",
+    "clip": "Kayıtta sorun yok, yeniden çekmeyin. Diskte yer olduğunu ve klasöre yazılabildiğini denetleyip aynı komutu yeniden çalıştırın.",
     "disk": "Kayıtta sorun yok, yeniden çekmeyin. Bilgisayarda yer açıp aynı komutu yeniden çalıştırın.",
     "performance": "Tahta kaldırıldıktan sonra sporcu hazır duruşunda 3 saniye, son hareketten sonra da 3 saniye hiç kıpırdamadan "
     "durmalı; bütün telefonlar onu baştan ayağa görmeli. Yeniden çekmeden denemek için poomsae'nin başladığı ve bittiği saniyeleri "
@@ -106,10 +115,19 @@ ADVICE = {
 }
 
 
+FOLDER_ADVICE = {
+    "too_few_videos": "Her telefonun videosunu bu klasöre koyun ve klasör yolunu denetleyin.",
+    "names_alike": "Videoları kısa ve ayrı adlarla yeniden adlandırın, örneğin on-sag.mp4.",
+}
+
+
 class StepFailed(Exception):
+    """A refusal together with the step it came from, which decides the advice."""
+
     def __init__(self, step: str, cause: Exception) -> None:
         super().__init__(str(cause))
         self.step = step
+        self.code = getattr(cause, "reason", type(cause).__name__)
         self.reason = in_turkish(cause)
         self.suspects = getattr(cause, "suspects", ())
 
@@ -131,16 +149,16 @@ def main() -> None:
     if hasattr(sys.stdout, "reconfigure"):  # a console without Turkish letters must not stop the work
         sys.stdout.reconfigure(errors="replace")
     if not 0.005 <= args.square_size_m <= 0.5:
-        parser.error("--square-size-m is in metres, for example 0.08 for 8 cm")
+        parser.error("--square-size-m metre cinsindendir, örneğin 7,5 cm için 0.075")
     if not 0.0 <= args.window[0] < args.window[1]:
-        parser.error("--window needs 0 <= START < END")
+        parser.error("--window için 0 <= BAŞLANGIÇ < BİTİŞ olmalı")
     if args.performance and not 0.0 <= args.performance[0] < args.performance[1]:
-        parser.error("--performance needs 0 <= START < END")
+        parser.error("--performance için 0 <= BAŞLANGIÇ < BİTİŞ olmalı")
     folder = Path(args.videos).resolve()
     try:
         raw_session = session_of_folder(folder)
-    except ValueError as exc:
-        parser.error(str(exc))
+    except Refusal as exc:
+        raise SystemExit(f"\nHİZALAMA YAPILAMADI.\nNeden: {in_turkish(exc)}\nNe yapmalı: {FOLDER_ADVICE[exc.reason]}") from exc
 
     run_id, paths = create_run_output_tree(ROOT / args.output_root, raw_session["session_id"], args.run_id)
     try:
@@ -164,10 +182,16 @@ def session_of_folder(folder: Path) -> dict:
     """A session with every video of the folder; one video holds hand raise, boards and performance."""
     videos = sorted(path for path in folder.glob("*") if path.suffix.lower() in VIDEO_SUFFIXES)
     if len(videos) < 2:
-        raise ValueError(f"{folder} holds {len(videos)} video(s); one video per phone and at least two phones are needed")
+        raise Refusal(
+            "too_few_videos", f"{folder} holds {len(videos)} video(s); one video per phone and at least two phones are needed",
+            folder=folder, count=len(videos),
+        )  # fmt: skip
     names = [_safe_name(path.stem) for path in videos]
     if len(set(names)) != len(names):
-        raise ValueError(f"Rename the videos so that their names differ in plain letters and digits: {', '.join(names)}")
+        raise Refusal(
+            "names_alike", f"Rename the videos so that their names differ in plain letters and digits: {', '.join(names)}",
+            names=", ".join(path.name for path in videos),
+        )  # fmt: skip
     return {
         "session_id": _safe_name(folder.name),
         "task_name": "taegeuk_1_jang",
@@ -181,6 +205,9 @@ def session_of_folder(folder: Path) -> dict:
 
 def _safe_name(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", text).strip("_.-")[:80] or "video"
+
+
+CLIP_STEPS = {DiskFullError: "disk", ClipNotWrittenError: "clip", UnreadableVideo: "video"}
 
 
 class _Steps:
@@ -218,6 +245,9 @@ def _align(args, raw_session: dict, paths: dict[str, Path]) -> None:
     steps = _Steps(paths["json"] / "alignment_report.json", report)
     try:
         _run_steps(args, raw_session, paths, stored, steps)
+    except StepFailed as exc:
+        report["refusal"] = {"step": exc.step, "reason": exc.code, "message": str(exc)}
+        raise
     finally:
         steps.end()
 
@@ -235,9 +265,12 @@ def _run_steps(args, raw_session: dict, paths: dict[str, Path], stored: StoredRe
     frame_times = _check_videos(args, session, paths["root"], stored)
 
     steps.begin("start", "[1/5] Başlama farkları el hareketinden bulunuyor")
-    parts = read_poses(
-        session, [tuple(args.window)], 30.0, ROOT / args.model_config, stored=stored, check=_refuse_hidden_athlete
-    )
+    try:
+        parts = read_poses(
+            session, [tuple(args.window)], 30.0, ROOT / args.model_config, stored=stored, check=_refuse_hidden_athlete
+        )
+    except Refusal as exc:
+        raise StepFailed("start", exc) from exc
     save_poses(paths["json"] / "start_time_poses.npz", parts)
     tracks = parts[0]
     try:
@@ -301,7 +334,8 @@ def _run_steps(args, raw_session: dict, paths: dict[str, Path], stored: StoredRe
             session, offsets, window, paths["root"] / "source", frame_times
         )
     except ValueError as exc:
-        raise StepFailed("disk" if isinstance(exc, DiskFullError) else "performance", exc) from exc
+        step = next((step for kind, step in CLIP_STEPS.items() if isinstance(exc, kind)), "performance")
+        raise StepFailed(step, exc) from exc
     steps.end()
 
     cameras_path, _ = write_calibration(
@@ -358,7 +392,7 @@ def _check_videos(args, session, root: Path, stored: StoredReadings) -> dict[str
     needed = clip_bytes(headers.values(), wanted_sec * min(header.fps for header in headers.values()))
     free = shutil.disk_usage(root).free
     if free < KEEP_FREE_BYTES:  # the length of the poomsae is not known yet, but this is too little for any
-        raise StepFailed("disk", DiskFullError(f"Only {free / 1e9:.1f} GB are free"))
+        raise StepFailed("disk", DiskFullError("disk_empty", f"Only {free / 1e9:.1f} GB are free", free_gb=free / 1e9))
     print(
         f"      Yaklaşık {_expected_minutes(args, headers):.0f} dakika sürer (RTX 4060 dizüstünün 1080p hızıyla); "
         "önceki bir denemede okunan bölümler atlanır.\n"
@@ -400,9 +434,9 @@ def _check_videos(args, session, root: Path, stored: StoredReadings) -> dict[str
         shown = dict(zip(headers, readers.map(shows_board, session.cameras), strict=True))
     without = [name for name, seen in shown.items() if not seen]
     if without:
-        raise StepFailed(
-            "no_board", ValueError(f"No image of the whole video shows a {pattern[0]}x{pattern[1]} board: {', '.join(without)}")
-        )
+        raise StepFailed("no_board", Refusal(
+            "no_board", f"No image of the whole video shows a {pattern[0]}x{pattern[1]} board: {', '.join(without)}",
+            columns=pattern[0], rows=pattern[1], names=", ".join(without)))  # fmt: skip
     return frame_times
 
 
@@ -528,7 +562,10 @@ def _check_performance(
 ) -> tuple[dict, str | None]:  # fmt: skip
     """Whether phones and clocks are at the end of the poomsae what they were at the hand raise and the boards."""
     part = max(window[0], window[1] - CHECKED_SEC), window[1]
-    tracks = read_poses(session, [part], CHECK_FPS, ROOT / args.model_config, offsets_sec=offsets, stored=stored)
+    try:
+        tracks = read_poses(session, [part], CHECK_FPS, ROOT / args.model_config, offsets_sec=offsets, stored=stored)
+    except Refusal as exc:
+        raise StepFailed("later", exc) from exc
     save_poses(paths["json"] / "later_check_poses.npz", tracks)
     try:
         report = check_later_movement(tracks[0], cameras, offsets, reference)

@@ -22,6 +22,7 @@ from scipy.ndimage import gaussian_filter1d
 from scipy.signal import fftconvolve
 
 from .data_structures import COCO_WHOLEBODY_KEYPOINTS, CameraCalibration, PersonPose2D
+from .refusals import Refusal
 
 GRID_HZ = 120.0
 _MIN_SCORE = 0.4
@@ -57,12 +58,8 @@ _LATER_RANGE_SEC = 5.0
 _LATER_STEP_SEC = 1.0 / 60.0
 
 
-class SuspectCameraError(ValueError):
+class SuspectCameraError(Refusal):
     """The cameras contradict each other; ``suspects`` are the ones most of the contradictions share."""
-
-    def __init__(self, message: str, suspects: Sequence[str] = ()) -> None:
-        super().__init__(message)
-        self.suspects = tuple(suspects)
 
 
 class CameraMovedError(SuspectCameraError):
@@ -92,7 +89,7 @@ class _Motion:
 
 def require_visible_athlete(name: str, track: PoseTrack) -> None:
     if _torso_px(_confident_points(track, _MIN_SCORE)) is None:
-        raise ValueError(f"{name}: the athlete's shoulders and hips are hardly visible in the searched part.")
+        raise Refusal("athlete_hidden", f"{name}: the athlete's shoulders and hips are hardly visible in the searched part.", name=name)
 
 
 def offsets_from_motion(
@@ -127,7 +124,7 @@ def offsets_from_motion(
     if without:
         advice += f" No hand raise was seen by: {', '.join(without)}."
     offsets, report["largest_disagreement_ms"] = _solve_offsets(
-        list(tracks), reference, pairs, _MAX_MOTION_LOOP_SEC, advice
+        list(tracks), reference, pairs, _MAX_MOTION_LOOP_SEC, advice, without
     )
     return offsets, report
 
@@ -178,8 +175,9 @@ def refine_offsets_with_calibration(
     if misfits:
         suspects = suspected_cameras(misfits)
         raise CameraMovedError(
+            "camera_moved",
             f"The calibration does not fit the athlete between {_listing(misfits)}; suspected: {', '.join(suspects)}. {advice}",
-            suspects,
+            suspects=suspects, pairs=_listing(misfits),
         )
     drifts = clock_drifts(tracks, calibrations, offsets_sec)
     report["clock_drift_ms"] = {_listing([pair]): drift * 1000.0 for pair, drift in drifts.items()}
@@ -265,9 +263,10 @@ def _refuse_changed_times(changes_sec: Mapping[tuple[str, str], float]) -> None:
         listing = ", ".join(f"{_listing([pair])}: {change * 1000:.0f} ms" for pair, change in drifting.items())
         suspects = suspected_cameras(drifting)
         raise VideoClockError(
+            "clock_changed",
             f"The start-time difference changes during the recording ({listing}); at least one video does not hold "
             f"the true time of its frames; suspected: {', '.join(suspects)}.",
-            suspects,
+            suspects=suspects, changes=listing,
         )
 
 
@@ -486,7 +485,8 @@ def _moving_joints(track: PoseTrack) -> np.ndarray:
 
 
 def _solve_offsets(
-    camera_ids: list[str], reference: str, pairs: dict[tuple[str, str], float], max_disagreement_sec: float, advice: str
+    camera_ids: list[str], reference: str, pairs: dict[tuple[str, str], float], max_disagreement_sec: float, advice: str,
+    unseen: Sequence[str] = (),
 ) -> tuple[dict[str, float], float]:
     """One offset per camera that fits all pairs, and how far the worst pair is from it."""
     linked = {reference}
@@ -497,16 +497,22 @@ def _solve_offsets(
         linked = reached
     missing = [name for name in camera_ids if name not in linked]
     if missing:
-        raise ValueError(f"No reliable start-time difference between {reference} and: {', '.join(missing)}. {advice}")
+        raise Refusal(
+            "offsets_unknown", f"No reliable start-time difference between {reference} and: {', '.join(missing)}. {advice}",
+            reference=reference, missing=", ".join(missing),
+            unseen=f" El kaldırma şu telefonlarda görülmedi: {', '.join(unseen)}." if unseen else "",
+        )  # fmt: skip
     others = [name for name in camera_ids if name != reference]
     matrix = np.array([[float(name == second) - float(name == first) for name in others] for first, second in pairs])
     measured = np.array(list(pairs.values()))
     solution = np.linalg.lstsq(matrix, measured, rcond=None)[0]
     disagreement = float(np.max(np.abs(matrix @ solution - measured)))
     if disagreement > max_disagreement_sec:
-        raise ValueError(
+        raise Refusal(
+            "offsets_contradict",
             f"The camera pairs contradict each other about the start times ({disagreement * 1000:.0f} ms); "
-            "no offset was accepted."
+            "no offset was accepted.",
+            disagreement_ms=disagreement * 1000.0,
         )
     return {reference: 0.0, **{name: float(value) for name, value in zip(others, solution, strict=True)}}, (
         disagreement * 1000.0

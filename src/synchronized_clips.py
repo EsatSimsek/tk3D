@@ -22,6 +22,7 @@ import yaml
 from .data_structures import CameraView, Session
 from .frame_times import typical_frame_rate, video_frame_times
 from .multiview_sync import synchronized_frame_map
+from .refusals import Refusal, UnreadableVideo
 
 IMAGE_TIMES_NAME = "image_time_errors.json"
 # Largest expected size of a losslessly stored image, bytes per pixel, and what must stay free.
@@ -29,8 +30,12 @@ _BYTES_PER_PIXEL = 1.2
 KEEP_FREE_BYTES = 5e9
 
 
-class DiskFullError(ValueError):
+class DiskFullError(Refusal):
     """The disk has no room for the clips; filming again would not help."""
+
+
+class ClipNotWrittenError(Refusal):
+    """The videos are good, but a clip could not be stored."""
 
 
 class VideoHeader(NamedTuple):
@@ -74,15 +79,24 @@ def write_synchronized_clips(
         if window_sec[0] <= frame.timestamp_sec <= window_sec[1]
     ]  # fmt: skip
     if len(timeline) < 2:
-        raise ValueError(f"The cameras share no images between {window_sec[0]:.1f} and {window_sec[1]:.1f} s")
+        raise Refusal(
+            "seconds_not_shared", f"The cameras share no images between {window_sec[0]:.1f} and {window_sec[1]:.1f} s",
+            start_sec=window_sec[0], end_sec=window_sec[1],
+        )
     lost_sec = max(timeline[0].timestamp_sec - window_sec[0], window_sec[1] - timeline[-1].timestamp_sec)
     if lost_sec > 2.0 / fps:  # whoever asks for a window has to know that it is there; never cut it silently
-        raise ValueError(f"The cameras do not share {lost_sec:.1f} s of the seconds {window_sec[0]:.1f} to {window_sec[1]:.1f}")
+        raise Refusal(
+            "seconds_not_shared", f"The cameras do not share {lost_sec:.1f} s of the seconds {window_sec[0]:.1f} to {window_sec[1]:.1f}",
+            start_sec=window_sec[0], end_sec=window_sec[1],
+        )
     directory.mkdir(parents=True, exist_ok=False)
     needed = clip_bytes(headers.values(), len(timeline))
     free = shutil.disk_usage(directory).free
     if free < needed + KEEP_FREE_BYTES:
-        raise DiskFullError(f"The clips may need {needed / 1e9:.0f} GB and only {free / 1e9:.0f} GB are free")
+        raise DiskFullError(
+            "disk_too_small", f"The clips may need {needed / 1e9:.0f} GB and only {free / 1e9:.0f} GB are free",
+            needed_gb=needed / 1e9, free_gb=free / 1e9,
+        )
 
     def write(camera: CameraView) -> Path:
         wanted = [frame.local_frame_indices[camera.camera_id] for frame in timeline]
@@ -123,11 +137,11 @@ def video_header(path: Path) -> VideoHeader:
     capture = cv2.VideoCapture(str(path))
     try:
         if not capture.isOpened():
-            raise FileNotFoundError(f"Could not open video: {path}")
+            raise UnreadableVideo("video_unopenable", f"Could not open video: {path}", file=Path(path).name)
         # Reading one image settles the size of phone videos that are stored rotated.
         ok, image = capture.read()
         if not ok:
-            raise ValueError(f"The video has no readable image: {path}")
+            raise UnreadableVideo("video_without_image", f"The video has no readable image: {path}", file=Path(path).name)
         frame_count = max(int(capture.get(cv2.CAP_PROP_FRAME_COUNT)), 0)
         return VideoHeader(float(capture.get(cv2.CAP_PROP_FPS)), image.shape[1], image.shape[0], frame_count)
     finally:
@@ -139,17 +153,18 @@ def _write_clip(source: Path, wanted: list[int], target: Path, fps: float, size:
     writer = cv2.VideoWriter(str(target), cv2.VideoWriter_fourcc(*"FFV1"), fps, size)
     try:
         if not writer.isOpened():
-            raise RuntimeError(f"Could not write video: {target}")
+            raise ClipNotWrittenError("clip_not_written", f"Could not write video: {target}", file=target.name)
         position, image = -1, None
         for index in wanted:
             while position < index:
                 if not capture.grab():
-                    raise ValueError(f"{source} ended before frame {index}")
+                    raise UnreadableVideo("video_ended", f"{source} ended before frame {index}", file=Path(source).name, frame=index)
                 position += 1
                 if position == index:
                     ok, image = capture.retrieve()
                     if not ok:
-                        raise ValueError(f"{source}: frame {index} could not be read")
+                        raise UnreadableVideo(
+                            "image_unreadable", f"{source}: frame {index} could not be read", file=Path(source).name, frame=index)
             writer.write(image)
     finally:
         capture.release()
@@ -158,4 +173,7 @@ def _write_clip(source: Path, wanted: list[int], target: Path, fps: float, size:
     written = int(check.get(cv2.CAP_PROP_FRAME_COUNT))
     check.release()
     if written != len(wanted):
-        raise RuntimeError(f"{target} holds {written} images instead of {len(wanted)}")
+        raise ClipNotWrittenError(
+            "clip_incomplete", f"{target} holds {written} images instead of {len(wanted)}",
+            file=target.name, written=written, wanted=len(wanted),
+        )

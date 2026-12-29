@@ -12,6 +12,7 @@ from scipy.optimize import least_squares
 
 from .coordinate_system import require_source_to_analysis, transform_points
 from .data_structures import CameraCalibration
+from .refusals import Refusal, UnreadableVideo
 from .video_io import iter_video_frames
 
 
@@ -161,7 +162,8 @@ def collect_checkerboard_points(
         image_points.append(refined)
 
     if image_size is None:
-        raise FileNotFoundError(f"No frames found in calibration video: {video_path}")
+        raise UnreadableVideo(
+            "video_without_image", f"No frames found in calibration video: {video_path}", file=Path(video_path).name)
     return object_points, image_points, image_size
 
 
@@ -207,7 +209,8 @@ def collect_checkerboard_detections(
         if corners is not None:
             detections[instant] = (common_sec, corners)
     if image_size is None:
-        raise FileNotFoundError(f"No frames found in calibration video: {video_path}")
+        raise UnreadableVideo(
+            "video_without_image", f"No frames found in calibration video: {video_path}", file=Path(video_path).name)
     return detections, image_size
 
 
@@ -293,7 +296,10 @@ def calibrate_multiview_cameras(
     for camera_id in camera_ids:
         found, image_size = boards_by_camera[camera_id]
         if len(found) < min_valid_frames:
-            raise ValueError(f"{camera_id}: need at least {min_valid_frames} checkerboard detections, got {len(found)}")
+            raise Refusal(
+                "boards_too_few", f"{camera_id}: need at least {min_valid_frames} checkerboard detections, got {len(found)}",
+                name=camera_id, found=len(found), needed=min_valid_frames,
+            )  # fmt: skip
         rms, intrinsic, distortion, _, _ = cv2.calibrateCamera(
             [object_template] * len(found),
             [corners for _, corners in found.values()],
@@ -478,9 +484,11 @@ def _solve_camera_positions(
     unlinked = _unlinked_cameras(camera_ids, counts, min_common_frames)
     if unlinked:
         listing = ", ".join(f"{first}-{second}: {count}" for (first, second), count in counts.items())
-        raise ValueError(
+        raise Refusal(
+            "phones_not_linked",
             f"Not linked to {camera_ids[0]} by at least {min_common_frames} shared checkerboard views: "
-            f"{', '.join(unlinked)}. Usable shared views per pair: {listing}"
+            f"{', '.join(unlinked)}. Usable shared views per pair: {listing}",
+            names=", ".join(unlinked), reference=camera_ids[0], needed=min_common_frames, views=listing,
         )
     usable_views = len(instants)
     solved = _spread_over_pairs(seen, _MAX_SOLVED_VIEWS, min_common_frames)
@@ -509,18 +517,22 @@ def _solve_camera_positions(
             flags=cv2.CALIB_USE_INTRINSIC_GUESS,
         )
     except cv2.error as exc:
-        raise ValueError("Camera positions could not be solved from the shared checkerboard views.") from exc
+        raise Refusal(
+            "positions_unsolved", "Camera positions could not be solved from the shared checkerboard views."
+        ) from exc
     matrices = [
         cv2.Rodrigues(np.asarray(rotation, dtype=float))[0] if np.size(rotation) == 3 else np.asarray(rotation, dtype=float)
         for rotation in rotations
     ]
     vectors = [np.asarray(translation, dtype=float).reshape(3) for translation in translations]
     if not np.isfinite(rms) or not all(np.all(np.isfinite(value)) for value in (*matrices, *vectors)):
-        raise ValueError("Multiview calibration did not produce finite camera positions.")
+        raise Refusal("positions_unsolved", "Multiview calibration did not produce finite camera positions.")
     if rms > _MAX_MULTIVIEW_RMS_PX:
-        raise ValueError(
+        raise Refusal(
+            "positions_disagree",
             f"Camera positions disagree with the shared checkerboard views ({rms:.1f} px, limit "
-            f"{_MAX_MULTIVIEW_RMS_PX:.1f} px). Hold the board still at every place and check the time offsets."
+            f"{_MAX_MULTIVIEW_RMS_PX:.1f} px). Hold the board still at every place and check the time offsets.",
+            error_px=float(rms), limit_px=_MAX_MULTIVIEW_RMS_PX,
         )
     errors = np.asarray(frame_errors, dtype=float).reshape(seen.shape)[seen]
     return matrices, vectors, {
@@ -559,8 +571,10 @@ def floor_to_analysis(
             if corners:
                 views[calibration.camera_id] = np.median(np.stack(corners), axis=0).reshape(-1, 2)
         if len(views) < 2:
-            raise ValueError(
-                f"The floor board at {float(floor_time):.2f}s is seen by {len(views)} camera(s); at least two are needed."
+            raise Refusal(
+                "floor_board_unseen",
+                f"The floor board at {float(floor_time):.2f}s is seen by {len(views)} camera(s); at least two are needed.",
+                at_sec=float(floor_time), seen=len(views),
             )
         boards.append(_board_in_reference(calibrations, views, object_template, float(floor_time)))
         seen_by.append(sorted(views))
@@ -577,13 +591,16 @@ def floor_to_analysis(
     tilts = [float(np.degrees(np.arccos(np.clip(upward_normal(board) @ up, -1.0, 1.0)))) for board in boards]
     heights = [float((board.mean(axis=0) - origin) @ up) for board in boards]
     if max(tilts) > _MAX_FLOOR_TILT_DEG or np.ptp(heights) > _MAX_FLOOR_HEIGHT_DIFFERENCE_M:
-        raise ValueError(
+        raise Refusal(
+            "floor_boards_uneven",
             f"The floor boards do not lie in one plane (tilt up to {max(tilts):.1f} deg, height difference "
-            f"{np.ptp(heights) * 1000:.0f} mm). Check floor_board_times_sec and that the board lay flat and still."
+            f"{np.ptp(heights) * 1000:.0f} mm). Check floor_board_times_sec and that the board lay flat and still.",
+            tilt_deg=float(max(tilts)), height_mm=float(np.ptp(heights)) * 1000.0,
         )
     forward = np.array([0.0, 0.0, 1.0]) - up[2] * up
     if np.linalg.norm(forward) < 0.1:
-        raise ValueError("The reference camera looks straight along the vertical; choose another reference camera.")
+        raise Refusal(
+            "camera_looks_down", "The reference camera looks straight along the vertical; choose another reference camera.")
     forward /= np.linalg.norm(forward)
     transform = np.eye(4)
     transform[:3, :3] = np.stack([np.cross(forward, up), forward, up])
@@ -660,9 +677,11 @@ def find_floor_board_times(
         if all(np.linalg.norm(centre - place) >= _FLOOR_PLACE_DISTANCE_M for _, place in places):
             places.append((seconds, centre))
     if len(places) < 2:
-        raise ValueError(
+        raise Refusal(
+            "floor_not_found",
             f"The floor was not found: the board rested flat at {len(places)} place(s) of the lowest plane, "
-            "at least 2 are needed. Lay the board on the floor at 3 places, 5 seconds each, seen by two cameras."
+            "at least 2 are needed. Lay the board on the floor at 3 places, 5 seconds each, seen by two cameras.",
+            places=len(places),
         )
     return [seconds for seconds, _ in places]
 
@@ -716,7 +735,10 @@ def _board_in_reference(
     solution = min((least_squares(residuals, start, x_scale="jac") for start in starts), key=lambda fit: fit.cost)
     rms = float(np.sqrt(2.0 * solution.cost / (len(object_template) * len(cameras))))
     if not np.isfinite(rms) or rms > _MAX_MULTIVIEW_RMS_PX:
-        raise ValueError(f"The cameras disagree about the floor board at {floor_time:.2f}s ({rms:.1f} px).")
+        raise Refusal(
+            "floor_board_disagree", f"The cameras disagree about the floor board at {floor_time:.2f}s ({rms:.1f} px).",
+            at_sec=float(floor_time), error_px=float(rms),
+        )
     return object_template @ cv2.Rodrigues(solution.x[:3])[0].T + solution.x[3:]
 
 
@@ -724,12 +746,12 @@ def video_fps(video_path: str | Path) -> float:
     capture = cv2.VideoCapture(str(video_path))
     try:
         if not capture.isOpened():
-            raise FileNotFoundError(f"Could not open video: {video_path}")
+            raise UnreadableVideo("video_unopenable", f"Could not open video: {video_path}", file=Path(video_path).name)
         fps = float(capture.get(cv2.CAP_PROP_FPS) or 0.0)
     finally:
         capture.release()
     if fps <= 0.0 or not np.isfinite(fps):
-        raise ValueError(f"Video does not report a valid FPS: {video_path}")
+        raise Refusal("video_without_rate", f"Video does not report a valid FPS: {video_path}", file=Path(video_path).name)
     return fps
 
 def calibrate_single_camera(

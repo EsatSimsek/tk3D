@@ -11,6 +11,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .refusals import Refusal, UnreadableVideo
+
 # Containers round their times to a millisecond or finer; below this the rate is constant.
 _ROUNDING_SEC = 0.001
 # A header rate this close to the typical frame distance is the video's rate.
@@ -24,7 +26,7 @@ class FrameClock:
         self._capture = capture
         self._fps = float(capture.get(cv2.CAP_PROP_FPS) or 0.0)
         if not np.isfinite(self._fps) or self._fps <= 0.0:
-            raise ValueError("The video does not report a valid FPS")
+            raise Refusal("video_without_rate", "The video does not report a valid FPS", file="Bir telefonun")
         self._index = -1
         self._first = 0.0
         self._last = -1.0 / self._fps
@@ -49,7 +51,7 @@ def video_frame_times(video_path: str | Path) -> np.ndarray:
     capture = cv2.VideoCapture(str(video_path))
     try:
         if not capture.isOpened():
-            raise FileNotFoundError(f"Could not open video: {video_path}")
+            raise UnreadableVideo("video_unopenable", f"Could not open video: {video_path}", file=Path(video_path).name)
         clock = FrameClock(capture)
         times = []
         while capture.grab():
@@ -64,7 +66,7 @@ def read_recording(video_path: str | Path) -> dict[str, np.ndarray]:
     capture = cv2.VideoCapture(str(video_path))
     try:
         if not capture.isOpened():
-            raise FileNotFoundError(f"Could not open video: {video_path}")
+            raise UnreadableVideo("video_unopenable", f"Could not open video: {video_path}", file=Path(video_path).name)
         clock = FrameClock(capture)
         announced = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
         times: list[float] = []
@@ -80,7 +82,7 @@ def read_recording(video_path: str | Path) -> dict[str, np.ndarray]:
     finally:
         capture.release()
     if first is None:
-        raise ValueError(f"The video has no readable image: {video_path}")
+        raise UnreadableVideo("video_without_image", f"The video has no readable image: {video_path}", file=Path(video_path).name)
     return {"times": np.asarray(times, dtype=float), "size": np.array(first.shape[1::-1]),
             "first_view": _small_view(first), "last_view": _small_view(last)}  # fmt: skip
 

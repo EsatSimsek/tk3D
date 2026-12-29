@@ -16,6 +16,7 @@ from src.camera_calibration import load_calibration_bundle
 from src.data_structures import CameraView, Session
 from src.frame_times import FrameClock
 from src.progress import ProgressBar
+from src.refusals import Refusal, UnreadableVideo
 from src.run_outputs import create_run_output_tree, mark_run_completed, mark_run_failed
 from src.start_time_offsets import PoseTrack, VideoClockError, offsets_from_motion, refine_offsets_with_calibration
 from src.stored_readings import StoredReadings, content_sha256, source_files
@@ -174,7 +175,10 @@ def _read_camera(estimator, camera: CameraView, start: float, end: float, sample
             progress.print(len(times))
     progress.done()
     if len(times) < 10:
-        raise SystemExit(f"{camera.camera_id}: the video has no frames between {start:g} and {end:g} s")
+        raise Refusal(
+            "seconds_not_in_video", f"{camera.camera_id}: the video has no frames between {start:g} and {end:g} s",
+            name=camera.camera_id, start_sec=start, end_sec=end,
+        )
     return {"times": np.array(times), "points": np.array(points, float), "scores": np.array(scores, float)}
 
 
@@ -196,7 +200,7 @@ def _frames(video_path: Path, start: float, end: float, sample_fps: float):
     capture = cv2.VideoCapture(str(video_path))
     try:
         if not capture.isOpened():
-            raise SystemExit(f"Could not open video: {video_path}")
+            raise UnreadableVideo("video_unopenable", f"Could not open video: {video_path}", file=Path(video_path).name)
         clock = FrameClock(capture)
         next_sec = start
         frame_index = 0

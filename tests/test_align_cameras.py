@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,7 +21,7 @@ UP = np.eye(4)
 
 
 def _command(
-    tmp_path: Path, monkeypatch, raises: tuple[float, ...] = (15.0,), swap: bool = False, error: str = "",
+    tmp_path: Path, monkeypatch, raises: tuple[float, ...] = (15.0,), swap: bool = False, error: Exception | None = None,
     found: bool = True, wrong_clock: bool = False, later: dict | None = None,
     full_disk: bool = False, board_sec: float | None = 20.0, stops: dict[str, float] | None = None,
 ) -> tuple:  # fmt: skip
@@ -36,7 +37,7 @@ def _command(
     def calibrate(session, config, find_floor, read_detections, check_cameras):
         asked.append((session, config, find_floor))
         if error:
-            raise ValueError(error)
+            raise error
         cameras = {name: _camera(name) for name in PHONES}
         if swap:  # a phone was moved after the boards were shown
             cameras["p2"].rotation_vector, cameras["p2"].translation_vector = (
@@ -48,7 +49,7 @@ def _command(
 
     def write_clips(session, offsets, window, directory, frame_times):
         if full_disk:
-            raise DiskFullError("The clips may need 72 GB and only 20 GB are free")
+            raise DiskFullError("disk_too_small", "The clips may need 72 GB", needed_gb=72.0, free_gb=20.0)
         directory.mkdir()
         clips.append((session, offsets, window))
         return directory / "session.yaml", {"start_sec": window[0], "end_sec": window[1], "frame_count": 900, "size_bytes": 1e9}
@@ -74,7 +75,7 @@ def _command(
         return (41.0, 71.0), [(40.0, 43.0), (70.0, 72.0)]
 
     def refuse_clock(*_args):
-        raise VideoClockError("The start-time difference changes during the recording")
+        raise VideoClockError("clock_changed", "The start-time difference changes", changes="p1-p2: 52 ms")
 
     if wrong_clock:
         monkeypatch.setattr(align_cameras, "refine_offsets_with_calibration", refuse_clock)
@@ -99,6 +100,12 @@ def _recording(path: Path, seconds: float = 90.0, **stops: float) -> dict[str, n
     view = np.random.default_rng(list(PHONES).index(path.stem)).integers(0, 255, (64, 64), np.uint8)
     times = np.arange(0.0, stops.get(path.stem, seconds) + 0.05, 0.1)
     return {"times": times, "size": np.array([1920, 1080]), "first_view": view, "last_view": view[::-1]}
+
+
+def _require_turkish(text: str) -> None:
+    """Every English sentence of the program has at least one of these words."""
+    assert "Neden: " in text and "Ne yapmalı: " in text
+    assert not re.search(r"\b(the|of|and|not|is|are|at|no|could|only|between)\b", text), text
 
 
 def _root(tmp_path: Path) -> Path:
@@ -153,7 +160,7 @@ def test_a_phone_that_rose_a_few_centimetres_is_named_in_a_warning(tmp_path, mon
     ("changes", "advice"),
     [
         ({"raises": ()}, "elini hızla başının üstüne"),
-        ({"error": "p2: need at least 12 checkerboard detections, got 3"}, "Tahtayı her telefona yakından"),
+        ({"error": Refusal("boards_too_few", "p2: 3 of 12", name="p2", found=3, needed=12)}, "p2: tahta 3 görüntüde.*\nNe yapmalı: Tahtayı her telefona yakından"),
         ({"swap": True}, "bir telefon oynamış"),
         ({"wrong_clock": True}, "WhatsApp'tan geçmiş"),
         ({"later": {"moved": "p2", "turn_deg": (2.0, 0.0, 0.0)}}, "Şüpheli telefon: p2\nNe yapmalı: Bir telefon tahta gösterildikten sonra"),
@@ -161,15 +168,16 @@ def test_a_phone_that_rose_a_few_centimetres_is_named_in_a_warning(tmp_path, mon
         ({"later": {"raises": ()}}, "son saniyelerinde telefonlar birbiriyle karşılaştırılamadı"),
         ({"raises": ()}, "en geç 60 saniye içinde son telefonu da başlatın .*--window 0 120"),
         ({"full_disk": True}, "72 GB(.|\n)*Ne yapmalı: Kayıtta sorun yok, yeniden çekmeyin"),
-        ({"board_sec": None}, "9x6 board: p1, p2, p3, p4(.|\n)*--pattern"),
+        ({"board_sec": None}, "9x6 köşeli tahta bulunamayan telefon: p1, p2, p3, p4(.|\n)*--pattern"),
         ({"found": False}, "--performance BAŞLANGIÇ BİTİŞ ile verin \\(p1 videosunun"),
     ],
 )
 def test_a_failed_step_writes_no_result_and_says_what_to_film_again(tmp_path, monkeypatch, changes, advice) -> None:
     _command(tmp_path, monkeypatch, **changes)
 
-    with pytest.raises(SystemExit, match=advice):
+    with pytest.raises(SystemExit, match=advice) as refused:
         align_cameras.main()
+    _require_turkish(str(refused.value))
 
     root = _root(tmp_path)
     assert not (root / "session_synced.yaml").exists()
@@ -189,7 +197,7 @@ def test_what_the_attempt_needs_is_told_before_anything_slow(tmp_path, monkeypat
     asked.clear()
     monkeypatch.setattr(align_cameras.shutil, "disk_usage", lambda path: SimpleNamespace(free=4e9))
     monkeypatch.setattr(sys, "argv", [*sys.argv[:-1], "r2"])
-    with pytest.raises(SystemExit, match="Only 4.0 GB are free(.|\n)*yer açıp aynı komutu"):
+    with pytest.raises(SystemExit, match="Diskte yalnız 4.0 GB boş yer var(.|\n)*yer açıp aynı komutu"):
         align_cameras.main()
     assert not asked
 
@@ -232,6 +240,7 @@ def test_a_phone_that_stopped_early_is_named_and_not_the_athlete_blamed(tmp_path
     asked, clips = _command(tmp_path, monkeypatch, stops={name: _own(name, seconds) for name, seconds in stops.items()})
     with pytest.raises(SystemExit, match=f"Neden: {told}(.|\n)*Sporcunun duruşunda sorun yok; bu telefonun videosu erken") as refused:
         align_cameras.main()
+    _require_turkish(str(refused.value))
     assert "kıpırdamadan" not in str(refused.value).split("Ne yapmalı")[1]
     assert len(asked) == 1 + searches and not clips, "nothing is cut, and nothing more is read than was needed"
 
@@ -283,10 +292,15 @@ def test_seconds_given_by_the_user_are_taken_as_they_are(tmp_path, monkeypatch) 
     assert [windows for _, windows in asked[1:]] == [[(65.0, 80.0)]], "the given seconds are checked too"
 
 
-def test_folders_that_cannot_be_used_are_named(tmp_path) -> None:
+def test_folders_that_cannot_be_used_are_named(tmp_path, monkeypatch) -> None:
     (tmp_path / "ön.mp4").write_bytes(b"")
     with pytest.raises(ValueError, match="at least two phones"):
         align_cameras.session_of_folder(tmp_path)
     (tmp_path / "ün.mp4").write_bytes(b"")
     with pytest.raises(ValueError, match="names differ"):
         align_cameras.session_of_folder(tmp_path)
+    for folder, told in ((tmp_path, "aynı oluyor: ön.mp4, ün.mp4"), (tmp_path / "yok", "yok klasöründe 0 video var")):
+        monkeypatch.setattr(sys, "argv", ["align", "--videos", str(folder), "--square-size-m", "0.08", "--output-root", str(tmp_path)])
+        with pytest.raises(SystemExit, match=told) as refused:
+            align_cameras.main()
+        _require_turkish(str(refused.value))
