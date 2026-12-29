@@ -112,6 +112,24 @@ def test_a_left_out_movement_needs_a_recording_that_goes_on() -> None:
     assert [(item["state"], item["where"]) for item in lost] == [("boundary", "not_in_view")]
 
 
+@pytest.mark.parametrize(("done", "state", "where"), [(True, "boundary", "moved"), (False, "candidate", "between")])
+def test_a_wrist_lost_in_its_strike_does_not_show_that_the_movement_was_left_out(done: bool, state: str, where: str) -> None:
+    """M06 is a punch on the spot: only the arm moves. Lost for a moment, it leaves the body nearly still."""
+    from src.poomsae_scoring.automatic_segmentation import detect_automatic_segments
+    from src.poomsae_scoring.synthetic_performance import Scenario, generate_performance
+
+    movements = load_poomsae_spec(SPEC_PATH)["movements"]
+    data = generate_performance(movements, Scenario("lost", seed=7301, noise_m=0.010, left_out=() if done else ("M06",)))
+    points, quality = data["points"][::2], {key: value[::2] for key, value in data["quality"].items()}
+    if done:
+        end = int(next(row for row in data["truth"] if row["movement_id"] == "M06")["fixation"] / 2)
+        quality["reliability_valid_mask"] = quality["reliability_valid_mask"].copy()
+        quality["reliability_valid_mask"][[end - 6, end - 4, end - 2], 10] = False
+    result = detect_automatic_segments(points, fps=data["fps"] / 2, movements=movements, quality=quality)
+    assert [(item["kind"], item["state"], item["movement_ids"], item["where"]) for item in result["sequence_findings"]] == [
+        ("left_out", state, ["M06"], where)]
+
+
 def test_a_recording_that_starts_later_has_no_left_out_first_movement() -> None:
     segments, points = _segments(["M03", "M04"]), _standing(170)
     assert left_out_movements(segments, ORDER, points, ready_before_first=False, fps=FPS) == []
@@ -218,7 +236,7 @@ def test_every_finding_is_said_in_words() -> None:
         ("repeated", "candidate", {}), ("restarted", "candidate", {"after_movement": "M04"}),
         ("extra", "boundary", {"looks_like": []}), ("extra", "boundary", {"looks_like": ["M02"]}),
         *(("left_out", state, {"where": where}) for state, where in (
-            ("candidate", "before_first"), ("candidate", "between"), ("candidate", "after_last"), ("boundary", "not_in_view"), ("boundary", "unclear"))),
+            ("candidate", "before_first"), ("candidate", "between"), ("candidate", "after_last"), ("boundary", "not_in_view"), ("boundary", "moved"), ("boundary", "unclear"))),
         ("kick_missing", "candidate", {"evidence": {"front_rise": 0.05}}), ("kick_missing", "boundary", {"evidence": {"front_rise": 0.3}}),
     )]
     assert all(len(text) == 4 and all(text) for text in texts)

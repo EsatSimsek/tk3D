@@ -181,6 +181,7 @@ _LEFT_OUT = {
     "between": "Önceki hareketin bitişi ile sonrakinin başlangıcı arasında görülmedi.",
     "after_last": "Son bulunan hareketten sonra kayıt sürüyor ama bu hareket gelmiyor.",
     "not_in_view": "Eller ya da ayaklar bu arada görünmüyor; hareket yapılmış olabilir.",
+    "moved": "Arada bir el, bir teknik kadar yol almış; hareket yapılmış ama görülememiş olabilir.",
     "unclear": "Buradaki hareket komşusunun hazırlığı da olabilir.",
 }
 

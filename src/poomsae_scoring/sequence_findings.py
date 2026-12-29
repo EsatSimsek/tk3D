@@ -55,7 +55,8 @@ FRONT_LEG_SHARE = 0.10
 # longer gap could hide a kick.
 MAX_UNSEEN_KICK_SEC = 0.10
 # A movement is only called left out where the wrists and ankles were in view: this share of the
-# frames, and never lost for longer than the shortest motion part the finder keeps.
+# frames, and never lost for longer than the shortest motion part the finder keeps. Nor where a hand
+# came as far as a technique (``_hand_travelled``).
 SEEN_RATIO = 0.75
 # The stance before the first movement is a ready stance when it lasts this long.
 READY_SEC = 0.5
@@ -191,12 +192,7 @@ def _left_and_came_back(points: np.ndarray, first: int, second: int, side: str, 
     if segment is None:
         return False
     low, high = sorted((int(first), int(second)))
-    # In the body's own frame: a turn moves the hand in the room, but not away from its place.
-    wrist = points[:, 9 if side == "left" else 10] - (points[:, 11] + points[:, 12]) / 2.0
-    across = points[:, 12] - points[:, 11]
-    with np.errstate(invalid="ignore", divide="ignore"):
-        across = across[:, :2] / np.linalg.norm(across[:, :2], axis=1, keepdims=True)
-    wrist = np.stack([np.sum(wrist[:, :2] * across, axis=1), wrist[:, 1] * across[:, 0] - wrist[:, 0] * across[:, 1], wrist[:, 2]], axis=1)
+    wrist = _in_body_frame(points, 9 if side == "left" else 10)
 
     def place(frame: int) -> np.ndarray | None:
         block = wrist[max(0, frame - 1):frame + 2]
@@ -242,6 +238,37 @@ def _feet_and_fists_alike(points: np.ndarray, frame: int, fps: float) -> bool:
             and abs(float(np.dot((fists[0] - fists[1])[:2], forward))) <= ACTIVE_HAND_MARGIN_M)
 
 
+def _in_body_frame(points: np.ndarray, joint: int) -> np.ndarray:
+    """One joint seen from the pelvis (right, forward, up): a turn moves it in the room, not here."""
+    way = points[:, joint] - (points[:, 11] + points[:, 12]) / 2.0
+    across = points[:, 12] - points[:, 11]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        across = across[:, :2] / np.linalg.norm(across[:, :2], axis=1, keepdims=True)
+    return np.stack([np.sum(way[:, :2] * across, axis=1), way[:, 1] * across[:, 0] - way[:, 0] * across[:, 1], way[:, 2]], axis=1)
+
+
+def _hand_travelled(points: np.ndarray, start: int, end: int, segments: list[dict[str, Any]]) -> bool:
+    """Whether a hand came as far between two movements as a technique takes it in this recording.
+
+    The finder looks at the body's speed, and a wrist that is lost while it strikes takes its speed
+    with it. A technique on the spot can then stay unseen. Where the hand was before and after the
+    loss still shows that something was done there: that is no movement left out for sure.
+    """
+    ways = [_in_body_frame(points, joint) for joint in (9, 10)]
+
+    def furthest(low: int, high: int) -> float:
+        reached = 0.0
+        for way in ways:
+            block = way[low:high + 1]
+            block = block[np.isfinite(block).all(axis=1)]
+            if len(block) > 1:
+                reached = max(reached, float(np.linalg.norm(block - block[0], axis=1).max()))
+        return reached
+
+    usual = [furthest(int(item["start_frame"]), int(item["anchors"].get("fixation", item["end_frame"]))) for item in segments]
+    return furthest(start, end) > STRIKE_SHARE * float(np.median(usual))
+
+
 def left_out_movements(
     segments: list[dict[str, Any]], order: list[str], points: np.ndarray, *, ready_before_first: bool, fps: float,
 ) -> list[dict[str, Any]]:
@@ -263,15 +290,21 @@ def left_out_movements(
         if names and start <= end:
             in_view = seen[int(start):int(end) + 1]
             sure = bool(in_view.mean() >= SEEN_RATIO and _longest_gap(in_view) <= SPLIT_MIN_PART_SEC * fps)
+            if not sure:
+                where = "not_in_view"
+            elif where == "between" and _hand_travelled(points, int(start), int(end), segments):
+                sure, where = False, "moved"
             findings.append({"kind": "left_out", "state": "candidate" if sure else "boundary", "movement_ids": names,
-                             "start_frame": int(start), "end_frame": int(end), "where": where if sure else "not_in_view"})
+                             "start_frame": int(start), "end_frame": int(end), "where": where})
 
     first = order.index(segments[0]["movement_id"])
     if first and ready_before_first:
         add(order[:first], max(0, int(segments[0]["start_frame"]) - int(round(READY_SEC * fps))), int(segments[0]["start_frame"]), "before_first")
     for before, after, end in zip(segments, segments[1:], ends, strict=False):
         low, high = order.index(before["movement_id"]), order.index(after["movement_id"])
-        add([name for name in order[low + 1:high] if name not in found], end, max(end, int(after["start_frame"])), "between")
+        # Motion the finder did not see belongs to the next movement's run-up: look on to where that one's own motion begins.
+        begins = (after.get("motion_episode") or {}).get("active_start_frame", after["start_frame"])
+        add([name for name in order[low + 1:high] if name not in found], end, max(end, int(after["start_frame"]), int(begins)), "between")
     missing = order[order.index(segments[-1]["movement_id"]) + 1:]
     if missing and len(ends) >= 2:
         longest = max(after - before for before, after in zip(ends, ends[1:], strict=False))
