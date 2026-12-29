@@ -1,0 +1,123 @@
+"""The scoring side from the 3D points to the report, with nothing replaced.
+
+``synthetic_rule_results_60.csv`` and ``_30.csv`` hold every rule result of one synthetic form with six
+deliberate errors and noise. A change that alters a result shows here, row by row. When the change is
+wanted, write the files again and look at the difference in git:
+
+    .\\.venv312\\Scripts\\python.exe -m tests.test_scoring_chain
+
+This does not replace looking at the real recording after a change to a rule or to the movement finder:
+made points have no hidden joints and none of a real camera's errors.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from src.poomsae_scoring import application, derive_athlete_local_direction_reference
+from src.poomsae_scoring.automatic_segmentation import build_automatic_segmentation_diagnostics, build_segmentation_timeline
+from src.poomsae_scoring.direction_reference import load_direction_reference_config
+from src.poomsae_scoring.technique_rules import evaluate_technique_rules, load_technique_rules
+from tests.ideal_athlete import PROFILE_PATH, ROOT, Ideal
+from tests.synthetic_recording import write_recording
+from tests.test_rule_error_coverage import ERRORS
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+CATALOGUE = ROOT / "config" / "scoring" / "technique_rules" / "taegeuk_1_technique_rules_v1.yaml"
+FORM_ERRORS = ("AS-01", "AG-01", "AM-06", "G-12", "SQ-03", "AC-07")
+COLUMNS = ("movement", "rule", "state", "reason", "limits", "value", "uncertainty")
+
+
+def _form(ideal: Ideal) -> np.ndarray:
+    points = ideal.points.copy()
+    for rule_id in FORM_ERRORS:
+        ERRORS[rule_id][1](ideal, points)
+    # 10 mm of jitter through the 11-frame average every recorded pose passes.
+    jitter = np.random.default_rng(5).normal(0.0, 0.010, points.shape)
+    return points + np.apply_along_axis(lambda column: np.convolve(column, np.ones(11) / 11, mode="same"), 0, jitter)
+
+
+def _rule_rows(ideal: Ideal, step: int) -> list[dict[str, str]]:
+    points = _form(ideal)[::step]
+    shape = points.shape[:2]
+    pose = {"keypoints_3d_world": points, "sample_fps": ideal.fps / step, "reliability_valid_mask": np.ones(shape, dtype=bool),
+            "used_cameras": np.full(shape, 2), "reprojection_error": np.ones(shape)}
+    segmentation, _ = build_automatic_segmentation_diagnostics(pose, ideal.spec)
+    timeline = build_segmentation_timeline(
+        segmentation, ideal.spec, timeline_id="chain", source_binding=ideal.timeline["source_binding"])
+    direction = derive_athlete_local_direction_reference(pose, ideal.spec, timeline, load_direction_reference_config(PROFILE_PATH))
+    report = evaluate_technique_rules(
+        pose, ideal.spec, timeline, load_technique_rules(CATALOGUE), direction_reference=direction["reference"], foot_length_m=ideal.foot)
+
+    def number(value: float | None) -> str:
+        return "" if value is None else f"{value:.4f}"
+
+    # The limits are kept too: a limit can move without a result moving with it.
+    return [dict(zip(COLUMNS, (
+        section["movement_id"], row["rule_id"], row["state"], row["reason"] or "", " ".join(f"{item:g}" for item in row["limits"] or []),
+        number(row["value"]), number(row["uncertainty"])), strict=True)) for section in report["sections"] for row in section["results"]]
+
+
+@pytest.mark.parametrize("step", [1, 2])
+def test_every_rule_result_of_the_made_form_is_unchanged(step: int) -> None:
+    with (FIXTURES / f"synthetic_rule_results_{60 // step}.csv").open(encoding="utf-8", newline="") as stream:
+        stored = list(csv.DictReader(stream))
+    rows = _rule_rows(Ideal(), step)
+    assert len(rows) == len(stored) == 502
+
+    def same(first: str, second: str) -> bool:
+        if not first or not second:
+            return first == second
+        return float(first) == pytest.approx(float(second), rel=1e-3, abs=1e-3)
+
+    changed = [(old, new) for old, new in zip(stored, rows, strict=True)
+               if any(old[key] != new[key] for key in COLUMNS[:5]) or not all(same(old[key], new[key]) for key in COLUMNS[5:])]
+    assert not changed, f"{len(changed)} results changed, the first: {changed[:3]}"
+
+
+def test_the_whole_workflow_runs_from_the_points_to_the_page(tmp_path: Path) -> None:
+    """All stages of the one command, with a short step in the second of three movements."""
+    ideal = Ideal()
+    points = ideal.points.copy()
+    ERRORS["AS-01"][1](ideal, points)
+    points = points[:ideal.segments["M03"]["end_frame"] + 1]
+    points = points + np.random.default_rng(0).normal(0.0, 0.001, points.shape)
+    summary_path = application.run_workflow(
+        profile_value=str(write_recording(tmp_path, points, ideal.foot)), process_video=False, requested_run_id="chain")
+    run = summary_path.parents[1]
+
+    def read(name: str) -> dict:
+        return json.loads((run / name).read_text(encoding="utf-8"))
+
+    assert read("run_state.json")["status"] == "completed"
+    report = read("json/technique_rules_report.json")
+    assert sum(len(section["results"]) for section in report["sections"]) == 502
+    assert {"movement_id": "M02", "error_group": "as_01", "rule_ids": ["AS-01"]} in report["candidate_groups"]
+    assert report["score"] is None and report["deductions"] == []
+    assert read("json/decision_evidence_events.json")["frame_count"] == len(points)
+    page = (run / "review" / "poomsae_scoring_review.html").read_text(encoding="utf-8")
+    assert "AS-01" in page and "RULE-M02-as_01" in page
+    for name in ("videos/poomsae_scoring_annotated.mp4", "videos/browser/cam_a_browser.mp4", "review/run_history.html", "csv/technique_rules.csv"):
+        assert (run / name).stat().st_size > 1000, name
+
+
+def main() -> None:
+    ideal = Ideal()
+    for step in (1, 2):
+        text = io.StringIO()
+        writer = csv.DictWriter(text, COLUMNS, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(_rule_rows(ideal, step))
+        target = FIXTURES / f"synthetic_rule_results_{60 // step}.csv"
+        target.write_text(text.getvalue(), encoding="utf-8", newline="\n")
+        print(target)
+
+
+if __name__ == "__main__":
+    main()

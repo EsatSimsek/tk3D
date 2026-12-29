@@ -1,0 +1,503 @@
+movement,rule,state,reason,limits,value,uncertainty
+READY,HZ-01,measured_only,not_as_bad_as_error_picture,0.9 2.7,1.2568,0.1631
+READY,HZ-02,measured_only,not_as_bad_as_error_picture,-45 50,1.7447,12.6205
+READY,HZ-03,measured_only,no_clear_deviation,160,166.4102,7.1251
+READY,HZ-04,measured_only,skeleton_has_no_surface_or_edge_points,,21.4568,3.0071
+READY,HZ-05,conforms,,45,1.1182,14.1570
+READY,HZ-06,measured_only,no_clear_deviation,35,8.4459,18.1954
+M01,G-02,boundary,,0,59.9323,97.1977
+M01,G-03,conforms,,0,36.9345,8.9675
+M01,G-05,conforms,,3,0.5833,0.1000
+M01,G-06,conforms,,45,1.7038,14.3823
+M01,G-11,measured_only,open_expert_decision,,0.2041,2.0000
+M01,G-12,measured_only,no_clear_deviation,15,-2.4825,23.0745
+M01,AS-01,measured_only,not_as_bad_as_error_picture,1.29 3.07,1.9540,0.4252
+M01,AS-02,measured_only,no_clear_deviation,-45 50,-0.2587,13.0783
+M01,AS-03,conforms,,30,0.5797,13.6161
+M01,AS-04,measured_only,no_clear_deviation,160,174.5575,7.0455
+M01,AS-05,measured_only,not_as_bad_as_error_picture,0.9,0.3244,0.5059
+M01,AS-06,measured_only,open_expert_decision,,0.3069,10.0247
+M01,AS-07,not_observable,not_visible_in_skeleton,,,
+M01,AM-01,measured_only,open_expert_decision,,44.4315,4.0000
+M01,AM-02,measured_only,open_expert_decision,,40.7822,4.0000
+M01,AM-03,measured_only,not_as_bad_as_error_picture,20 100,78.9309,35.9582
+M01,AM-04,measured_only,same_picture_as_another_rule,,170.1444,32.4182
+M01,AM-05,measured_only,not_as_bad_as_error_picture,-30 35,19.8473,76.4759
+M01,AM-06,deviation,,8,27.7589,13.6790
+M01,AM-07,measured_only,advisory_source,,86.3360,6.0000
+M01,SQ-02,conforms,,45,1.0426,12.8042
+M01,SQ-04,measured_only,advisory_source,,5.7954,3.0000
+M01,SQ-10,measured_only,no_clear_deviation,0.2,0.0000,0.1667
+M02,G-02,conforms,,0,40.0842,11.4508
+M02,G-03,conforms,,0,13.6671,5.0603
+M02,G-05,conforms,,3,0.3833,0.1000
+M02,G-06,conforms,,45,0.8603,14.2786
+M02,G-11,measured_only,open_expert_decision,,0.1916,2.0000
+M02,G-12,measured_only,no_clear_deviation,15,-2.7233,23.0481
+M02,AS-01,candidate,,1.29 3.07,0.7080,0.2103
+M02,AS-02,measured_only,no_clear_deviation,-45 50,0.3211,13.1320
+M02,AS-03,conforms,,30,2.6559,12.8167
+M02,AS-04,deviation,,160,146.1469,7.1342
+M02,AS-05,measured_only,not_as_bad_as_error_picture,0.9,0.3596,0.3083
+M02,AS-06,measured_only,open_expert_decision,,0.4197,10.0071
+M02,AS-07,not_observable,not_visible_in_skeleton,,,
+M02,JR-01,measured_only,indirect_measurement_only,,8.8481,4.0000
+M02,JR-02,measured_only,indirect_measurement_only,,57.7043,8.0000
+M02,JR-03,measured_only,no_clear_deviation,45,7.4107,32.0034
+M02,JR-04,measured_only,not_as_bad_as_error_picture,-15 105,69.1586,10.2143
+M02,JR-05,measured_only,not_as_bad_as_error_picture,-20 50,-2.6526,29.1209
+M02,JR-06,measured_only,not_as_bad_as_error_picture,35,10.2950,18.1060
+M02,JR-07,not_observable,not_visible_in_skeleton,,,
+M02,JR-08,measured_only,no_clear_deviation,8,-1.4854,9.7436
+M02,JR-09,measured_only,source_has_no_tolerance,,2.8501,5.0000
+M02,JR-10,conforms,,0,64.0708,12.0082
+M02,JR-12,measured_only,advisory_source,,0.4197,10.0071
+M02,SQ-02,conforms,,45,0.9936,12.4867
+M02,SQ-10,measured_only,no_clear_deviation,0.2,0.1167,0.1667
+M03,G-02,boundary,,0,58.7778,92.5586
+M03,G-03,conforms,,0,36.2689,18.9987
+M03,G-05,conforms,,3,0.5333,0.1000
+M03,G-06,conforms,,45,1.4992,14.3767
+M03,G-11,measured_only,open_expert_decision,,0.4109,2.0000
+M03,G-12,boundary,possible_deviation,15,39.7698,44.8504
+M03,AS-01,measured_only,not_as_bad_as_error_picture,1.29 3.07,1.8813,0.9552
+M03,AS-02,measured_only,no_clear_deviation,-45 50,-1.9022,14.1378
+M03,AS-03,conforms,,30,1.0494,12.6178
+M03,AS-04,measured_only,no_clear_deviation,160,175.0177,7.1113
+M03,AS-05,measured_only,not_as_bad_as_error_picture,0.9,0.4191,0.5314
+M03,AS-06,measured_only,open_expert_decision,,0.9402,10.0312
+M03,AS-07,not_observable,not_visible_in_skeleton,,,
+M03,AM-01,measured_only,open_expert_decision,,52.5197,4.0000
+M03,AM-02,measured_only,open_expert_decision,,38.6299,4.0000
+M03,AM-03,measured_only,not_as_bad_as_error_picture,20 100,79.2921,33.0234
+M03,AM-04,measured_only,same_picture_as_another_rule,,171.2118,31.0546
+M03,AM-05,measured_only,not_as_bad_as_error_picture,-30 35,19.6515,74.6884
+M03,AM-06,boundary,possible_deviation,8,25.9733,35.6943
+M03,AM-07,measured_only,advisory_source,,177.9630,7.6065
+M03,SQ-02,conforms,,45,1.8847,12.5471
+M03,SQ-10,measured_only,no_clear_deviation,0.2,-0.0167,0.1500
+M04,G-02,conforms,,0,39.3952,13.2918
+M04,G-03,conforms,,0,38.5895,5.0316
+M04,G-05,conforms,,3,0.3667,0.1000
+M04,G-06,conforms,,45,2.5143,14.4105
+M04,G-11,measured_only,open_expert_decision,,0.6345,2.0000
+M04,G-12,measured_only,no_clear_deviation,15,-0.5590,23.0418
+M04,AS-01,measured_only,not_as_bad_as_error_picture,1.29 3.07,2.0238,0.2110
+M04,AS-02,measured_only,no_clear_deviation,-45 50,2.3123,12.3545
+M04,AS-03,conforms,,30,-2.2146,12.3635
+M04,AS-04,measured_only,no_clear_deviation,160,174.1799,7.1060
+M04,AS-05,measured_only,not_as_bad_as_error_picture,0.9,0.4017,0.4947
+M04,AS-06,measured_only,open_expert_decision,,0.4746,10.0012
+M04,AS-07,not_observable,not_visible_in_skeleton,,,
+M04,JR-01,measured_only,indirect_measurement_only,,8.8215,4.0000
+M04,JR-02,measured_only,indirect_measurement_only,,56.7659,8.0000
+M04,JR-03,measured_only,no_clear_deviation,45,4.8357,28.0123
+M04,JR-04,measured_only,not_as_bad_as_error_picture,-15 105,69.0098,13.3050
+M04,JR-05,measured_only,not_as_bad_as_error_picture,-20 50,-5.0788,30.3667
+M04,JR-06,measured_only,not_as_bad_as_error_picture,35,8.4557,19.1985
+M04,JR-07,not_observable,not_visible_in_skeleton,,,
+M04,JR-08,measured_only,no_clear_deviation,8,-1.7367,11.2409
+M04,JR-09,measured_only,source_has_no_tolerance,,2.7096,5.0000
+M04,JR-10,conforms,,0,63.8824,17.9205
+M04,JR-12,measured_only,advisory_source,,0.4746,10.0012
+M04,SQ-02,conforms,,45,2.5282,12.9201
+M04,SQ-10,measured_only,no_clear_deviation,0.2,0.1167,0.1500
+M05,G-02,conforms,,0,59.7774,10.0226
+M05,G-03,conforms,,0,33.7337,5.0471
+M05,G-05,conforms,,3,0.4000,0.1000
+M05,G-06,conforms,,45,3.1780,14.1394
+M05,G-11,measured_only,open_expert_decision,,0.3567,2.0000
+M05,G-12,measured_only,no_clear_deviation,15,-1.3084,23.3364
+M05,AG-01,candidate,,4 4.5,2.7615,0.2115
+M05,AG-02,measured_only,no_clear_deviation,-45 50,2.7777,12.7522
+M05,AG-03,conforms,,30,-1.2460,12.7052
+M05,AG-04,conforms,,5,0.1022,3.0315
+M05,AG-05,measured_only,not_as_bad_as_error_picture,0.1 1.5,0.7513,0.5093
+M05,AG-06,measured_only,not_as_bad_as_error_picture,-30 25,0.1003,5.0301
+M05,AG-07,not_observable,not_visible_in_skeleton,,,
+M05,AG-08,measured_only,open_expert_decision,,14.4731,6.0078
+M05,AG-09,measured_only,no_clear_deviation,160,175.8243,7.0847
+M05,AG-10,measured_only,open_expert_decision,,0.3483,10.0026
+M05,AM-01,measured_only,open_expert_decision,,9.5649,4.0000
+M05,AM-02,measured_only,open_expert_decision,,51.2567,4.0000
+M05,AM-03,measured_only,not_as_bad_as_error_picture,20 100,78.1319,8.0170
+M05,AM-04,measured_only,same_picture_as_another_rule,,171.9673,18.0318
+M05,AM-05,measured_only,not_as_bad_as_error_picture,-30 35,24.8500,16.3370
+M05,AM-06,measured_only,no_clear_deviation,8,-1.8413,10.2647
+M05,AM-07,measured_only,advisory_source,,20.2383,26.2344
+M05,AM-08,measured_only,advisory_source,,0.3483,10.0026
+M05,SQ-02,conforms,,45,2.9578,12.4897
+M05,SQ-05,measured_only,advisory_source,,3.1883,5.0000
+M05,SQ-10,measured_only,no_clear_deviation,0.2,-0.0500,0.1667
+M06,G-02,conforms,,0,38.2481,12.9478
+M06,G-03,conforms,,0,62.4736,5.0169
+M06,G-05,conforms,,3,0.3667,0.1000
+M06,G-06,conforms,,45,1.3500,14.3254
+M06,G-11,measured_only,open_expert_decision,,0.2415,2.0000
+M06,G-12,measured_only,no_clear_deviation,15,-1.9618,23.1736
+M06,AG-01,conforms,,4 4.5,4.2461,0.2175
+M06,AG-02,measured_only,no_clear_deviation,-45 50,0.9311,12.5163
+M06,AG-03,conforms,,30,-1.4404,12.5920
+M06,AG-04,conforms,,5,-0.0158,3.0069
+M06,AG-05,measured_only,not_as_bad_as_error_picture,0.1 1.5,0.7277,0.7182
+M06,AG-06,measured_only,not_as_bad_as_error_picture,-30 25,-0.4094,5.0259
+M06,AG-07,not_observable,not_visible_in_skeleton,,,
+M06,AG-08,measured_only,open_expert_decision,,-14.5695,6.0138
+M06,AG-09,measured_only,no_clear_deviation,160,175.2574,7.0862
+M06,AG-10,measured_only,open_expert_decision,,0.9819,10.1052
+M06,JR-01,measured_only,indirect_measurement_only,,8.8284,4.0000
+M06,JR-02,measured_only,indirect_measurement_only,,56.5127,8.0000
+M06,JR-03,measured_only,no_clear_deviation,45,6.9872,27.2832
+M06,JR-04,measured_only,not_as_bad_as_error_picture,-15 105,68.8118,13.0634
+M06,JR-05,measured_only,not_as_bad_as_error_picture,-20 50,-3.3606,29.9295
+M06,JR-06,measured_only,not_as_bad_as_error_picture,35,6.1000,18.5747
+M06,JR-07,not_observable,not_visible_in_skeleton,,,
+M06,JR-08,measured_only,no_clear_deviation,8,-1.7875,11.1938
+M06,JR-09,measured_only,source_has_no_tolerance,,2.9986,5.0000
+M06,JR-11,conforms,,0,62.8504,17.3408
+M06,JR-13,measured_only,advisory_source,,1.3346,6.3361
+M06,SQ-02,conforms,,45,1.0547,12.3752
+M06,SQ-03,conforms,,15,1.0903,5.0000
+M07,G-02,conforms,,0,54.9814,10.0068
+M07,G-03,conforms,,0,37.6017,5.0334
+M07,G-05,conforms,,3,0.5500,0.1000
+M07,G-06,conforms,,45,4.7881,14.6589
+M07,G-11,measured_only,open_expert_decision,,0.3530,2.0000
+M07,G-12,measured_only,no_clear_deviation,15,-3.1342,23.0081
+M07,AS-01,measured_only,not_as_bad_as_error_picture,1.29 3.07,2.0227,0.2164
+M07,AS-02,measured_only,no_clear_deviation,-45 50,-1.6366,12.7293
+M07,AS-03,conforms,,30,1.9637,13.8501
+M07,AS-04,measured_only,no_clear_deviation,160,174.7254,7.1410
+M07,AS-05,measured_only,not_as_bad_as_error_picture,0.9,0.4146,0.5063
+M07,AS-06,measured_only,open_expert_decision,,0.6464,10.0142
+M07,AS-07,not_observable,not_visible_in_skeleton,,,
+M07,MA-01,measured_only,source_has_no_tolerance,,-47.2733,4.0000
+M07,MA-02,measured_only,source_has_no_tolerance,,-66.0609,4.0892
+M07,MA-03,measured_only,no_clear_deviation,-20 50,-5.5853,20.5485
+M07,MA-04,measured_only,not_as_bad_as_error_picture,75 120,91.9809,8.0054
+M07,MA-05,boundary,allowance_wider_than_the_accepted_range,90 120,100.1610,18.4308
+M07,MA-06,measured_only,limit_beyond_body_reach,,9.1308,18.1591
+M07,MA-07,conforms,,0,-12.7001,4.0527
+M07,MA-08,measured_only,no_clear_deviation,8,-2.6264,10.8887
+M07,MA-09,measured_only,advisory_source,,90.5029,6.4505
+M07,SQ-02,conforms,,45,3.1920,13.3760
+M07,SQ-06,measured_only,advisory_source,,3.5789,5.0000
+M07,SQ-10,measured_only,no_clear_deviation,0.2,-0.0333,0.1667
+M08,G-02,conforms,,0,39.9371,14.2811
+M08,G-03,conforms,,0,37.6032,5.0466
+M08,G-05,conforms,,3,0.4333,0.1000
+M08,G-06,conforms,,45,1.4285,14.0404
+M08,G-11,measured_only,open_expert_decision,,0.3655,2.0000
+M08,G-12,measured_only,no_clear_deviation,15,-3.9415,24.8611
+M08,AS-01,measured_only,not_as_bad_as_error_picture,1.29 3.07,2.0170,0.2150
+M08,AS-02,measured_only,no_clear_deviation,-45 50,-0.0386,12.9913
+M08,AS-03,conforms,,30,-1.8230,13.4719
+M08,AS-04,measured_only,no_clear_deviation,160,173.6011,7.1715
+M08,AS-05,measured_only,not_as_bad_as_error_picture,0.9,0.4040,0.5029
+M08,AS-06,measured_only,open_expert_decision,,0.5677,10.1293
+M08,AS-07,not_observable,not_visible_in_skeleton,,,
+M08,JR-01,measured_only,indirect_measurement_only,,9.2755,4.0000
+M08,JR-02,measured_only,indirect_measurement_only,,60.9206,8.0000
+M08,JR-03,measured_only,no_clear_deviation,45,3.2066,29.3776
+M08,JR-04,measured_only,not_as_bad_as_error_picture,-15 105,68.2279,13.2214
+M08,JR-05,measured_only,not_as_bad_as_error_picture,-20 50,-2.3930,29.9352
+M08,JR-06,measured_only,not_as_bad_as_error_picture,35,2.1546,18.1159
+M08,JR-07,not_observable,not_visible_in_skeleton,,,
+M08,JR-08,measured_only,no_clear_deviation,8,-1.2817,10.9839
+M08,JR-09,measured_only,source_has_no_tolerance,,1.3496,5.0000
+M08,JR-11,conforms,,0,63.0494,17.9813
+M08,JR-13,measured_only,advisory_source,,0.1533,7.0540
+M08,SQ-02,conforms,,45,1.1427,12.5273
+M08,SQ-10,measured_only,no_clear_deviation,0.2,0.1167,0.1667
+M09,G-02,conforms,,0,55.3527,10.5204
+M09,G-03,conforms,,0,36.4426,19.2140
+M09,G-05,conforms,,3,0.7500,0.1000
+M09,G-06,conforms,,45,3.5119,14.0394
+M09,G-11,measured_only,open_expert_decision,,0.4361,2.0000
+M09,G-12,measured_only,no_clear_deviation,15,-6.8037,23.1763
+M09,AS-01,measured_only,not_as_bad_as_error_picture,1.29 3.07,1.8959,0.9962
+M09,AS-02,measured_only,no_clear_deviation,-45 50,0.4879,13.7706
+M09,AS-03,conforms,,30,0.4488,12.8046
+M09,AS-04,measured_only,no_clear_deviation,160,175.0526,7.0888
+M09,AS-05,measured_only,not_as_bad_as_error_picture,0.9,0.3514,0.5452
+M09,AS-06,measured_only,open_expert_decision,,0.9129,10.0038
+M09,AS-07,not_observable,not_visible_in_skeleton,,,
+M09,MA-01,measured_only,source_has_no_tolerance,,-13.6273,4.0000
+M09,MA-02,measured_only,source_has_no_tolerance,,-15.8388,5.2224
+M09,MA-03,measured_only,no_clear_deviation,-20 50,-4.7771,56.4099
+M09,MA-04,measured_only,not_as_bad_as_error_picture,75 120,92.4754,8.0064
+M09,MA-05,boundary,allowance_wider_than_the_accepted_range,90 120,100.0538,48.5099
+M09,MA-06,measured_only,limit_beyond_body_reach,,7.9991,18.2249
+M09,MA-07,conforms,,0,-12.4797,11.4656
+M09,MA-08,boundary,possible_deviation,8,25.5664,36.7309
+M09,MA-09,measured_only,advisory_source,,178.8455,6.0000
+M09,SQ-02,conforms,,45,2.2847,13.2918
+M09,SQ-10,measured_only,no_clear_deviation,0.2,-0.0167,0.1500
+M10,G-02,conforms,,0,40.0424,11.7760
+M10,G-03,conforms,,0,37.9742,5.0274
+M10,G-05,conforms,,3,0.4667,0.1000
+M10,G-06,conforms,,45,1.6474,14.1345
+M10,G-11,measured_only,open_expert_decision,,0.1835,2.0000
+M10,G-12,measured_only,no_clear_deviation,15,-2.6810,23.0615
+M10,AS-01,measured_only,not_as_bad_as_error_picture,1.29 3.07,1.9544,0.2221
+M10,AS-02,measured_only,no_clear_deviation,-45 50,-0.5373,14.1849
+M10,AS-03,conforms,,30,0.2469,13.4483
+M10,AS-04,measured_only,no_clear_deviation,160,173.8551,7.1508
+M10,AS-05,measured_only,not_as_bad_as_error_picture,0.9,0.4216,0.4942
+M10,AS-06,measured_only,open_expert_decision,,0.0874,10.0069
+M10,AS-07,not_observable,not_visible_in_skeleton,,,
+M10,JR-01,measured_only,indirect_measurement_only,,9.4405,4.0000
+M10,JR-02,measured_only,indirect_measurement_only,,59.5048,8.0000
+M10,JR-03,measured_only,no_clear_deviation,45,2.3555,27.3900
+M10,JR-04,measured_only,not_as_bad_as_error_picture,-15 105,68.5905,10.0211
+M10,JR-05,measured_only,not_as_bad_as_error_picture,-20 50,-5.1100,29.0038
+M10,JR-06,measured_only,not_as_bad_as_error_picture,35,3.5270,18.0827
+M10,JR-07,not_observable,not_visible_in_skeleton,,,
+M10,JR-08,measured_only,no_clear_deviation,8,-2.6829,9.7252
+M10,JR-09,measured_only,source_has_no_tolerance,,0.7049,5.0000
+M10,JR-11,conforms,,0,64.3706,11.2695
+M10,JR-13,measured_only,advisory_source,,0.0074,6.6986
+M10,SQ-02,conforms,,45,0.9958,12.4883
+M10,SQ-10,measured_only,no_clear_deviation,0.2,0.1167,0.1667
+M11,G-02,conforms,,0,59.6014,10.0696
+M11,G-03,conforms,,0,61.8747,5.0176
+M11,G-05,conforms,,3,0.5167,0.1000
+M11,G-06,conforms,,45,2.2382,14.0823
+M11,G-11,measured_only,open_expert_decision,,0.2468,2.0000
+M11,G-12,measured_only,no_clear_deviation,15,-3.9374,23.0853
+M11,AG-01,conforms,,4 4.5,4.2793,0.2164
+M11,AG-02,measured_only,no_clear_deviation,-45 50,-1.1290,12.9320
+M11,AG-03,conforms,,30,2.5132,12.6492
+M11,AG-04,conforms,,5,0.3388,3.0579
+M11,AG-05,measured_only,not_as_bad_as_error_picture,0.1 1.5,0.7707,0.7228
+M11,AG-06,measured_only,not_as_bad_as_error_picture,-30 25,-0.3791,5.0112
+M11,AG-07,not_observable,not_visible_in_skeleton,,,
+M11,AG-08,measured_only,open_expert_decision,,-15.8856,6.0624
+M11,AG-09,measured_only,no_clear_deviation,160,177.2053,7.0636
+M11,AG-10,measured_only,open_expert_decision,,0.8050,10.0293
+M11,AM-01,measured_only,open_expert_decision,,9.1951,4.0000
+M11,AM-02,measured_only,open_expert_decision,,51.3517,4.0000
+M11,AM-03,measured_only,not_as_bad_as_error_picture,20 100,78.5864,8.0387
+M11,AM-04,measured_only,same_picture_as_another_rule,,172.0812,18.1109
+M11,AM-05,measured_only,not_as_bad_as_error_picture,-30 35,25.2267,16.6682
+M11,AM-06,measured_only,no_clear_deviation,8,-2.0006,10.6164
+M11,AM-07,measured_only,advisory_source,,6.2001,20.8758
+M11,AM-08,measured_only,advisory_source,,0.8050,10.0293
+M11,SQ-02,conforms,,45,1.6092,12.5417
+M11,SQ-05,measured_only,advisory_source,,3.7101,5.0000
+M11,SQ-10,measured_only,no_clear_deviation,0.2,-0.0500,0.1667
+M12,G-02,conforms,,0,39.3754,13.7881
+M12,G-03,conforms,,0,62.1509,5.0123
+M12,G-05,conforms,,3,0.3833,0.1000
+M12,G-06,conforms,,45,1.8510,15.0105
+M12,G-11,measured_only,open_expert_decision,,0.2340,2.0000
+M12,G-12,measured_only,no_clear_deviation,15,-2.5600,23.0776
+M12,AG-01,conforms,,4 4.5,4.2509,0.2446
+M12,AG-02,measured_only,no_clear_deviation,-45 50,-0.0860,13.7455
+M12,AG-03,conforms,,30,2.0734,13.8604
+M12,AG-04,conforms,,5,0.3350,3.0055
+M12,AG-05,measured_only,not_as_bad_as_error_picture,0.1 1.5,0.7731,0.7257
+M12,AG-06,measured_only,not_as_bad_as_error_picture,-30 25,0.1331,5.0025
+M12,AG-07,not_observable,not_visible_in_skeleton,,,
+M12,AG-08,measured_only,open_expert_decision,,-14.7328,6.0079
+M12,AG-09,measured_only,no_clear_deviation,160,176.2195,7.0943
+M12,AG-10,measured_only,open_expert_decision,,0.6651,10.0031
+M12,JR-01,measured_only,indirect_measurement_only,,9.2235,4.0000
+M12,JR-02,measured_only,indirect_measurement_only,,56.3539,8.0000
+M12,JR-03,measured_only,no_clear_deviation,45,3.6700,28.0626
+M12,JR-04,measured_only,not_as_bad_as_error_picture,-15 105,68.6347,13.4480
+M12,JR-05,measured_only,not_as_bad_as_error_picture,-20 50,-5.0169,30.2752
+M12,JR-06,measured_only,not_as_bad_as_error_picture,35,7.7730,18.4953
+M12,JR-07,not_observable,not_visible_in_skeleton,,,
+M12,JR-08,measured_only,no_clear_deviation,8,-1.8123,11.0927
+M12,JR-09,measured_only,source_has_no_tolerance,,2.1122,5.0000
+M12,JR-11,conforms,,0,63.7673,18.2110
+M12,JR-13,measured_only,advisory_source,,1.3648,6.2147
+M12,SQ-02,conforms,,45,1.7837,12.9865
+M12,SQ-03,candidate,,15,50.2204,5.0000
+M13,G-02,conforms,,0,52.4635,10.0094
+M13,G-03,conforms,,0,38.0788,5.0068
+M13,G-05,conforms,,3,0.5167,0.1000
+M13,G-06,conforms,,45,1.5798,14.0944
+M13,G-11,measured_only,open_expert_decision,,0.2589,2.0000
+M13,G-12,measured_only,no_clear_deviation,15,-2.1865,23.4316
+M13,AS-01,measured_only,not_as_bad_as_error_picture,1.29 3.07,1.9820,0.2145
+M13,AS-02,measured_only,no_clear_deviation,-45 50,2.0864,13.3188
+M13,AS-03,conforms,,30,0.4250,12.4972
+M13,AS-04,measured_only,no_clear_deviation,160,173.8987,7.0715
+M13,AS-05,measured_only,not_as_bad_as_error_picture,0.9,0.3620,0.4917
+M13,AS-06,measured_only,open_expert_decision,,0.1241,10.0045
+M13,AS-07,not_observable,not_visible_in_skeleton,,,
+M13,EM-01,measured_only,source_has_no_tolerance,,70.4142,8.0000
+M13,EM-02,measured_only,source_has_no_tolerance,,-0.9390,8.0000
+M13,EM-03,measured_only,not_as_bad_as_error_picture,25,13.1621,4.0318
+M13,EM-04,measured_only,not_as_bad_as_error_picture,-10 30,6.6161,8.0436
+M13,EM-05,measured_only,not_as_bad_as_error_picture,-30 20,-0.2000,11.4266
+M13,EM-06,measured_only,no_clear_deviation,8,-1.8287,10.3263
+M13,EM-07,measured_only,advisory_source,,55.3002,4.0000
+M13,EM-08,measured_only,advisory_source,,12.9450,5.0440
+M13,SQ-02,conforms,,45,1.6920,12.3006
+M13,SQ-06,measured_only,advisory_source,,3.4077,5.0000
+M13,SQ-10,measured_only,no_clear_deviation,0.2,-0.0333,0.1667
+M14,G-02,conforms,,0,39.5396,13.7364
+M14,G-03,conforms,,0,37.8947,5.0290
+M14,G-05,conforms,,3,0.4167,0.1000
+M14,G-06,conforms,,45,1.8379,14.1419
+M14,G-11,measured_only,open_expert_decision,,0.4168,2.0000
+M14,G-12,measured_only,no_clear_deviation,15,-3.5776,23.0494
+M14,AS-01,measured_only,not_as_bad_as_error_picture,1.29 3.07,2.0067,0.2110
+M14,AS-02,measured_only,no_clear_deviation,-45 50,-0.0377,12.4259
+M14,AS-03,conforms,,30,1.6676,12.8339
+M14,AS-04,measured_only,no_clear_deviation,160,174.4109,7.0456
+M14,AS-05,measured_only,not_as_bad_as_error_picture,0.9,0.4082,0.4922
+M14,AS-06,measured_only,open_expert_decision,,0.2581,10.0313
+M14,AS-07,not_observable,not_visible_in_skeleton,,,
+M14,JR-01,measured_only,indirect_measurement_only,,9.4486,4.0000
+M14,JR-02,measured_only,indirect_measurement_only,,57.3633,8.0000
+M14,JR-03,measured_only,no_clear_deviation,45,6.9418,32.4409
+M14,JR-04,measured_only,not_as_bad_as_error_picture,-15 105,68.8874,12.9406
+M14,JR-05,measured_only,not_as_bad_as_error_picture,-20 50,-3.5573,30.2404
+M14,JR-06,measured_only,not_as_bad_as_error_picture,35,3.5126,18.5201
+M14,JR-07,not_observable,not_visible_in_skeleton,,,
+M14,JR-08,measured_only,no_clear_deviation,8,-1.6793,11.2616
+M14,JR-09,measured_only,source_has_no_tolerance,,0.7340,5.0000
+M14,JR-10,conforms,,0,63.2149,18.0946
+M14,JR-12,measured_only,advisory_source,,0.2581,10.0313
+M14,AC-01,measured_only,source_has_no_tolerance,,22.8159,8.0000
+M14,AC-02,boundary,possible_error,155,149.1662,13.0000
+M14,AC-03,measured_only,source_has_no_tolerance,,17.9075,5.0000
+M14,AC-04,measured_only,not_as_bad_as_error_picture,120,169.1450,22.0000
+M14,AC-05,measured_only,open_expert_decision,,-0.8637,2.0000
+M14,AC-06,measured_only,not_as_bad_as_error_picture,160,169.0482,13.0000
+M14,AC-07,deviation,,90,148.2685,11.0000
+M14,AC-08,measured_only,open_expert_decision,,-4.5024,4.0000
+M14,AC-09,conforms,,0,37.8947,5.0290
+M14,AC-10,measured_only,open_expert_decision,,0.5363,2.0000
+M14,AC-11,measured_only,no_clear_deviation,30,0.0860,4.0000
+M14,AC-12,measured_only,open_expert_decision,,0.0833,8.0000
+M14,SQ-02,conforms,,45,1.0353,12.8508
+M15,G-02,boundary,,0,51.9644,54.2356
+M15,G-03,conforms,,0,35.7692,19.1049
+M15,G-05,conforms,,3,0.6833,0.1000
+M15,G-06,conforms,,45,1.7476,14.0931
+M15,G-11,measured_only,open_expert_decision,,0.3934,2.0000
+M15,G-12,measured_only,no_clear_deviation,15,-1.0721,23.2489
+M15,AS-01,measured_only,not_as_bad_as_error_picture,1.29 3.07,1.8972,0.9853
+M15,AS-02,measured_only,no_clear_deviation,-45 50,-0.9955,13.8474
+M15,AS-03,conforms,,30,0.4857,13.2743
+M15,AS-04,measured_only,no_clear_deviation,160,174.2355,7.1582
+M15,AS-05,measured_only,not_as_bad_as_error_picture,0.9,0.3902,0.5157
+M15,AS-06,measured_only,open_expert_decision,,0.8837,10.0196
+M15,AS-07,not_observable,not_visible_in_skeleton,,,
+M15,EM-01,not_measurable,insufficient_valid_landmarks_or_anchors,,,
+M15,EM-02,not_measurable,insufficient_valid_landmarks_or_anchors,,,
+M15,EM-03,measured_only,not_as_bad_as_error_picture,25,13.6860,12.6741
+M15,EM-04,measured_only,not_as_bad_as_error_picture,-10 30,7.3302,52.2128
+M15,EM-05,measured_only,not_as_bad_as_error_picture,-30 20,0.1155,34.5586
+M15,EM-06,boundary,possible_deviation,8,25.5509,36.0367
+M15,EM-07,not_measurable,insufficient_valid_landmarks_or_anchors,,,
+M15,EM-08,measured_only,advisory_source,,11.0234,5.4533
+M15,SQ-02,conforms,,45,1.3375,12.4230
+M15,SQ-10,measured_only,no_clear_deviation,0.2,-0.0167,0.1500
+M16,G-02,conforms,,0,40.5546,13.6543
+M16,G-03,conforms,,0,38.4737,5.2119
+M16,G-05,conforms,,3,0.4333,0.1000
+M16,G-06,conforms,,45,0.7249,14.0227
+M16,G-11,measured_only,open_expert_decision,,0.9305,2.0000
+M16,G-12,measured_only,no_clear_deviation,15,0.5364,23.1464
+M16,AS-01,measured_only,not_as_bad_as_error_picture,1.29 3.07,2.0097,0.2142
+M16,AS-02,measured_only,no_clear_deviation,-45 50,1.1877,12.8210
+M16,AS-03,conforms,,30,-0.9689,13.2061
+M16,AS-04,measured_only,no_clear_deviation,160,173.7716,7.0300
+M16,AS-05,measured_only,not_as_bad_as_error_picture,0.9,0.3818,0.4950
+M16,AS-06,measured_only,open_expert_decision,,0.3707,10.0450
+M16,AS-07,not_observable,not_visible_in_skeleton,,,
+M16,JR-01,measured_only,indirect_measurement_only,,10.0647,4.0000
+M16,JR-02,measured_only,indirect_measurement_only,,57.3655,8.0000
+M16,JR-03,measured_only,no_clear_deviation,45,6.0620,28.5416
+M16,JR-04,measured_only,not_as_bad_as_error_picture,-15 105,68.6259,12.8533
+M16,JR-05,measured_only,not_as_bad_as_error_picture,-20 50,-4.8046,30.3631
+M16,JR-06,measured_only,not_as_bad_as_error_picture,35,7.9945,18.0994
+M16,JR-07,not_observable,not_visible_in_skeleton,,,
+M16,JR-08,measured_only,no_clear_deviation,8,-1.4096,11.3215
+M16,JR-09,measured_only,source_has_no_tolerance,,0.9836,5.0000
+M16,JR-10,conforms,,0,63.9507,18.7261
+M16,JR-12,measured_only,advisory_source,,0.3707,10.0450
+M16,AC-01,measured_only,source_has_no_tolerance,,22.2916,8.0000
+M16,AC-02,measured_only,not_as_bad_as_error_picture,155,177.8868,13.0000
+M16,AC-03,measured_only,source_has_no_tolerance,,17.7872,5.0000
+M16,AC-04,measured_only,not_as_bad_as_error_picture,120,146.1387,22.0000
+M16,AC-05,measured_only,open_expert_decision,,-0.3954,2.0000
+M16,AC-06,measured_only,not_as_bad_as_error_picture,160,168.6749,13.0000
+M16,AC-07,measured_only,no_clear_deviation,90,62.4258,11.0000
+M16,AC-08,measured_only,open_expert_decision,,-4.1844,4.0000
+M16,AC-09,conforms,,0,38.4737,5.2119
+M16,AC-10,measured_only,open_expert_decision,,0.7820,2.0000
+M16,AC-11,measured_only,no_clear_deviation,30,0.5642,4.0000
+M16,AC-12,measured_only,open_expert_decision,,41.7383,8.0000
+M16,SQ-02,conforms,,45,1.0584,12.4002
+M17,G-02,conforms,,0,59.9052,10.1383
+M17,G-03,conforms,,0,62.1362,5.0112
+M17,G-05,conforms,,3,0.5333,0.1000
+M17,G-06,conforms,,45,1.3880,14.1309
+M17,G-11,measured_only,open_expert_decision,,0.2165,2.0000
+M17,G-12,measured_only,no_clear_deviation,15,-2.1933,23.4167
+M17,AG-01,conforms,,4 4.5,4.2538,0.2292
+M17,AG-02,measured_only,no_clear_deviation,-45 50,0.9707,12.7497
+M17,AG-03,conforms,,30,-1.9733,13.1527
+M17,AG-04,conforms,,5,0.7226,3.0233
+M17,AG-05,measured_only,not_as_bad_as_error_picture,0.1 1.5,0.7220,0.7219
+M17,AG-06,measured_only,not_as_bad_as_error_picture,-30 25,0.3843,5.0078
+M17,AG-07,not_observable,not_visible_in_skeleton,,,
+M17,AG-08,measured_only,open_expert_decision,,-14.3302,6.0455
+M17,AG-09,measured_only,no_clear_deviation,160,176.5118,7.0423
+M17,AG-10,measured_only,open_expert_decision,,0.2349,10.0022
+M17,AM-01,measured_only,open_expert_decision,,9.4379,4.0000
+M17,AM-02,measured_only,open_expert_decision,,50.9222,4.0000
+M17,AM-03,measured_only,not_as_bad_as_error_picture,20 100,77.7929,8.0315
+M17,AM-04,measured_only,same_picture_as_another_rule,,172.7631,18.0238
+M17,AM-05,measured_only,not_as_bad_as_error_picture,-30 35,24.4205,16.5305
+M17,AM-06,measured_only,no_clear_deviation,8,-2.6083,10.8914
+M17,AM-07,measured_only,advisory_source,,0.4060,38.7758
+M17,AM-08,measured_only,advisory_source,,0.2349,10.0022
+M17,SQ-02,conforms,,45,1.5038,12.4802
+M17,SQ-05,measured_only,advisory_source,,3.7527,5.0000
+M17,SQ-10,measured_only,no_clear_deviation,0.2,-0.0500,0.1500
+M18,G-02,conforms,,0,39.3239,14.2463
+M18,G-03,conforms,,0,62.4431,5.0234
+M18,G-04,not_observable,needs_audio,,,
+M18,G-06,conforms,,45,2.5041,14.3217
+M18,G-11,measured_only,open_expert_decision,,0.9715,2.0000
+M18,G-12,measured_only,no_clear_deviation,15,-1.0817,23.1814
+M18,AG-01,conforms,,4 4.5,4.2599,0.2243
+M18,AG-02,measured_only,no_clear_deviation,-45 50,-0.5096,12.9987
+M18,AG-03,conforms,,30,0.1409,12.9913
+M18,AG-04,conforms,,5,-0.7781,3.1542
+M18,AG-05,measured_only,not_as_bad_as_error_picture,0.1 1.5,0.7812,0.7268
+M18,AG-06,measured_only,not_as_bad_as_error_picture,-30 25,0.1530,5.0032
+M18,AG-07,not_observable,not_visible_in_skeleton,,,
+M18,AG-08,measured_only,open_expert_decision,,-14.4036,6.0237
+M18,AG-09,measured_only,no_clear_deviation,160,177.1694,7.0811
+M18,AG-10,measured_only,open_expert_decision,,1.0668,10.1336
+M18,JR-01,measured_only,indirect_measurement_only,,8.8834,4.0000
+M18,JR-02,measured_only,indirect_measurement_only,,57.2152,8.0000
+M18,JR-03,measured_only,no_clear_deviation,45,7.7632,29.5094
+M18,JR-04,measured_only,not_as_bad_as_error_picture,-15 105,69.1144,13.5700
+M18,JR-05,measured_only,not_as_bad_as_error_picture,-20 50,-2.8250,30.0604
+M18,JR-06,measured_only,not_as_bad_as_error_picture,35,4.4182,19.1063
+M18,JR-07,not_observable,not_visible_in_skeleton,,,
+M18,JR-08,measured_only,no_clear_deviation,8,-2.1347,11.3379
+M18,JR-09,measured_only,source_has_no_tolerance,,3.5617,5.0000
+M18,JR-10,conforms,,0,63.3383,17.6848
+M18,JR-12,measured_only,advisory_source,,1.0668,10.1336
+M18,SQ-02,conforms,,45,1.5366,13.1167
+M18,SQ-07,not_observable,needs_audio,,,
+M18,SQ-10,measured_only,no_clear_deviation,0.2,0.1167,0.1667
+PERFORMANCE,G-01,not_observable,covered_by_other_rules,,,
+PERFORMANCE,G-07,not_observable,needs_audio,,,
+PERFORMANCE,G-08,not_observable,needs_human_review,,,
+PERFORMANCE,G-09,conforms,,90,20.0333,0.2000
+PERFORMANCE,G-10,not_observable,needs_court_boundary,,,
+PERFORMANCE,SQ-01,not_observable,covered_by_other_rules,,,
+PERFORMANCE,SQ-08,not_observable,needs_human_review,,,
+PERFORMANCE,SQ-09,not_observable,informational_only,,,

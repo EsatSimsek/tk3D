@@ -1086,6 +1086,14 @@ git diff --check
 Write-Host "Pytest geçici dizini: $((Resolve-Path $testRoot).Path)"
 ```
 
+`tests\test_scoring_chain.py` yapay bir sporcunun 502 kural sonucunu saklanan iki dosyayla (60 ve 30 kare)
+karşılaştırır. Bir kuralı ya da hareket bulmayı bilerek değiştirdiyseniz dosyaları yeniden yazın ve farkı
+Git'te okuyun. Bu, gerçek kayıttaki 502 satıra bakmanın yerine geçmez:
+
+```powershell
+.\.venv312\Scripts\python.exe -m tests.test_scoring_chain
+```
+
 Git'e video, SVO2, model, sanal ortam veya `outputs/` içeriği eklemeyin.
 
 ## 9. Sık karşılaşılan sorunlar

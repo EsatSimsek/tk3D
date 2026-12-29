@@ -276,6 +276,64 @@ def test_each_form_error_is_found_from_the_points_on(ideal: Ideal, catalogue: di
         assert rows["M02", "SQ-02"]["state"] == "conforms" and rows["READY", "HZ-05"]["state"] == "conforms"
 
 
+# A hand or a direction exchanged for a moment is no mistake an athlete makes, and the finder then
+# ends the movement outside that moment. ``WRONG_MOVEMENTS`` makes these errors from the start.
+ONLY_FROM_THE_START = {"JR-10", "JR-11", "SQ-02"}
+
+
+def _packed_errors() -> list[dict[str, str]]:
+    """Every error, spread over few forms: at most one in a movement, and none beside the ready stance's."""
+    forms: list[dict[str, str]] = []
+    for rule_id, (movement, _edit) in ERRORS.items():
+        if rule_id in ONLY_FROM_THE_START:
+            continue
+        beside = {"READY": "M01", "M01": "READY"}.get(movement)
+        form = next((item for item in forms if movement not in item and beside not in item), None)
+        if form is None:
+            forms.append(form := {})
+        form[movement] = rule_id
+    return forms
+
+
+def _eased(before: np.ndarray, after: np.ndarray, frames: int = 8) -> np.ndarray:
+    """The same edit, but reached and left within some frames instead of from one to the next.
+
+    The finder may end the movement a little earlier or later than the edit assumed. At a jump the
+    reading window would then hold two poses.
+    """
+    edited = np.flatnonzero(np.any(np.abs(after - before) > 1e-9, axis=(1, 2)))
+    result = after.copy()
+    for frame in range(len(before)):
+        nearest = edited[np.argmin(np.abs(edited - frame))]
+        distance = abs(int(nearest) - frame)
+        if 0 < distance < frames:
+            weight = 0.5 + 0.5 * np.cos(np.pi * distance / frames)
+            result[frame] = before[frame] + weight * (after[nearest] - before[nearest])
+    return result
+
+
+@pytest.mark.parametrize("form", _packed_errors(), ids=lambda form: "+".join(form.values()))
+def test_every_error_is_found_when_the_movements_are_found_with_it(ideal: Ideal, catalogue: dict, form: dict[str, str]) -> None:
+    """The tests above put the error in after the movements were found; here it comes first."""
+    points = ideal.points.copy()
+    for movement, rule_id in form.items():
+        edited = points.copy()
+        ERRORS[rule_id][1](ideal, edited)
+        points = _eased(points, edited)
+    shape = points.shape[:2]
+    pose = {"keypoints_3d_world": points, "sample_fps": ideal.fps, "reliability_valid_mask": np.ones(shape, dtype=bool),
+            "used_cameras": np.full(shape, 2), "reprojection_error": np.ones(shape)}
+    segmentation, _ = build_automatic_segmentation_diagnostics(pose, ideal.spec)
+    timeline = build_segmentation_timeline(
+        segmentation, ideal.spec, timeline_id="packed", source_binding=ideal.timeline["source_binding"])
+    direction = derive_athlete_local_direction_reference(pose, ideal.spec, timeline, load_direction_reference_config(PROFILE_PATH))
+    report = evaluate_technique_rules(
+        pose, ideal.spec, timeline, catalogue, direction_reference=direction["reference"], foot_length_m=ideal.foot)
+    states = {(section["movement_id"], item["rule_id"]): item["state"] for section in report["sections"] for item in section["results"]}
+    assert {rule_id: states[movement, rule_id] for movement, rule_id in form.items()
+            if states[movement, rule_id] not in {"candidate", DEVIATION}} == {}
+
+
 # The athlete does the movement itself wrongly from the start; the finder has to place it all the same.
 WRONG_MOVEMENTS: dict[str, tuple[Scenario, str, str, list[tuple[str, list[str]]]]] = {
     "M03 the other way": (Scenario("turned", seed=101, noise_m=0.010, turned=(("M03", 180),)), "M03", "SQ-02", []),
