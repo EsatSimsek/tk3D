@@ -30,7 +30,6 @@ from src.poomsae_scoring.movement_phases import (
     FIRST_MOVEMENT_SEARCH_SEC, align_sequence, atom_cues, centered_median, end_moment_evidence, end_moment_range, movement_start, phase_anchors, raised_foot, _technique_side,
     spec_has_identity_cues, split_atoms,
 )
-from src.scoring_readiness import adaptive_motion_threshold
 
 
 # Atoms closer than this belong to one continuous motion (no pause between them).
@@ -513,6 +512,25 @@ def _rolling_nanmedian(values: np.ndarray, window: int) -> np.ndarray:
         if finite.size:
             output[index] = float(np.median(finite))
     return output
+
+
+def adaptive_motion_threshold(energy: np.ndarray) -> float:
+    finite = np.asarray(energy, dtype=float)
+    finite = finite[np.isfinite(finite) & (finite >= 0)]
+    if finite.size == 0:
+        return float("inf")
+    median = float(np.median(finite))
+    lower_bound = float(np.percentile(finite, 25))
+    upper_bound = float(np.percentile(finite, 75))
+    mad = float(np.median(np.abs(finite - median)))
+    if mad > 1e-12:
+        robust_threshold = median + 2.5 * 1.4826 * mad
+        return max(min(robust_threshold, upper_bound), lower_bound)
+    mean = float(np.mean(finite))
+    std = float(np.std(finite))
+    if std > 1e-12:
+        return max(min(mean + 0.5 * std, upper_bound), lower_bound, 0.0)
+    return median if median > 0.0 else float("inf")
 
 
 def _finite_motion_threshold(values: np.ndarray) -> float:

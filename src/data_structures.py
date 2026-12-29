@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -168,14 +168,6 @@ class TriangulatedPose3D:
         )
         self.reference_error = _as_shape(self.reference_error, (COCO_WHOLEBODY_KEYPOINTS,), "reference_error")
         self.used_cameras = _as_shape(self.used_cameras, (COCO_WHOLEBODY_KEYPOINTS,), "used_cameras")
-
-
-@dataclass(slots=True)
-class Validation:
-    frame_valid_ratio: np.ndarray
-    joint_valid_ratio: np.ndarray
-    mean_reprojection_error_px: np.ndarray
-    warnings: list[str] = field(default_factory=list)
 
 
 def empty_pose_2d(camera_id: str, frame_idx: int) -> PersonPose2D:

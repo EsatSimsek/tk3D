@@ -223,16 +223,6 @@ def _execute_workflow(
         )
         pose_path = run_root / "json" / "vitpose_session_3d.json"
         _require_file(pose_path, "processed 3D pose")
-        run_stage(
-            "Skorsuz kalite, biomekanik ve segment hazırlığı",
-            "scripts/analyze_pose_for_scoring.py",
-            "--session",
-            paths["session"],
-            "--input-json",
-            pose_path,
-            "--smoothing-window",
-            processing["smoothing_window"],
-        )
     else:
         pose_path = paths["reference_pose"]
         for directory in ("json", "csv", "config", "review"):

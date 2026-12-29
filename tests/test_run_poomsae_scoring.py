@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -93,6 +94,12 @@ def test_one_command_output_contract_includes_integrated_diagnostics(tmp_path: P
     assert outputs["browser_review_video_manifest"].name == "browser_review_video_manifest.json"
     assert outputs["run_history_json"].name == "run_history_report.json"
     assert outputs["run_history_html"].name == "run_history.html"
+
+
+def test_every_script_the_workflow_starts_exists() -> None:
+    named = set(re.findall(r'"(scripts/[a-z0-9_]+\.py)"', Path(application.__file__).read_text(encoding="utf-8")))
+    assert {"scripts/check_models.py", "scripts/run_vitpose_multiview_3d.py", "scripts/run_technique_rules.py"} <= named
+    assert not [name for name in named if not (application.ROOT / name).is_file()]
 
 
 def test_a_failed_stage_names_itself_and_its_exit_code(monkeypatch) -> None:

@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from src.poomsae_scoring.automatic_segmentation import (
+    adaptive_motion_threshold,
     compare_segments_to_reference,
     detect_automatic_segments,
 )
@@ -41,6 +42,13 @@ def _movements(count: int) -> list[dict]:
         }
         for index in range(count)
     ]
+
+
+def test_the_motion_threshold_is_capped_for_continuous_motion() -> None:
+    energy = np.linspace(0.05, 1.0, 741)
+    threshold = adaptive_motion_threshold(energy)
+    assert threshold <= np.percentile(energy, 75)
+    assert np.count_nonzero(energy >= threshold) >= 0.25 * energy.size
 
 
 def test_detector_discards_preperformance_motion_and_builds_ordered_phases() -> None:
