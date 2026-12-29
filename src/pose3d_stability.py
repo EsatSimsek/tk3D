@@ -6,6 +6,7 @@ import numpy as np
 from scipy.signal import savgol_filter
 
 from .data_structures import COCO_BODY_JOINTS
+from .temporal_smoothing import true_runs
 
 
 ANGLE_SPECS: dict[str, tuple[str, str, str]] = {
@@ -150,7 +151,7 @@ def _joint_high_frequency_ratio(
 ) -> float | None:
     residuals: list[np.ndarray] = []
     for joint_idx in range(points.shape[1]):
-        for start, end in _true_runs(valid[:, joint_idx]):
+        for start, end in true_runs(valid[:, joint_idx]):
             segment = points[start:end, joint_idx]
             trend = _smooth_trend(segment)
             if trend is None:
@@ -168,7 +169,7 @@ def _scalar_high_frequency_median(
     valid: np.ndarray,
 ) -> float | None:
     residuals: list[np.ndarray] = []
-    for start, end in _true_runs(valid):
+    for start, end in true_runs(valid):
         segment = np.asarray(values[start:end], dtype=float)
         trend = _smooth_trend(segment)
         if trend is not None:
@@ -194,13 +195,6 @@ def _smooth_trend(values: np.ndarray) -> np.ndarray | None:
         axis=0,
         mode="interp",
     )
-
-
-def _true_runs(valid: np.ndarray) -> list[tuple[int, int]]:
-    mask = np.asarray(valid, dtype=bool).reshape(-1)
-    padded = np.r_[False, mask, False]
-    changes = np.flatnonzero(padded[1:] != padded[:-1])
-    return [(int(start), int(end)) for start, end in changes.reshape(-1, 2)]
 
 
 def _reduction_percent(

@@ -5,7 +5,13 @@ from pathlib import Path
 from typing import Any
 
 from src.artifact_io import sha256_file
-from src.poomsae_scoring.contracts import ScoringContractError, load_yaml_mapping
+from src.poomsae_scoring.contracts import (
+    ScoringContractError,
+    _is_sha256,
+    _require_exact_keys,
+    _require_nonempty_string,
+    load_yaml_mapping,
+)
 
 _sha256 = sha256_file
 
@@ -38,7 +44,7 @@ def validate_source_intake(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ScoringContractError("source intake manifest must be a mapping")
     data = deepcopy(payload)
-    _exact_keys(
+    _require_exact_keys(
         data,
         {
             "schema_version",
@@ -73,7 +79,7 @@ def validate_source_intake(payload: dict[str, Any]) -> dict[str, Any]:
         "local_path",
         "notes",
     ):
-        _nonempty(data[key], key)
+        _require_nonempty_string(data[key], key)
     if any(character.isspace() for character in data["source_id"]):
         raise ScoringContractError("source_id cannot contain whitespace")
     if data["authority_tier"] not in AUTHORITY_TIERS:
@@ -91,7 +97,7 @@ def validate_source_intake(payload: dict[str, Any]) -> dict[str, Any]:
     if unsupported:
         raise ScoringContractError(f"unsupported intended_uses: {sorted(unsupported)}")
     request = data["activation_request"]
-    _exact_keys(
+    _require_exact_keys(
         request,
         {"requested", "requested_claims", "numeric_thresholds_requested"},
         "activation_request",
@@ -103,7 +109,7 @@ def validate_source_intake(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(request["requested_claims"], list):
         raise ScoringContractError("requested_claims must be a list")
     for claim in request["requested_claims"]:
-        _nonempty(claim, "requested_claim")
+        _require_nonempty_string(claim, "requested_claim")
     if request["numeric_thresholds_requested"] and "numeric_tolerance" not in data["intended_uses"]:
         raise ScoringContractError(
             "numeric_thresholds_requested requires numeric_tolerance in intended_uses"
@@ -192,26 +198,3 @@ def inspect_source_intake(payload: dict[str, Any], *, workspace_root: str | Path
             ),
         },
     }
-
-
-def _exact_keys(value: Any, expected: set[str], label: str) -> None:
-    if not isinstance(value, dict) or set(value) != expected:
-        actual = set(value) if isinstance(value, dict) else set()
-        raise ScoringContractError(
-            f"{label} keys are invalid; missing={sorted(expected - actual)}, "
-            f"unexpected={sorted(actual - expected)}"
-        )
-
-
-def _nonempty(value: Any, label: str) -> str:
-    if not isinstance(value, str) or not value.strip():
-        raise ScoringContractError(f"{label} must be a non-empty string")
-    return value
-
-
-def _is_sha256(value: Any) -> bool:
-    return (
-        isinstance(value, str)
-        and len(value) == 64
-        and all(character in "0123456789abcdef" for character in value.lower())
-    )

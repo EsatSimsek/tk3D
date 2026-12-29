@@ -34,6 +34,7 @@ from src.data_structures import COCO_FOOT_JOINTS
 from src.frame_windows import frames_at_rate, radius_at_rate
 from src.poomsae_scoring.contracts import (
     ScoringContractError,
+    _require_nonempty_string,
     load_yaml_mapping,
     validate_movement_timeline,
     validate_poomsae_spec,
@@ -106,7 +107,7 @@ def validate_technique_rules(payload: dict[str, Any]) -> dict[str, Any]:
     if data["policy"] != POLICY:
         raise ScoringContractError("technique rule policy must keep every result free of points")
     for key in ("catalogue_id", "version", "poomsae_id", "disclaimer"):
-        _text(data[key], key)
+        _require_nonempty_string(data[key], key)
     gates = data["quality_gates"]
     _keys(gates, GATE_KEYS, "quality_gates")
     for key in GATE_KEYS:
@@ -121,13 +122,13 @@ def validate_technique_rules(payload: dict[str, Any]) -> dict[str, Any]:
     bases = data["bases"]
     for basis_id, basis in _mapping(bases, "bases").items():
         _keys(basis, {"label", "decidable"}, f"basis {basis_id}")
-        _text(basis["label"], f"basis {basis_id}.label")
+        _require_nonempty_string(basis["label"], f"basis {basis_id}.label")
         if type(basis["decidable"]) is not bool:
             raise ScoringContractError(f"basis {basis_id}.decidable must be a boolean")
     for source_id, source in _mapping(data["sources"], "sources").items():
         _keys(source, {"title", "date", "access"}, f"source {source_id}")
         for key in ("title", "date", "access"):
-            _text(source[key], f"source {source_id}.{key}")
+            _require_nonempty_string(source[key], f"source {source_id}.{key}")
     decisions = _mapping(data["decisions"], "decisions")
     for decision_id, decision in decisions.items():
         _keys(decision, {"topic", "status", "note"}, f"decision {decision_id}")
@@ -146,7 +147,7 @@ def validate_technique_rules(payload: dict[str, Any]) -> dict[str, Any]:
     seen: set[str] = set()
     for rule in rules:
         _keys(rule, RULE_KEYS, "technique rule")
-        rule_id = _text(rule["id"], "rule id")
+        rule_id = _require_nonempty_string(rule["id"], "rule id")
         if rule_id in seen:
             raise ScoringContractError(f"duplicate technique rule id: {rule_id}")
         seen.add(rule_id)
@@ -159,7 +160,7 @@ def _validate_rule(
 ) -> None:
     label = f"rule {rule['id']}"
     for key in ("section", "correct", "error", "source", "error_group"):
-        _text(rule[key], f"{label}.{key}")
+        _require_nonempty_string(rule[key], f"{label}.{key}")
     cited = {part.strip().split(" ", 1)[0] for part in rule["source"].split(";")}
     if not cited <= sources:
         raise ScoringContractError(f"{label} cites unknown sources: {sorted(cited - sources)}")
@@ -200,8 +201,8 @@ def _validate_rule(
     if mode == "measure":
         if check["operator"] is not None or check["limits"] is not None:
             raise ScoringContractError(f"{label}: a measured-only rule cannot carry a limit")
-        _text(check["target"], f"{label}.target")
-        _text(check["reason"], f"{label}.reason")
+        _require_nonempty_string(check["target"], f"{label}.target")
+        _require_nonempty_string(check["reason"], f"{label}.reason")
         return
     decidable = bases[rule["basis"]]["decidable"]
     if mode == DEVIATION and decidable:
@@ -223,7 +224,7 @@ def _validate_rule(
     if mode == "picture" and rule["basis"] != PICTURE_BASIS:
         raise ScoringContractError(f"{label}: only a rule with an official error picture can use it")
     if mode in {"picture", DEVIATION}:
-        _text(check["reason"], f"{label}.reason")
+        _require_nonempty_string(check["reason"], f"{label}.reason")
 
 
 def parse_foot_length(value: Any) -> tuple[float, float] | None:
@@ -754,12 +755,6 @@ def _keys(value: Any, expected: set[str], label: str) -> None:
 def _mapping(value: Any, label: str) -> dict[str, Any]:
     if not isinstance(value, dict) or not value:
         raise ScoringContractError(f"{label} must be a non-empty mapping")
-    return value
-
-
-def _text(value: Any, label: str) -> str:
-    if not isinstance(value, str) or not value.strip():
-        raise ScoringContractError(f"{label} must be a non-empty string")
     return value
 
 

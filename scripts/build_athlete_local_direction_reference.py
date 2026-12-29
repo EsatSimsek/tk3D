@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -9,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src.artifact_contracts import load_run_bound_main_3d_artifact  # noqa: E402
-from src.artifact_io import sha256_file  # noqa: E402
+from src.artifact_io import sha256_file, write_json_exclusive  # noqa: E402
 from src.poomsae_scoring import load_movement_timeline, load_poomsae_spec  # noqa: E402
 from src.poomsae_scoring.direction_reference import (  # noqa: E402
     derive_athlete_local_direction_reference,
@@ -70,20 +69,13 @@ def main() -> None:
     }
     envelope["bindings"]["pose"]["artifact_compatibility"] = compatibility.value
 
-    _write_json(output_json, envelope)
+    write_json_exclusive(output_json, envelope)
     print(output_json)
     if reference_json is not None and envelope["status"] == "derived":
-        _write_json(reference_json, envelope["reference"])
+        write_json_exclusive(reference_json, envelope["reference"])
         print(reference_json)
     else:
         print(f"direction reference not derived: {envelope['reason']}")
-
-
-def _write_json(path: Path, payload: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("x", encoding="utf-8", newline="") as stream:
-        json.dump(payload, stream, ensure_ascii=False, indent=2, allow_nan=False)
-        stream.write("\n")
 
 
 def _resolve(value: str) -> Path:

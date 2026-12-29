@@ -21,7 +21,6 @@ from __future__ import annotations
 import argparse
 import csv
 import ctypes
-import hashlib
 import json
 import os
 import sys
@@ -41,6 +40,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src.artifact_contracts import load_run_bound_main_3d_artifact  # noqa: E402
+from src.artifact_io import sha256_file  # noqa: E402
 from src.poomsae_scoring.technique_rules import load_technique_rules  # noqa: E402
 from src.reframed_pose2d import FRAMINGS, build_estimator, load_reframed, read_reframed, run_videos  # noqa: E402
 from src.rule_stability import (  # noqa: E402
@@ -96,9 +96,9 @@ def main() -> None:
     pose_run = _resolve(args.pose_run)
     pose_path = pose_run / "json" / "vitpose_session_3d.json"
     pose, _ = load_run_bound_main_3d_artifact(pose_path)
-    rules_run, args.rules_run_catalogue = _select_rules_run(args.rules_run, pose["session_id"], _sha256(pose_path))
+    rules_run, args.rules_run_catalogue = _select_rules_run(args.rules_run, pose["session_id"], sha256_file(pose_path))
     rules_report = json.loads((rules_run / "json" / "technique_rules_report.json").read_text(encoding="utf-8"))
-    if rules_report["bindings"]["pose"]["sha256"] != _sha256(pose_path):
+    if rules_report["bindings"]["pose"]["sha256"] != sha256_file(pose_path):
         raise SystemExit("The rule run was not computed from this pose run's 3D artifact.")
     session_id = pose["session_id"]
     output = ROOT / "outputs" / session_id / "runs" / args.run_id
@@ -191,14 +191,14 @@ def _run_reframed(
 ) -> None:
     readings = _resolve(args.readings) if args.readings else output / "readings"
     if args.readings:
-        if json.loads((readings / "readings.json").read_text(encoding="utf-8"))["pose_sha256"] != _sha256(
+        if json.loads((readings / "readings.json").read_text(encoding="utf-8"))["pose_sha256"] != sha256_file(
             pose_run / "json" / "vitpose_session_3d.json"
         ):
             raise SystemExit("The readings belong to another pose run.")
     else:
         print(f"Replay reproduced the runs; reading the video in {len(FRAMINGS)} other framings ...", flush=True)
         read_reframed(build_estimator(pose_run, float(pose["sample_fps"])), run_videos(context.session_path), raw, readings)
-        _write_json(readings / "readings.json", {"pose_sha256": _sha256(pose_run / "json" / "vitpose_session_3d.json"),
+        _write_json(readings / "readings.json", {"pose_sha256": sha256_file(pose_run / "json" / "vitpose_session_3d.json"),
                                                  "framings": {name: asdict(framing) for name, framing in FRAMINGS.items()}})
         _free_gpu()
     init = (str(pose_run), str(rules_run), str(cache_dir), str(output), {}, 1.0, str(readings))
@@ -453,14 +453,6 @@ def _write_json(path: Path, payload: Any) -> None:
     with path.open("x", encoding="utf-8", newline="\n") as stream:
         json.dump(payload, stream, ensure_ascii=False, indent=1, allow_nan=False)
         stream.write("\n")
-
-
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def _resolve(value: str) -> Path:

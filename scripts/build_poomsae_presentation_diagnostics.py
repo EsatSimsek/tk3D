@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from src.artifact_io import sha256_file
+from src.artifact_io import sha256_file, write_json_exclusive
 from src.poomsae_scoring import (
     build_presentation_diagnostics,
     load_movement_timeline,
@@ -57,7 +57,7 @@ def main() -> None:
         label: {"path": str(path), "sha256": sha256_file(path)}
         for label, path in paths.items()
     }
-    _write_json(output, report)
+    write_json_exclusive(output, report)
     print(output)
 
 
@@ -66,13 +66,6 @@ def _read_json(path: Path) -> dict:
     if not isinstance(payload, dict):
         raise SystemExit(f"JSON root must be an object: {path}")
     return payload
-
-
-def _write_json(path: Path, payload: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("x", encoding="utf-8", newline="") as stream:
-        json.dump(payload, stream, ensure_ascii=False, indent=2, allow_nan=False)
-        stream.write("\n")
 
 
 def _resolve(value: str) -> Path:

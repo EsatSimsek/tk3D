@@ -717,9 +717,9 @@ def _require_mapping(value: Any, label: str) -> dict[str, Any]:
     return value
 
 
-def _require_exact_keys(value: dict[str, Any], expected: set[str], label: str) -> None:
-    actual = set(value)
-    if actual != expected:
+def _require_exact_keys(value: Any, expected: set[str], label: str) -> None:
+    actual = set(value) if isinstance(value, dict) else set()
+    if not isinstance(value, dict) or actual != expected:
         raise ScoringContractError(
             f"{label} keys are invalid; missing={sorted(expected - actual)}, unexpected={sorted(actual - expected)}"
         )
@@ -782,3 +782,17 @@ def _is_sha256(value: Any) -> bool:
         and len(value) == 64
         and all(character in "0123456789abcdef" for character in value.lower())
     )
+
+
+def _json_safe(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {key: _json_safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, (np.bool_, bool)):
+        return bool(value)
+    if isinstance(value, (np.integer, int)):
+        return int(value)
+    if isinstance(value, (np.floating, float)):
+        return float(value) if np.isfinite(value) else None
+    return value

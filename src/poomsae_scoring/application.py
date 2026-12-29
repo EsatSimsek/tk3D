@@ -20,6 +20,7 @@ from src.artifact_io import load_json_object, sha256_file, write_json_exclusive
 from src.performance import PerformanceCollector, basic_environment_identity, write_performance_report
 from src.poomsae_scoring.contracts import (
     ScoringContractError,
+    _is_sha256,
     load_movement_timeline,
     load_poomsae_spec,
     load_yaml_mapping,
@@ -1010,10 +1011,6 @@ def _write_json_exclusive(path: Path, payload: dict[str, Any]) -> None:
 def _require_file(path: Path, label: str) -> None:
     if not path.is_file():
         raise WorkflowError(f"Required file is missing ({label}): {path}")
-
-
-def _is_sha256(value: Any) -> bool:
-    return isinstance(value, str) and re.fullmatch(r"[0-9a-fA-F]{64}", value) is not None
 
 
 def _display(value: Any) -> str:

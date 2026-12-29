@@ -22,6 +22,9 @@ from src.frame_windows import radius_at_rate
 from src.pixel_limits import errors_for_limits
 from src.poomsae_scoring.contracts import (
     ScoringContractError,
+    _json_safe,
+    _require_exact_keys,
+    _require_nonempty_string,
     load_yaml_mapping,
     validate_movement_timeline,
     validate_poomsae_spec,
@@ -93,15 +96,15 @@ def validate_wholebody_diagnostic_profile(payload: dict[str, Any]) -> dict[str, 
         "thresholds",
         "disclaimer",
     }
-    _exact_keys(data, expected, "WholeBody diagnostic profile")
+    _require_exact_keys(data, expected, "WholeBody diagnostic profile")
     if data["schema_version"] != 1 or data["status"] != "diagnostic_only_unvalidated":
         raise ScoringContractError("WholeBody diagnostic profile must be schema 1 diagnostic_only_unvalidated")
     for key in ("profile_id", "version", "poomsae_id", "disclaimer"):
-        _nonempty(data[key], key)
+        _require_nonempty_string(data[key], key)
     if data["required_keypoint_count"] != COCO_WHOLEBODY_KEYPOINTS:
         raise ScoringContractError("WholeBody diagnostics require exactly 133 keypoints")
     policy = data["score_policy"]
-    _exact_keys(
+    _require_exact_keys(
         policy,
         {"numeric_score_enabled", "insufficient_coverage_blocks_score", "minimum_metric_coverage"},
         "WholeBody score_policy",
@@ -112,7 +115,7 @@ def validate_wholebody_diagnostic_profile(payload: dict[str, Any]) -> dict[str, 
         policy["minimum_metric_coverage"], "minimum_metric_coverage"
     )
     gates = data["quality_gates"]
-    _exact_keys(
+    _require_exact_keys(
         gates,
         {
             "min_used_cameras",
@@ -157,7 +160,7 @@ def validate_wholebody_diagnostic_profile(payload: dict[str, Any]) -> dict[str, 
             raise ScoringContractError(f"{prefix}_min must be lower than {prefix}_max")
     if not isinstance(data["thresholds"], dict):
         raise ScoringContractError("WholeBody thresholds must be a mapping")
-    _exact_keys(data["thresholds"], THRESHOLD_KEYS, "WholeBody thresholds")
+    _require_exact_keys(data["thresholds"], THRESHOLD_KEYS, "WholeBody thresholds")
     data["thresholds"] = {
         key: _nonnegative(value, f"thresholds.{key}") for key, value in data["thresholds"].items()
     }
@@ -2007,20 +2010,6 @@ def _with_uncertainty(
     return metric
 
 
-def _exact_keys(value: dict[str, Any], expected: set[str], label: str) -> None:
-    if not isinstance(value, dict) or set(value) != expected:
-        actual = set(value) if isinstance(value, dict) else set()
-        raise ScoringContractError(
-            f"{label} keys are invalid; missing={sorted(expected - actual)}, unexpected={sorted(actual - expected)}"
-        )
-
-
-def _nonempty(value: Any, label: str) -> str:
-    if not isinstance(value, str) or not value.strip():
-        raise ScoringContractError(f"{label} must be a non-empty string")
-    return value
-
-
 def _nonnegative(value: Any, label: str) -> float:
     try:
         result = float(value)
@@ -2056,17 +2045,3 @@ def _positive_integer(value: Any, label: str) -> int:
     if result == 0:
         raise ScoringContractError(f"{label} must be positive")
     return result
-
-
-def _json_safe(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {key: _json_safe(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_json_safe(item) for item in value]
-    if isinstance(value, (np.bool_, bool)):
-        return bool(value)
-    if isinstance(value, (np.integer, int)):
-        return int(value)
-    if isinstance(value, (np.floating, float)):
-        return float(value) if np.isfinite(value) else None
-    return value

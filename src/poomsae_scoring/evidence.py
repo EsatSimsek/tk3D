@@ -9,6 +9,7 @@ from src.coordinate_system import ANALYSIS_COORDINATE_SYSTEM
 from src.data_structures import COCO_BODY_JOINTS
 from src.poomsae_scoring.contracts import (
     ScoringContractError,
+    _json_safe,
     validate_movement_timeline,
     validate_poomsae_spec,
 )
@@ -249,17 +250,3 @@ def _finite_median(values: np.ndarray) -> float | None:
     finite = np.asarray(values, dtype=float)
     finite = finite[np.isfinite(finite)]
     return float(np.median(finite)) if finite.size else None
-
-
-def _json_safe(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {key: _json_safe(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_json_safe(item) for item in value]
-    if isinstance(value, (np.bool_, bool)):
-        return bool(value)
-    if isinstance(value, (np.integer, int)):
-        return int(value)
-    if isinstance(value, (np.floating, float)):
-        return float(value) if np.isfinite(value) else None
-    return value

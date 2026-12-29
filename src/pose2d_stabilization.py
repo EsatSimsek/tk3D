@@ -6,7 +6,7 @@ import numpy as np
 from scipy.signal import savgol_filter
 
 from .data_structures import PersonPose2D
-from .temporal_smoothing import robust_savgol_segment
+from .temporal_smoothing import robust_savgol_segment, true_runs
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,13 +158,6 @@ def _identity_valid_runs(
     return runs
 
 
-def _true_runs(valid: np.ndarray) -> list[tuple[int, int]]:
-    mask = np.asarray(valid, dtype=bool).reshape(-1)
-    padded = np.r_[False, mask, False]
-    changes = np.flatnonzero(padded[1:] != padded[:-1])
-    return [(int(start), int(end)) for start, end in changes.reshape(-1, 2)]
-
-
 def _validate_pose_sequence(poses: list[PersonPose2D]) -> None:
     camera_ids = {pose.camera_id for pose in poses}
     if len(camera_ids) != 1:
@@ -208,7 +201,7 @@ def _high_frequency_ratio(
         return None
     residuals: list[np.ndarray] = []
     for joint_idx in range(xy.shape[1]):
-        for start, end in _true_runs(valid[:, joint_idx]):
+        for start, end in true_runs(valid[:, joint_idx]):
             segment = xy[start:end, joint_idx]
             if segment.shape[0] < 5:
                 continue
