@@ -1,12 +1,57 @@
 from __future__ import annotations
 
+import difflib
 import math
 from typing import Any
+
+# Every section of model_config.yaml with every setting the program reads from it; "" holds the sections themselves.
+_MODEL_SETTINGS: dict[str, tuple[str, ...]] = {
+    "": ("pose2d", "person_detector", "triangulation", "zed_depth_fusion", "crossview_2d_feedback",
+        "global_optimization", "smoothing", "reliability", "calibration_consistency"),
+    "pose2d": ("model_name", "backend", "config_path", "checkpoint_path", "device", "input_size", "keypoint_count",
+        "score_threshold", "flip_test", "temporal_filter_enabled", "temporal_stabilize_left_right",
+        "adapter_checkpoint_path", "allow_unapproved_adapter", "offline_stabilization"),
+    "pose2d.offline_stabilization": ("enabled", "window_size", "polynomial_order", "min_outlier_distance_px"),
+    "person_detector": ("enabled", "backend", "model_variant", "threshold", "target_confidence_threshold",
+        "person_class_id", "bbox_padding", "bbox_stationary_alpha", "bbox_motion_scale_ratio",
+        "track_activation_threshold", "minimum_matching_threshold", "lost_track_buffer", "reacquire_after_frames",
+        "optimize_for_inference"),
+    "triangulation": ("min_views", "min_keypoint_score", "min_triangulation_score", "max_reprojection_error_px",
+        "score_error_scale_px", "max_hypotheses"),
+    "zed_depth_fusion": ("enabled", "depth_mode", "confidence_threshold", "min_pose_score", "patch_radius_px",
+        "min_patch_samples", "min_depth_m", "max_depth_m", "surface_gate_m", "surface_gate_ratio",
+        "minimum_offset_samples", "max_centered_residual_m", "baseline_weight", "depth_weight", "max_correction_m",
+        "max_median_reprojection_increase_px", "max_camera_reprojection_increase_px",
+        "min_depth_residual_improvement_m", "max_final_median_reprojection_ratio",
+        "max_final_median_reprojection_increase_px", "max_final_p95_reprojection_ratio",
+        "max_final_p95_reprojection_increase_px", "max_final_p95_acceleration_ratio",
+        "max_final_p95_acceleration_increase_mps2", "max_final_bone_cv_increase_percent"),
+    "crossview_2d_feedback": ("enabled", "min_supporting_views", "min_observation_score", "trigger_error_px",
+        "search_radius_px", "max_candidate_error_px", "min_geometric_improvement_px", "max_error_ratio",
+        "min_image_score", "min_peak_score_ratio", "max_hypotheses", "max_reprojection_error_px",
+        "projected_fallback_for_visualization"),
+    "global_optimization": ("enabled", "min_observation_score", "max_gap_frames", "minimum_bone_samples",
+        "outer_iterations", "max_solver_evaluations", "reprojection_scale_px", "bone_scale_m",
+        "acceleration_scale_mps2", "jerk_scale_mps3", "angle_scale_deg", "anchor_scale_m", "camera_weight_floor",
+        "camera_error_scale_px", "camera_weight_update_alpha", "temporal_speed_reference_mps",
+        "temporal_weight_floor", "max_median_reprojection_degradation_ratio",
+        "max_p95_reprojection_degradation_ratio", "max_median_reprojection_increase_px",
+        "max_p95_reprojection_increase_px", "max_p95_acceleration_degradation_ratio",
+        "max_p95_acceleration_increase_mps2", "max_p95_correction_m", "weights"),
+    "global_optimization.weights": ("reprojection", "bone", "acceleration", "jerk", "joint_limits", "anchor"),
+    "smoothing": ("method", "window_size", "polynomial_order", "min_outlier_distance_m"),
+    "reliability": ("max_bone_relative_deviation", "max_bone_absolute_deviation_m", "min_temporal_residual_m",
+        "max_temporal_acceleration_mps2", "minimum_bone_samples", "min_output_valid_body_ratio"),
+    "calibration_consistency": ("min_keypoint_score", "max_abs_signed_epipolar_median_px", "min_correspondences"),
+}  # fmt: skip
+# Written by programs before 29 December 2026 and read by none; the settings stored with older runs hold it.
+_RETIRED_SECTIONS = frozenset({"pose3d_single_view"})
 
 
 def validate_model_config(config: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(config, dict):
         raise ValueError("model_config must be a mapping")
+    _refuse_unknown_settings(config)
     pose = _mapping(config, "pose2d")
     for key in ("model_name", "backend", "config_path", "checkpoint_path"):
         if not pose.get(key):
@@ -307,9 +352,6 @@ def validate_model_config(config: dict[str, Any]) -> dict[str, Any]:
     consistency = config.get("calibration_consistency", {})
     if not isinstance(consistency, dict):
         raise ValueError("calibration_consistency must be a mapping")
-    unknown = set(consistency) - {"min_keypoint_score", "max_abs_signed_epipolar_median_px", "min_correspondences"}
-    if unknown:
-        raise ValueError(f"calibration_consistency has unknown keys: {sorted(unknown)}")
     score = _finite_number(consistency.get("min_keypoint_score", 0.80), "calibration_consistency.min_keypoint_score")
     if not 0.0 <= score <= 1.0:
         raise ValueError("calibration_consistency.min_keypoint_score must be between 0 and 1")
@@ -320,6 +362,24 @@ def validate_model_config(config: dict[str, Any]) -> dict[str, Any]:
     if int(consistency.get("min_correspondences", 200)) < 1:
         raise ValueError("calibration_consistency.min_correspondences must be positive")
     return config
+
+
+def _refuse_unknown_settings(config: dict[str, Any]) -> None:
+    """A misspelt setting would be left out silently and the default would be used in its place."""
+    found = []
+    for section, known in _MODEL_SETTINGS.items():
+        values: Any = config
+        for part in filter(None, section.split(".")):
+            values = values.get(part) if isinstance(values, dict) else None
+        if not isinstance(values, dict):  # left out, or refused below for not being a mapping
+            continue
+        for key in values:
+            if key in known or (not section and key in _RETIRED_SECTIONS):
+                continue
+            near = difflib.get_close_matches(str(key), known, n=1)
+            found.append(f"{section}.{key}".lstrip(".") + (f" ({near[0]} mi demek istediniz?)" if near else ""))
+    if found:
+        raise ValueError(f"model_config.yaml: bilinmeyen ayar: {'; '.join(found)}. Yanlış yazılan ayar kullanılmaz; adını düzeltin ya da silin.")
 
 
 def validate_calibration_config(config: dict[str, Any]) -> dict[str, Any]:

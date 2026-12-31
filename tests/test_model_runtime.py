@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import sys
 
 import yaml
@@ -8,7 +9,7 @@ import torch
 
 from scripts import run_vitpose_multiview_3d
 from src import vitpose_plus_runtime
-from src.config_validation import validate_calibration_config, validate_model_config
+from src.config_validation import _MODEL_SETTINGS, validate_calibration_config, validate_model_config
 from src.model_runtime import ModelSourceMissingError, check_model_runtime
 
 
@@ -57,6 +58,32 @@ def test_model_config_rejects_non_wholebody_keypoint_count() -> None:
 
     with pytest.raises(ValueError, match="133"):
         validate_model_config(config)
+
+
+def _model_config() -> dict:
+    with open("config/model_config.yaml", "r", encoding="utf-8") as file:
+        return yaml.safe_load(file)
+
+
+@pytest.mark.parametrize("section", list(_MODEL_SETTINGS))
+def test_a_misspelt_setting_is_refused_in_every_section(section) -> None:
+    config = _model_config()
+    values = config
+    for part in filter(None, section.split(".")):
+        values = values[part]
+    right = _MODEL_SETTINGS[section][-1]
+    values[f"{right}x"] = 1
+    name = f"{section}.{right}x".lstrip(".")
+    with pytest.raises(ValueError, match=re.escape(f"bilinmeyen ayar: {name} ({right} mi demek istediniz?)")):
+        validate_model_config(config)
+
+
+def test_the_known_settings_are_those_of_the_file_and_older_runs_can_still_be_read() -> None:
+    config = _model_config()
+    optional = {"pose2d": {"adapter_checkpoint_path", "allow_unapproved_adapter"}}
+    sections = {"": config, **config, **{f"{name}.{key}": value for name, values in config.items() for key, value in values.items() if isinstance(value, dict)}}
+    assert {name: set(values) | optional.get(name, set()) for name, values in sections.items()} == {name: set(known) for name, known in _MODEL_SETTINGS.items()}
+    validate_model_config(config | {"pose3d_single_view": {"enabled": False, "backend": "rtmw3d"}})
 
 
 def test_unapproved_adapter_is_not_runtime_ready(tmp_path) -> None:
