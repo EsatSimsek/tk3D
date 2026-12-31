@@ -93,6 +93,7 @@ class RuleContext:
     initial_forward: np.ndarray | None = None
     technique: str | None = None
     next_start: int | None = None
+    next_move: int | None = None  # the next movement's first step, turn or kick
     foot_length_reference_m: float | None = None
     trunk_length_m: float | None = None
     # A factory: Python 3.11 refuses a mapping proxy as a plain default.
@@ -122,6 +123,8 @@ class RuleMeasure:
     needs_seen_toe: str | None = None  # "lead", "rear" or "both": the foot whose heading it reads
     needs_seen_wrist: bool = False  # reads the exact place of the pulled-back wrist
     at_kick: bool = False  # read during the kick, not at the technique's end
+    # The same thing read another way; None where that is not possible. A state holds only when both agree.
+    second: Callable[[RuleContext], float | None] | None = None
 
 
 # --- geometry helpers -------------------------------------------------------------
@@ -868,6 +871,15 @@ def idle_before_next(ctx: RuleContext) -> float | None:
     return None if ctx.next_start is None else max(0.0, (ctx.next_start - ctx.fixation) / ctx.fps)
 
 
+def idle_before_next_move(ctx: RuleContext) -> float | None:
+    """The same pause up to the next movement's first step, turn or kick.
+
+    A movement starts with the first stir after the stillest frame. Someone who has forgotten the form
+    does not stand like a statue: a small sway in the middle of the pause became that start.
+    """
+    return None if ctx.next_move is None else max(0.0, (ctx.next_move - ctx.fixation) / ctx.fps)
+
+
 # --- kick measures ----------------------------------------------------------------
 
 
@@ -1010,7 +1022,7 @@ def _w(measure_id: str, label: str, unit: str, fn: Callable[..., Any], *landmark
     return RuleMeasure(measure_id, label, unit, WINDOW, fn, landmarks, **flags)
 
 
-def _r(measure_id: str, label: str, unit: str, fn: Callable[..., Any], *landmarks: str, **flags: bool) -> RuleMeasure:
+def _r(measure_id: str, label: str, unit: str, fn: Callable[..., Any], *landmarks: str, **flags: Any) -> RuleMeasure:
     return RuleMeasure(measure_id, label, unit, RANGE, fn, landmarks, **flags)
 
 
@@ -1067,7 +1079,7 @@ _RECORDS = (
     _r("pelvis_rise_speed_cm_s", "Leğen kemiğinin en hızlı yükselmesi", "cm_per_sec", pelvis_rise_speed, "hip:both"),
     _r("pelvis_sway_cm", "Bitişten sonra leğen kemiği salınımı", "cm", pelvis_sway, "hip:both"),
     _r("hand_after_feet_sec", "Ayaklar yerleştikten sonra elin bitmesine kadar geçen süre", "sec", hand_after_feet, "wrist:active", "ankle:both", "foot:both"),
-    _r("idle_before_next_sec", "Teknik bitişinden sonraki harekete geçen süre", "sec", idle_before_next),
+    _r("idle_before_next_sec", "Teknik bitişinden sonraki harekete geçen süre", "sec", idle_before_next, second=idle_before_next_move),
     _r("kick_knee_height_pct", "Tekmede diz yüksekliği (kalça 0, omuz 100)", "percent", kick_knee_height, *_KICK, "torso", at_kick=True),
     _r("kick_extension_deg", "Vuruşta tekme dizinin en açık hâli", "deg", kick_extension, *_KICK, at_kick=True),
     _r("kick_path_deviation_pct", "Tekme yolunun düz çizgiden sapması (yolun yüzdesi)", "percent", kick_path_deviation, *_KICK, at_kick=True),

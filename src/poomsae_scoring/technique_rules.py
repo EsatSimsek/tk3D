@@ -318,6 +318,8 @@ def evaluate_technique_rules(
     not_found = set(timeline["coverage"].get("not_found_movement_ids", []))
     ordered = sorted(segments.values(), key=lambda item: item["start_frame"])
     next_start = {a["movement_id"]: int(b["start_frame"]) for a, b in zip(ordered, ordered[1:], strict=False)}
+    next_move = {a["movement_id"]: min(moves) for a, b in zip(ordered, ordered[1:], strict=False)
+                 if (moves := [int(b["anchors"][name]) for name in ("turn", "step", "kick_execution") if name in b["anchors"]])}
     fps = float(timeline["fps"])
     foot_reference, trunk_reference = _skeleton_foot_length(arrays), _skeleton_trunk_length(arrays)
 
@@ -342,7 +344,7 @@ def evaluate_technique_rules(
         segment = segments.get(movement["movement_id"])
         ctx = None if segment is None else _movement_context(
             arrays, movement, segment, direction, next_start.get(movement["movement_id"]), fps, gates,
-            foot_reference, trunk_reference, head,
+            foot_reference, trunk_reference, head, next_move.get(movement["movement_id"]),
         )
         blocks = {} if ctx is None else _movement_blocks(ctx, gates) | _covered_point_blocks(ctx, gates, camera_centres)
         other_ends = [] if ctx is None else [
@@ -500,7 +502,7 @@ def _ready_context(
 def _movement_context(
     arrays: dict, movement: dict, segment: dict, direction: dict | None, following: int | None,
     fps: float, gates: dict, foot_reference: float | None, trunk_reference: float | None,
-    head: dict[str, float],
+    head: dict[str, float], next_move: int | None = None,
 ) -> RuleContext:
     sided = [item for item in movement["techniques"] if item["side"] in {"left", "right"}]
     kick = next((item["side"] for item in sided if item["technique_id"] == "ap_chagi"), None)
@@ -516,7 +518,7 @@ def _movement_context(
         active=hand["side"], reaction=other[hand["side"]], kick=kick,
         target=_target(direction, movement["direction"]),
         initial_forward=_target(direction, "initial_forward"), technique=hand["technique_id"],
-        next_start=following, foot_length_reference_m=foot_reference, trunk_length_m=trunk_reference,
+        next_start=following, next_move=next_move, foot_length_reference_m=foot_reference, trunk_length_m=trunk_reference,
         ready_head=head, min_valid_ratio=gates["min_valid_ratio"],
     )
 
@@ -638,7 +640,12 @@ def _evaluate(
         value, uncertainty, evidence["local_foot_scale_error"] = in_foot_lengths(value, uncertainty, local, foot_length)
         evidence["foot_length_range_m"] = list(foot_length)
     result.update(value=value, uncertainty=uncertainty, interval=[value - uncertainty, value + uncertainty])
-    return {**result, **_decide(check, value, result["interval"])}
+    decided = _decide(check, value, result["interval"])
+    other = None if measure.second is None else measure.second(ctx)
+    if other is not None and _decide(check, other, [other - uncertainty, other + uncertainty])["state"] != decided["state"]:
+        evidence["second_reading"] = other
+        decided = {"state": "boundary", "reason": "two_readings_of_the_pause_differ"}
+    return {**result, **decided}
 
 
 def _evaluate_at_every_end(

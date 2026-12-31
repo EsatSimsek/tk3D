@@ -441,6 +441,30 @@ def test_the_punch_after_a_kick_has_a_preparation(ideal: Ideal, catalogue: dict)
             assert results[movement, rule_id]["state"] == "measured_only", (movement, rule_id)
 
 
+@pytest.mark.parametrize(("sway", "state"), [(0.0, "candidate"), (0.06, "boundary")])
+def test_a_small_sway_does_not_end_a_long_pause(ideal: Ideal, catalogue: dict, sway: float, state: str) -> None:
+    """Four more seconds after M03. A sway of the trunk in the middle was read as the start of M04: 2 s, "conforms"."""
+    at = ideal.segments["M03"]["anchors"]["fixation"] + 15
+    pause = np.repeat(ideal.points[at:at + 1], 240, axis=0)
+    trunk = [*range(13), *range(23, 133)]
+    pause[110:140, trunk, 0] += sway * np.sin(np.linspace(0.0, np.pi, 30))[:, None]
+    points = np.concatenate([ideal.points[:at], pause, ideal.points[at:]])
+    shape = points.shape[:2]
+    pose = {"keypoints_3d_world": points, "sample_fps": ideal.fps, "reliability_valid_mask": np.ones(shape, dtype=bool),
+            "used_cameras": np.full(shape, 2), "reprojection_error": np.ones(shape)}
+    segmentation, _ = build_automatic_segmentation_diagnostics(pose, ideal.spec)
+    timeline = build_segmentation_timeline(segmentation, ideal.spec, timeline_id="pause", source_binding=ideal.timeline["source_binding"])
+    report = evaluate_technique_rules(pose, ideal.spec, timeline, catalogue, direction_reference=None, foot_length_m=ideal.foot)
+    pauses = {item["movement_id"]: item for section in report["sections"] for item in section["results"] if item["rule_id"] == "G-05"}
+    assert pauses["M03"]["state"] == state
+    assert {item["state"] for movement, item in pauses.items() if movement != "M03"} == {"conforms"}
+    if state == "boundary":
+        assert pauses["M03"]["value"] < 3.0 < pauses["M03"]["evidence"]["second_reading"]
+        assert "iki biçimde" in REASON_LABELS[pauses["M03"]["reason"]]
+    else:
+        assert "second_reading" not in pauses["M03"]["evidence"]
+
+
 def test_a_kick_whose_landing_was_not_seen_is_still_measured_at_its_apex(ideal: Ideal, catalogue: dict) -> None:
     """A floor read two degrees askew left M16 without a landing, and all eleven kick measures with it."""
     points, timeline = ideal.points.copy(), ideal.timeline
