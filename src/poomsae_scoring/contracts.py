@@ -423,12 +423,20 @@ def validate_movement_timeline(
                 "anchors",
                 "confidence",
                 "label_status",
-            } | ({"end_moment"} if "end_moment" in segment else set()),
+            } | ({"end_moment", "end_moment_range"} & set(segment)),
             f"timeline segment {expected_index}",
         )
         # Set by the detector when lost points hide the end of the technique, or no end shows in what is seen.
         if "end_moment" in segment and (segment["end_moment"] not in {"not_seen", "not_clear"} or segment["label_status"] == "confirmed"):
             raise ScoringContractError("timeline end_moment can only say not_seen or not_clear, on an unconfirmed segment")
+        if "end_moment_range" in segment:
+            # The end was seen, but the hands slowed down more than once: it may lie at either of these frames.
+            reach = segment["end_moment_range"]
+            if not isinstance(reach, list) or len(reach) != 2 or "end_moment" in segment or segment["label_status"] == "confirmed":
+                raise ScoringContractError("timeline end_moment_range needs two frames, on an unconfirmed segment whose end was seen")
+            earliest, latest = (_frame_index(frame, "end_moment_range", data["frame_count"]) for frame in reach)
+            if not segment["start_frame"] <= earliest <= latest <= segment["end_frame"]:
+                raise ScoringContractError("timeline end_moment_range must lie inside the movement, earliest frame first")
         # sequence_index is the movement's place in the PoomsaeSpec. It runs 1, 2, 3...
         # unless a movement was not found (coverage.not_found_movement_ids).
         movement_id = segment["movement_id"]

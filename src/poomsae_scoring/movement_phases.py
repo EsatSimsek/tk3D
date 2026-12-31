@@ -410,7 +410,8 @@ def end_moment_range(
 
     Hands that slow down without stopping and speed up again come close to the limit
     twice, and a small error decides which slowdown is taken. Against motion capture 24 %
-    of such ends were outside the rules' window, of the others 5 % (AD-080). This is evidence for the reviewer: it changes no anchor and no rule result.
+    of such ends were outside the rules' window, of the others 5 % (AD-080). It moves no anchor;
+    a rule calls something an error there only when it stands at every one of these ends (AD-107).
     """
     from dataclasses import asdict, replace
 

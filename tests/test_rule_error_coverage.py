@@ -368,6 +368,31 @@ def test_a_movement_done_wrongly_keeps_its_place_and_is_found(ideal: Ideal, cata
         assert "M11 öbür elle yapılmış görünüyor" in events[0]["user_explanation"]["title"]
 
 
+def test_an_error_at_only_one_of_two_possible_ends_is_not_called_an_error(ideal: Ideal, catalogue: dict) -> None:
+    """The fist is ahead of the belt around the end only; the short step stays until the movement is over."""
+    points, timeline = ideal.points.copy(), ideal.timeline
+    ERRORS["AM-06"][1](ideal, points)
+    ERRORS["AS-01"][1](ideal, points)
+    sure = ideal.evaluate(catalogue, points)
+    assert sure["M01", "AM-06"]["state"] == DEVIATION and sure["M02", "AS-01"]["state"] == "candidate"
+
+    def ends(reach: dict[str, tuple[int, int]]) -> dict:
+        ideal.timeline = {**timeline, "segments": [
+            {**item, "end_moment_range": [item["anchors"]["fixation"] - reach[item["movement_id"]][0], item["anchors"]["fixation"] + reach[item["movement_id"]][1]]}
+            if item["movement_id"] in reach else item for item in timeline["segments"]]}
+        try:
+            return {key: item for key, item in ideal.evaluate(catalogue, points).items() if item != sure[key]}
+        finally:
+            ideal.timeline = timeline
+
+    assert ends({"M01": (3, 3), "M02": (3, 3)}) == {}
+    changed = ends({"M01": (3, 22), "M02": (3, 22)})
+    assert set(changed) == {("M01", "AM-06")}
+    result = changed["M01", "AM-06"]
+    assert (result["state"], result["reason"], result["value"]) == ("boundary", "end_moment_uncertain", sure["M01", "AM-06"]["value"])
+    assert "yalnız birinde" in REASON_LABELS["end_moment_uncertain"]
+
+
 def test_a_performance_over_ninety_seconds_is_found(ideal: Ideal, catalogue: dict) -> None:
     rule = next(item for item in catalogue["rules"] if item["id"] == "G-09")
     ordered = sorted(ideal.segments.values(), key=lambda item: item["start_frame"])

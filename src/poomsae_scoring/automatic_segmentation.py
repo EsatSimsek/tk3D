@@ -760,6 +760,7 @@ def build_segmentation_timeline(
         unclear = (segment.get("presence") or {}).get("status") == "unclear"
         misplaced = segment.get("boundary_status") == "unclear"
         end_moment = (segment.get("end_moment") or {}).get("status", "seen")
+        reach = (segment.get("end_moment") or {}).get("range") or {}
         segments.append({
             "sequence_index": int(segment["sequence_index"]),
             "movement_id": segment["movement_id"],
@@ -769,6 +770,7 @@ def build_segmentation_timeline(
             "confidence": float(segment["confidence"]),
             "label_status": "ambiguous" if check == "mismatch" or unclear or misplaced or end_moment != "seen" or recording_start == "unclear" else "provisional",
             **({"end_moment": end_moment} if end_moment != "seen" else {}),
+            **({"end_moment_range": [int(reach["earliest_frame"]), int(reach["latest_frame"])]} if reach.get("timing") == "uncertain" else {}),
         })
     timeline = {
         "schema_version": 2,

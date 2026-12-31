@@ -345,6 +345,8 @@ def evaluate_technique_rules(
             foot_reference, trunk_reference, head,
         )
         blocks = {} if ctx is None else _movement_blocks(ctx, gates) | _covered_point_blocks(ctx, gates, camera_centres)
+        other_ends = [] if ctx is None else [
+            replace(ctx, fixation=int(frame), anchors={**ctx.anchors, "fixation": int(frame)}) for frame in segment.get("end_moment_range", [])]
         if segment is not None and "end_moment" in segment:
             blocks["end_moment"] = f"end_moment_{segment['end_moment']}"
         if ctx is not None and ctx.kick is not None:
@@ -364,7 +366,7 @@ def evaluate_technique_rules(
             "kick_frame": None if ctx is None or ctx.kick is None else ctx.anchors.get("kick_apex"),
             "blocks": sorted(blocks),
             "results": [
-                _not_found(_evaluate(rule, ctx, gates, foot_length, blocks), movement["movement_id"] in not_found)
+                _not_found(_evaluate_at_every_end(rule, ctx, other_ends, gates, foot_length, blocks), movement["movement_id"] in not_found)
                 for rule in catalogue["rules"] if rule_applies_to_movement(rule, movement)
             ],
         })
@@ -637,6 +639,19 @@ def _evaluate(
         evidence["foot_length_range_m"] = list(foot_length)
     result.update(value=value, uncertainty=uncertainty, interval=[value - uncertainty, value + uncertainty])
     return {**result, **_decide(check, value, result["interval"])}
+
+
+def _evaluate_at_every_end(
+    rule: dict[str, Any], ctx: RuleContext | None, other_ends: list[RuleContext], gates: dict[str, Any],
+    foot_length: tuple[float, float] | None, blocks: dict[str, str],
+) -> dict[str, Any]:
+    """An error is said only when it stands at every frame the technique may have ended at (AD-107)."""
+    result = _evaluate(rule, ctx, gates, foot_length, blocks)
+    if result["state"] in {"candidate", DEVIATION} and any(
+        _evaluate(rule, other, gates, foot_length, blocks)["state"] != result["state"] for other in other_ends
+    ):
+        return {**result, "state": "boundary", "reason": "end_moment_uncertain"}
+    return result
 
 
 def _decide(check: dict[str, Any], value: float, interval: list[float]) -> dict[str, Any]:

@@ -921,7 +921,7 @@ def _technique_rules_html(
         f'<h3 style="margin-top:20px">{title}</h3><p>{note}</p><ul class="decision-list">{lists[state]}</ul>'
         for state, title, note in (
             ("deviation", "Sapmalar", "Eğitim kaynağının doğru tarifinden açık ayrılık. Kaynak kesinti yazmıyor."),
-            ("boundary", "Gözle bakılacaklar", "Ölçüm payı sınırı aştığı için sistem karar vermedi."),
+            ("boundary", "Gözle bakılacaklar", "Ölçüm payı sınırı aştığı ya da tekniğin bittiği an belirsiz olduğu için sistem karar vermedi."),
         ) if lists[state]
     )
     shown = [section for section in report["sections"] if section["present"]]

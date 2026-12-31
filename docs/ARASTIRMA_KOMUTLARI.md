@@ -148,8 +148,8 @@ kalmalıdır. Sınırın yarısı ile bir buçuk katı arasında kalan sonuç "e
 Düz renkli giysi hareketi gizleyebilir. Sınırlar uzman onaylı değildir; hata veya puan üretmez.
 
 Eller tam durmadan yavaşlayıp yeniden hızlanıyorsa konsol ve inceleme ekranı o hareket için
-"bitiş anı belirsiz" yazar ve bitişin olabileceği kareleri gösterir. Kural sonuçları değişmez;
-o hareketin adaylarını videoda kontrol edin.
+"bitiş anı belirsiz" yazar ve bitişin olabileceği kareleri gösterir. O harekette bir hata ancak okunan
+bütün bitişlerde görülüyorsa hata adayı olur; yalnız birinde görülüyorsa "sınırda" yazılır, videoda kontrol edin.
 
 ### Örtülen ayak ucu, çekilen el ve avuç yönü
 

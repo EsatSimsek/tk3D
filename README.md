@@ -323,7 +323,8 @@ Resimleri başka kameradan almak için: [Araştırma komutları, 5. bölüm](doc
 - *Yapılıp yapılmadığı belirsiz:* Program ayırt edemedi. Hareketler hiç duraksamadan birbirine bağlanırsa atlanan hareket yine de kaçabilir.
 - *Yeri şüpheli:* İki ayrı okuma hareketin yerini farklı buldu; komşusuyla karışmış olabilir.
 - *Bitiş anı görülemedi* (el birkaç kare görünmedi) ya da *bittiği an belli değil* (el durmadı): tekme dışındaki kurallar ölçülmez, çünkü yanlış anda okunan
-  kural yanlış hata verirdi. *Bitiş anı belirsiz:* kurallar ölçülür, adaylarını videoda kontrol edin.
+  kural yanlış hata verirdi. *Bitiş anı belirsiz:* kurallar ölçülür;
+  hata okunan bitişlerin yalnız birinde görülüyorsa "sınırda" yazılır, videoda kontrol edin.
 - *Başlangıç belirsiz:* Kayıt poomsae'nin ortasından başlıyorsa program ilk hareketi bulur ve söyler; hazır duruşu ve yön kuralları ölçülmez. Hareket
   adlarını kontrol edin. En iyisi kaydı hazır duruşundan başlatmaktır.
 - *Örtülen nokta:* Ayak ucu öbür ayağın, çekilen el gövdenin arkasında kalırsa o ölçüler "ölçülemedi" olur; ayrıntı

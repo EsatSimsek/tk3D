@@ -25,7 +25,7 @@ _PRESENTATION = {
 _RESULTS = {
     "candidate": "Uzman incelemesi gerekir. Puan kesilmez.",
     "deviation": "Kaynak bunun hata ya da kesinti olduğunu yazmıyor. Uzman karar verir.",
-    "boundary": "Ölçüm payı sınırı aştığı için sistem karar vermedi. Görüntüden kontrol edin.",
+    "boundary": "Ölçüm payı sınırı aştığı ya da tekniğin bittiği an belirsiz olduğu için sistem karar vermedi. Görüntüden kontrol edin.",
 }
 STATE_LABELS = {
     "candidate": "HATA ADAYI",
@@ -50,6 +50,7 @@ REASON_LABELS = {
     "limit_beyond_body_reach": "hata resminin sınırı, ölçüm payıyla bedenin ulaşamayacağı kadar uzak",
     "local_foot_scale_not_measurable": "kayıttaki ayak ölçeği ölçülemedi",
     "end_moment_not_seen": "tekniğin bitişi görülemedi; noktalar o anda kayıp",
+    "end_moment_uncertain": "tekniğin bitişi iki ayrı ana düşüyor; hata yalnız birinde görülüyor, videoda kontrol edin",
     "end_moment_not_clear": "tekniğin bittiği an belli değil; eller görünüyor ama durmadı",
     "kick_not_seen": "tekme görülmedi; bacak görünüyor ama ayak adımdakinden fazla kalkmadı",
     "movement_not_in_recording": "kayıtta yok",

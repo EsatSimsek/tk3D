@@ -365,7 +365,7 @@ _PAGE = """<!DOCTYPE html>
 <header><h1>Taegeuk 1: videonda neler görüldü</h1><p class=first><b>Ön sonuç.</b> Bunu bir bilgisayar programı ölçtü, hiçbir uzman onaylamadı; yanılabilir.</p></header>
 <section><h2>Kısaca</h2><p class=short>{short}</p>{gone}</section>
 <section><h2>Hareket hareket</h2><ul class=key><li><b class=error>Bakılacak hata:</b> ölçüm sınırın açıkça dışında.</li>
-<li><b class=unclear>Belli değil:</b> sınıra çok yakın, program karar veremedi.</li>
+<li><b class=unclear>Belli değil:</b> sınıra çok yakın ya da hareketin bittiği an belirsiz; program karar veremedi.</li>
 <li><b class=clear>Açık hata görülmedi:</b> büyük bir hata yok. Doğru yapıldığını göstermez; küçük hatalar görülmeyebilir.</li>
 <li><b class=unmeasured>Ölçülemedi:</b> bakılamadı. İyi ya da kötü demek değildir.</li></ul><ol>{rows}</ol></section>
 {cards}

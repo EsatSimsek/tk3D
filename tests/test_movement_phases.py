@@ -490,7 +490,7 @@ def test_hands_in_view_that_never_stop_are_not_called_lost_points() -> None:
 
 
 def test_a_hand_that_slows_down_without_stopping_makes_the_end_moment_uncertain() -> None:
-    from src.poomsae_scoring.automatic_segmentation import build_automatic_segmentation_diagnostics
+    from src.poomsae_scoring.automatic_segmentation import build_automatic_segmentation_diagnostics, build_segmentation_timeline
     from src.poomsae_scoring.review_report import _unlabelled_segmentation_section
 
     spec, data = _dropout_form(seed=1, dropout_ratio=0.0, noise_m=0.0, movement_count=4)
@@ -510,6 +510,10 @@ def test_a_hand_that_slows_down_without_stopping_makes_the_end_moment_uncertain(
     reach = next(segment for segment in report["segments"] if segment["movement_id"] == "M02")["end_moment"]["range"]
     assert reach["earliest_frame"] <= after["M02"] and reach["latest_frame"] >= end + 10
     assert "bitiş anı belirsiz" in _unlabelled_segmentation_section(report, 4, 4, data["fps"])[1]
+    timeline = build_segmentation_timeline(
+        report, spec, source_binding={"session_id": "s1", "run_id": "r1", "pose_file": "pose.json", "pose_file_sha256": "0" * 64}, timeline_id="auto-1")
+    assert {segment["movement_id"]: segment.get("end_moment_range") for segment in timeline["segments"]} == {
+        "M01": None, "M02": [reach["earliest_frame"], reach["latest_frame"]], "M03": None, "M04": None}
 
 
 def test_an_unseen_end_moment_cannot_be_confirmed() -> None:
@@ -526,6 +530,15 @@ def test_an_unseen_end_moment_cannot_be_confirmed() -> None:
     timeline = build_segmentation_timeline(_gap_report(), spec, source_binding=binding, timeline_id="auto-1")
     for change in ({"end_moment": "seen"}, {"end_moment": "not_seen", "label_status": "confirmed"}):
         timeline["segments"][0] = {**timeline["segments"][0], "label_status": "provisional", **change}
+        with pytest.raises(ScoringContractError, match="end_moment"):
+            validate_movement_timeline(timeline, spec)
+    first = {key: value for key, value in timeline["segments"][0].items() if key != "end_moment"} | {"label_status": "provisional"}
+    start, end = first["start_frame"], first["end_frame"]
+    timeline["segments"][0] = {**first, "end_moment_range": [start, end]}
+    validate_movement_timeline(timeline, spec)
+    for change in ({"end_moment_range": [end, start]}, {"end_moment_range": [start]}, {"end_moment_range": [start, end + 1]},
+                   {"end_moment_range": [start, end], "label_status": "confirmed"}, {"end_moment_range": [start, end], "end_moment": "not_clear"}):
+        timeline["segments"][0] = {**first, **change}
         with pytest.raises(ScoringContractError, match="end_moment"):
             validate_movement_timeline(timeline, spec)
 
