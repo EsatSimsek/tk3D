@@ -871,13 +871,22 @@ def idle_before_next(ctx: RuleContext) -> float | None:
 # --- kick measures ----------------------------------------------------------------
 
 
-def _kick_frames(ctx: RuleContext) -> tuple[int, int, int] | None:
-    """Kick start, apex and landing; None without a kick or a missing anchor."""
-    names = ("kick_execution", "kick_apex", "landing")
-    if ctx.kick is None or any(name not in ctx.anchors for name in names):
+def _kick_frames(ctx: RuleContext) -> tuple[int, int, int | None] | None:
+    """Kick start, apex and landing; None without a kick, its start or its apex.
+
+    The landing alone may be missing: a foot lost as it comes down, or read a few centimetres
+    too high, does not hide what was seen at the apex. Measures that need it ask for it.
+    """
+    if ctx.kick is None or any(name not in ctx.anchors for name in ("kick_execution", "kick_apex")):
         return None
-    start, apex, landing = (int(ctx.anchors[name]) for name in names)
-    return (start, apex, landing) if start < apex < landing else None
+    start, apex = int(ctx.anchors["kick_execution"]), int(ctx.anchors["kick_apex"])
+    landing = int(ctx.anchors["landing"]) if "landing" in ctx.anchors else None
+    return (start, apex, landing) if start < apex and (landing is None or apex < landing) else None
+
+
+def _landed_kick_frames(ctx: RuleContext) -> tuple[int, int, int] | None:
+    frames = _kick_frames(ctx)
+    return None if frames is None or frames[2] is None else (frames[0], frames[1], frames[2])
 
 
 Moment = tuple[float, float, tuple[int, int]]  # value, extra allowance, frames it was read in
@@ -904,7 +913,7 @@ def kick_extension(ctx: RuleContext) -> Moment | None:
         return None
     radius = max(3, int(round(0.1 * ctx.fps)))
     result = _extreme(
-        ctx, max(frames[0], frames[1] - radius), min(frames[2], frames[1] + radius),
+        ctx, max(frames[0], frames[1] - radius), min(ctx.end if frames[2] is None else frames[2], frames[1] + radius),
         lambda f: _knee(ctx, f, ctx.kick), largest=True,
     )
     return _moment(result)
@@ -945,7 +954,7 @@ def kick_support_knee(ctx: RuleContext) -> Moment | None:
 
 
 def kick_rechamber_knee(ctx: RuleContext) -> Moment | None:
-    frames = _kick_frames(ctx)
+    frames = _landed_kick_frames(ctx)
     result = None if frames is None else _extreme(
         ctx, frames[1], frames[2], lambda f: _knee(ctx, f, ctx.kick), largest=False
     )
@@ -965,7 +974,7 @@ def kick_fists_in_front(ctx: RuleContext) -> Moment | None:
 
 
 def kick_support_foot_shift(ctx: RuleContext) -> Moment | None:
-    frames = _kick_frames(ctx)
+    frames = _landed_kick_frames(ctx)
     series = None if frames is None else _series(
         ctx, frames[0], frames[2], lambda f: _point(ctx, f, f"{ctx.support}_ankle")
     )
@@ -984,7 +993,8 @@ def kick_height(ctx: RuleContext) -> Moment | None:
     """Highest ankle of the kick; one anchor frame could sit a few frames off the peak."""
     frames = _kick_frames(ctx)
     result = None if frames is None else _extreme(
-        ctx, frames[0], frames[2], lambda f: _trunk_percent(ctx, f, _point(ctx, f, f"{ctx.kick}_ankle")), largest=True
+        ctx, frames[0], ctx.end if frames[2] is None else frames[2],
+        lambda f: _trunk_percent(ctx, f, _point(ctx, f, f"{ctx.kick}_ankle")), largest=True,
     )
     return _moment(result)
 

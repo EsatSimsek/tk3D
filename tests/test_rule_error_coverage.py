@@ -441,6 +441,26 @@ def test_the_punch_after_a_kick_has_a_preparation(ideal: Ideal, catalogue: dict)
             assert results[movement, rule_id]["state"] == "measured_only", (movement, rule_id)
 
 
+def test_a_kick_whose_landing_was_not_seen_is_still_measured_at_its_apex(ideal: Ideal, catalogue: dict) -> None:
+    """A floor read two degrees askew left M16 without a landing, and all eleven kick measures with it."""
+    points, timeline = ideal.points.copy(), ideal.timeline
+    ERRORS["AC-06"][1](ideal, points)  # support knee, at the apex of M14
+    seen = ideal.evaluate(catalogue, points)
+    ideal.timeline = {**timeline, "segments": [
+        {**item, "anchors": {name: frame for name, frame in item["anchors"].items() if name != "landing"}}
+        if item["movement_id"] in {"M14", "M16"} else item for item in timeline["segments"]]}
+    try:
+        lost = ideal.evaluate(catalogue, points)
+    finally:
+        ideal.timeline = timeline
+    kick_rules = {rule for movement, rule in seen if movement == "M14" and (seen[movement, rule]["measure"] or "").startswith("kick_")}
+    assert len(kick_rules) == 11 and lost["M14", "AC-06"]["state"] == "candidate"
+    for movement in ("M14", "M16"):
+        changed = {rule for rule in kick_rules if lost[movement, rule] != seen[movement, rule]}
+        # After the apex until the landing: only these two cannot be read without it.
+        assert changed == {"AC-07", "AC-10"} and {lost[movement, rule]["state"] for rule in changed} == {"not_measurable"}
+
+
 def test_kick_errors_are_shown_at_the_kick(ideal: Ideal, catalogue: dict, tmp_path: Path) -> None:
     """At the technique's end the support leg is straight again: the picture would contradict the error."""
     points = ideal.points.copy()
