@@ -236,6 +236,10 @@ def build_athlete_page(
         short = f"{len(performed)} harekete bakıldı. Hata gibi görünen bir şey var, aşağıda. Videodan kontrol et."
     else:
         short = f"{len(performed)} harekete bakıldı, açık bir hata görülmedi. Belli olmayan ve ölçülemeyen noktalar aşağıda."
+    # A movement in doubt has a card; without a word here the page read as if nothing had been seen.
+    doubted = {name: item["kind"] for item in findings if item["state"] != "candidate" for name in item["movement_ids"]}
+    if doubted:
+        short += f" {_names([name for name in order if name in doubted])} için belli olmayan bir şey var, aşağıda."
     numbers = [int(name[1:]) for name in absent]
     in_a_row = len(numbers) > 2 and numbers[-1] - numbers[0] == len(numbers) - 1
     missing = f"{numbers[0]}–{numbers[-1]}. hareketler" if in_a_row else _names(absent) if absent else ""
@@ -255,6 +259,8 @@ def build_athlete_page(
         if not (own_errors or count["unclear"] or count["clear"]):
             lines["unmeasured"] = "Ölçülemedi: bu hareket için bir şey söylenemez"
         shown = [(key, line) for key, line in lines.items() if line]
+        if name in doubted:
+            shown.insert(bool(own_errors), ("unclear", "Yapıldığı belli değil, videoya bak" if doubted[name] == "left_out" else "Belli olmayan bir şey görüldü, videoya bak"))
         rest = "".join(f"<li>{line}</li>" for _key, line in shown[1:])
         about = _description(movements[name]) if name in movements else ""
         rows.append(f"<li class=row><div><h3>{_name(name)}</h3><p class=about>{escape(about)}</p></div>"
@@ -262,11 +268,13 @@ def build_athlete_page(
         points.append(_points(name, answers, sections[name], text, fps))
     cards = [_finding_card(item, text, fps) for item in findings] + _error_cards(errors, movements, text, fps, pictures)
     marked = any("*" in item for item in points)
+    files = ", ".join(_unique(Path(path).name for _camera, path in cameras or []))
+    times = (f"<p>Süreler, sonuçların çıkarıldığı videonundur{f' ({escape(files)})' if files else ''}. Kesilmeden önceki asıl kayıtta ve "
+             "duraklatmalı inceleme videosunda farklıdır.</p>")
     return _PAGE.format(
-        style=_STYLE, short=escape(short), gone=gone, rows="".join(rows), points="".join(points),
+        style=_STYLE, short=escape(short), gone=gone, rows="".join(rows), points=("" if cards else times) + "".join(points),
         star="<p class=small>* Bu nokta güvenilir ölçülemiyor; hata olsa da kaçmış olabilir.</p>" if marked else "",
-        cards=("<section><h2>Bakılacak yerler</h2><p>Her birini videoda verilen anda kendin kontrol et. Süreler kamera videosunun süresidir; "
-               "duraklatmalı inceleme videosunda farklıdır.</p>" + "".join(cards) + "</section>") if cards else "",
+        cards=("<section><h2>Bakılacak yerler</h2><p>Her birini videoda verilen anda kendin kontrol et.</p>" + times + "".join(cards) + "</section>") if cards else "",
         face="Yüzünün görünebileceği resimler içerir; paylaşırken buna dikkat et." if pictures else "")
 
 
@@ -275,9 +283,12 @@ def _points(name: str, answers: dict[str, list[dict[str, Any]]], section: dict[s
         return ", ".join(_unique(text["rules"][row["rule_id"]]["looks_at"] + ("*" if star and text["rules"][row["rule_id"]].get("weak") else "") for row in rows))
 
     parts = []
-    if answers["unclear"]:
-        frame = section.get("fixation_frame")
-        parts.append(("unclear", "Belli değil" + ("" if frame is None else f", videoda {clock(frame, fps)} anına bak"), what(answers["unclear"])))
+    # The leg is down again when the technique ends: what was read during the kick is looked at there.
+    for at_kick, moment in ((True, "kick_frame"), (False, "fixation_frame")):
+        rows = [row for row in answers["unclear"] if bool((row.get("evidence") or {}).get("at_kick")) == at_kick]
+        if rows:
+            frame = section.get(moment)
+            parts.append(("unclear", "Belli değil" + ("" if frame is None else f", videoda {clock(frame, fps)} anına bak"), what(rows)))
     if answers["unmeasured"]:
         reasons: dict[str, list[dict[str, Any]]] = {}
         for row in answers["unmeasured"]:

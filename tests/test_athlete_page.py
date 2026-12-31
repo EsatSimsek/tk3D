@@ -128,6 +128,26 @@ def test_what_was_left_out_or_done_wrongly_is_said_in_plain_words(ideal: Ideal, 
     assert "2., 4., 5. ve 11. harekette hata" in said["candidate"] and "2., 4. ve 5. harekette hata" in said["boundary"]
 
 
+def test_a_movement_in_doubt_is_said_in_its_row_and_in_short(ideal: Ideal, result) -> None:
+    """The card alone was there, while the page above it counted 18 movements and saw no clear mistake."""
+    report, timeline = deepcopy(result[0]), result[1]
+    report["form_findings"] = [_finding("left_out", "boundary", ["M08"]), _finding("wrong_hand", "boundary", ["M12"])]
+    page = build_athlete_page(report, timeline, ideal.spec, TEXT)
+    assert "8. ve 12. hareket için belli olmayan bir şey var" in _words(page)
+    row = {number: re.search(rf"<li class=row><div><h3>{number}\. hareket</h3>.*?</ul></div></li>", page, re.S)[0] for number in (7, 8, 12)}
+    assert "Yapıldığı belli değil" in row[8] and "Belli olmayan bir şey görüldü" in row[12] and "Yapıldığı" not in row[7] + row[12]
+
+
+def test_the_page_says_which_video_its_times_are_of(ideal: Ideal, result) -> None:
+    """A phone's own recording starts earlier than the cut the results come from."""
+    report, timeline = deepcopy(result[0]), result[1]
+    cameras = [(name, Path("videos") / f"{name}.mp4") for name in ("p1", "p2")]
+    said = [_words(build_athlete_page(report, timeline, ideal.spec, TEXT, cameras=cameras))]
+    report.update(candidate_groups=[], deviation_groups=[], form_findings=[])  # no card: the times below need it too
+    said.append(_words(build_athlete_page(report, timeline, ideal.spec, TEXT, cameras=cameras)))
+    assert all(words.count("(p1.mp4, p2.mp4)") == 1 and "Kesilmeden önceki" in words for words in said)
+
+
 def test_a_movement_that_looks_like_the_one_before_is_said_both_ways(ideal: Ideal, result) -> None:
     report, timeline = deepcopy(result[0]), result[1]
     report["form_findings"] = [{**_finding("repeated", "boundary", ["M08"]), "instead_of": "M09"}]
