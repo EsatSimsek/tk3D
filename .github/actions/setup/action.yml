@@ -1,0 +1,16 @@
+name: Python and packages
+description: The same environment for the checks and for every part of the tests
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v6
+      with:
+        python-version: "3.11"
+    - name: Install dependencies
+      shell: pwsh
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+    - name: Install CPU PyTorch for runtime checkpoint tests
+      shell: pwsh
+      run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
