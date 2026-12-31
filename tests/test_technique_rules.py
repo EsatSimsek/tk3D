@@ -633,7 +633,8 @@ def test_an_inward_rear_foot_is_not_an_open_rear_foot(performance: Performance, 
     for toe in (20, 21):
         points[window, toe, :2] = points[window, 22, :2] + (points[window, toe, :2] - points[window, 22, :2]) @ rotation.T
     result = _results(performance.evaluate(catalogue, points))["M05", "AG-03"]
-    assert result["value"] < -20.0 and result["state"] == "conforms"
+    # Not an error, and not right either: the source limits only the outward side.
+    assert result["value"] < -20.0 and (result["state"], result["reason"]) == ("measured_only", "foot_turned_inward_has_no_limit")
 
 
 def test_a_step_in_m12_is_one_root_cause_and_blocks_stance_measures(performance: Performance, catalogue: dict) -> None:
