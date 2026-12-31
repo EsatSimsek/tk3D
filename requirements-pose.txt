@@ -1,9 +1,10 @@
 # Known-working CUDA research environment layered on requirements.txt.
 -r requirements.txt
 --extra-index-url https://download.pytorch.org/whl/cu130
+# The build must be named here: without +cu130 a build for the CPU would do as well.
 torch==2.13.0+cu130
 torchvision==0.28.0+cu130
 # Not imported by this repository, but by the ViTPose model source it loads from external/vitpose.
-timm>=1.0
-rfdetr==1.7.0
-supervision==0.27.0
+timm
+rfdetr
+supervision

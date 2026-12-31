@@ -1,12 +1,13 @@
-# Tier 1 Windows development/test aggregate. Package minimums live in pyproject.toml.
-numpy>=1.26
-opencv-python>=5.0
-imageio-ffmpeg==0.6.0
-PyYAML>=6.0
-pandas>=2.2
-matplotlib>=3.8
-Pillow>=10
-scipy>=1.12
-reportlab>=4.2
-pytest>=8.2
-ruff==0.16.8
+# What the light tests and the tools need. Lowest accepted versions: pyproject.toml. Installed versions: constraints.txt.
+-c constraints.txt
+numpy
+opencv-python
+imageio-ffmpeg
+PyYAML
+pandas
+matplotlib
+Pillow
+scipy
+reportlab
+pytest
+ruff

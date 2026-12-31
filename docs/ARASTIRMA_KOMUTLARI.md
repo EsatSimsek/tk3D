@@ -496,7 +496,7 @@ Write-Host "Kural formu: $((Resolve-Path "output\pdf\taegeuk1_kural_formu_hakem_
 
 ```powershell
 Set-Location "$env:USERPROFILE\Desktop\tk3D"
-.\.venv312\Scripts\python.exe -m pip install -e ".[docs]"
+.\.venv312\Scripts\python.exe -m pip install -e ".[docs]" -c constraints.txt
 $runId = '<tamamlanmış-poomsae-run-id>'
 $data = 'data\poomsae_1_zed2i_20260731_trimmed'
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'

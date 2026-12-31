@@ -175,13 +175,16 @@ Set-Location "$env:USERPROFILE\Desktop\tk3D"
 py -3.12 -m venv .venv312
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 .\.venv312\Scripts\Activate.ps1
-python -m pip install --upgrade pip setuptools wheel
+python -m pip install --upgrade pip setuptools wheel -c constraints.txt
 python -m pip install -r requirements-pose.txt
 python -m pip install -e . --no-deps --no-build-isolation
 ```
 
-GitHub adresini size verilen depo adresiyle değiştirin. `requirements-pose.txt` doğrulanan CUDA 13 PyTorch sürümlerini sabitler. Yalnız CPU ile hafif
-testler yapılabilir; gerçek inference ayarı `cuda:0` kullanır.
+GitHub adresini size verilen depo adresiyle değiştirin. Yalnız CPU ile hafif testler yapılabilir; gerçek inference ayarı `cuda:0` kullanır.
+
+Bütün paketlerin sürümü `constraints.txt` içinde sabittir, dolaylı gelenler de; bugün kurulan ile bir yıl sonra kurulan aynıdır. Bir sürümü yükseltmek
+için yalnız o dosyadaki satırı değiştirin, `python -m pip install -r requirements-pose.txt` komutunu çalıştırın ve testleri koşun. Model ya da görüntü
+okuyan bir paket (`torch`, `opencv-python`, `numpy`, `scipy`, `rfdetr`, `timm`) değiştiyse kısa bir gerçek koşuyla da karşılaştırın.
 
 ### 2.3 pyzed (ZED kaydı için)
 
