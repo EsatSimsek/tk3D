@@ -645,6 +645,8 @@ def _evaluate(
     if other is not None and _decide(check, other, [other - uncertainty, other + uncertainty])["state"] != decided["state"]:
         evidence["second_reading"] = other
         decided = {"state": "boundary", "reason": "two_readings_of_the_pause_differ"}
+    if decided["state"] == "conforms" and measure.silent_below is not None and result["interval"][1] < measure.silent_below:
+        decided = {"state": "measured_only", "reason": "foot_turned_inward_has_no_limit"}
     return {**result, **decided}
 
 

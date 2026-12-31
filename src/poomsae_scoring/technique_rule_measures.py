@@ -125,6 +125,8 @@ class RuleMeasure:
     at_kick: bool = False  # read during the kick, not at the technique's end
     # The same thing read another way; None where that is not possible. A state holds only when both agree.
     second: Callable[[RuleContext], float | None] | None = None
+    # A one-sided limit says nothing about values below this: they are measured, never called right.
+    silent_below: float | None = None
 
 
 # --- geometry helpers -------------------------------------------------------------
@@ -1018,7 +1020,7 @@ _HEAD = ("nose_body", "ear:both")
 _KICK = ("leg:kick",)
 
 
-def _w(measure_id: str, label: str, unit: str, fn: Callable[..., Any], *landmarks: str, **flags: bool) -> RuleMeasure:
+def _w(measure_id: str, label: str, unit: str, fn: Callable[..., Any], *landmarks: str, **flags: Any) -> RuleMeasure:
     return RuleMeasure(measure_id, label, unit, WINDOW, fn, landmarks, **flags)
 
 
@@ -1033,7 +1035,7 @@ _RECORDS = (
     _w("head_down_deg", "Başın hazır duruşa göre aşağı eğimi", "deg", head_down, *_HEAD),
     _w("facing_error_deg", "Bakılan yönün sapması (baş ve ön ayak)", "deg", facing_error, *_HEAD, "foot:lead"),
     _w("front_foot_outward_deg", "Ön ayağın dışa açısı", "deg", front_foot_angle, "foot:lead", needs_seen_toe="lead", **_STANCE),
-    _w("rear_foot_outward_deg", "Arka ayağın dışa açısı", "deg", rear_foot_angle, "foot:rear", needs_seen_toe="rear", **_STANCE),
+    _w("rear_foot_outward_deg", "Arka ayağın dışa açısı", "deg", rear_foot_angle, "foot:rear", needs_seen_toe="rear", silent_below=0.0, **_STANCE),
     _w("ready_toe_out_deg", "En çok dönen ayağın dışa açısı", "deg", largest_toe_out, "foot:both", needs_seen_toe="both"),
     _w("least_knee_angle_deg", "Daha bükülü dizin açısı", "deg", least_knee_angle, "leg:both"),
     _w("rear_knee_angle_deg", "Arka diz açısı", "deg", rear_knee_angle, "leg:rear", needs_feet_order=True),

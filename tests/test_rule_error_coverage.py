@@ -441,6 +441,18 @@ def test_the_punch_after_a_kick_has_a_preparation(ideal: Ideal, catalogue: dict)
             assert results[movement, rule_id]["state"] == "measured_only", (movement, rule_id)
 
 
+@pytest.mark.parametrize(("movement", "rule_id"), [("M02", "AS-03"), ("M05", "AG-03")])
+def test_a_rear_foot_turned_inward_is_not_called_right(ideal: Ideal, catalogue: dict, movement: str, rule_id: str) -> None:
+    """The source gives 30 degrees outward at most; 45 degrees inward passed that limit."""
+    states = {}
+    for outward in (-45.0, 0.0, 20.0, 60.0):
+        points = ideal.points.copy()
+        ideal.turn_foot(points, ideal.whole(movement), "left" if ideal.lead(movement) == "right" else "right", outward)
+        states[outward] = ideal.evaluate(catalogue, points)[movement, rule_id]
+    assert [item["state"] for item in states.values()] == ["measured_only", "conforms", "boundary", "candidate"]
+    assert "içe dönük" in REASON_LABELS[states[-45.0]["reason"]] and states[-45.0]["value"] < -30.0
+
+
 @pytest.mark.parametrize(("sway", "state"), [(0.0, "candidate"), (0.06, "boundary")])
 def test_a_small_sway_does_not_end_a_long_pause(ideal: Ideal, catalogue: dict, sway: float, state: str) -> None:
     """Four more seconds after M03. A sway of the trunk in the middle was read as the start of M04: 2 s, "conforms"."""

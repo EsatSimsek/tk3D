@@ -44,6 +44,7 @@ REASON_LABELS = {
     "athlete_foot_length_unknown": "sporcunun ayak boyu girilmedi",
     "covered_by_other_rules": "başka kurallar ölçüyor",
     "expected_lead_foot_is_not_in_front": "beklenen ayak önde değil",
+    "foot_turned_inward_has_no_limit": "ayak içe dönük; kaynak yalnız dışa açıklığın üst sınırını veriyor",
     "indirect_measurement_only": "yalnız dolaylı ölçülebiliyor",
     "informational_only": "bilgi amaçlı",
     "insufficient_valid_landmarks_or_anchors": "nokta veya faz kanıtı yetersiz",
