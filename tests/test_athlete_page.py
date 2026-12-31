@@ -135,6 +135,24 @@ def test_a_movement_that_looks_like_the_one_before_is_said_both_ways(ideal: Idea
     assert "Ya 8. hareket iki kez yapıldı, 9. hareket atlandı ya da 9. hareket yanlış yöne yapıldı." in words and not UNPLAIN.search(words)
 
 
+def test_what_was_seen_at_one_moment_is_on_one_card(ideal: Ideal, result) -> None:
+    report, timeline = deepcopy(result[0]), result[1]
+    once = build_athlete_page(report, timeline, ideal.spec, TEXT)
+    before = _words(once)
+    section = next(item for item in report["sections"] if item["movement_id"] == "M05")
+    short, arm = (next(row for row in section["results"] if row["rule_id"] == name) for name in ("AG-01", "AM-05"))
+    arm.update(state="candidate", evidence={**arm["evidence"], "start_frame": short["evidence"]["start_frame"], "end_frame": short["evidence"]["end_frame"]})
+    report["candidate_groups"].append({"movement_id": "M05", "error_group": "arm_test", "rule_ids": ["AM-05"]})
+    page = build_athlete_page(report, timeline, ideal.spec, TEXT)
+    words = _words(page)
+    assert page.count("<article class=card>") == once.count("<article class=card>")  # one more mistake, no new card
+    assert "5. hareket: ayaklar, blok yapan kol" in words and "Aynı anda 2 şey görüldü" in words and "2 bakılacak hata" in words
+    assert words.count("Ne görüldü") == before.count("Ne görüldü") + 1 and words.count("Videoda") == before.count("Videoda")
+    arm["evidence"]["start_frame"] -= 60
+    arm["evidence"]["end_frame"] -= 60
+    assert "5. hareket: ayaklar, blok" not in _words(build_athlete_page(report, timeline, ideal.spec, TEXT))
+
+
 def test_a_partial_recording_says_nothing_about_the_rest(ideal: Ideal, result) -> None:
     report, timeline = deepcopy(result[0]), result[1]
     for section in report["sections"][7:19]:

@@ -263,7 +263,7 @@ def build_review_html(
     <section class="section"><h2>Puanlamayı kapalı tutan kapılar</h2><ul>{blocker_html}</ul></section>
   </div>
   <section class="section"><h2>Kaynaklar ve yorum sınırı</h2><p>{_escape(evidence_report.get("interpretation", ""))}</p><div class="sources">{sources}</div></section>
-  <footer>Timeline: {_escape(timeline["timeline_id"])} · Pose SHA-256 doğrulaması: {_escape(readiness_report.get("pose_binding", {}).get("status", "unknown"))}</footer>
+  <footer>Hareket çizelgesi: {_escape(timeline["timeline_id"])} · {_escape(readiness_report.get("pose_binding", {}).get("message", "Bağlı 3B dosya denetlenmedi."))}</footer>
   <div class="sync-controls">{''.join(f'<a href="{html.escape(url, quote=True)}">{html.escape(label)}</a> ' for label, url in (fixation_quality_urls or {}).items() if url)}</div>
   {fixation_review_section(automatic_segmentation_report)}
 </main>

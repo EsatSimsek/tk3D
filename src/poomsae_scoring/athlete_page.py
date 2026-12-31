@@ -303,13 +303,17 @@ def _finding_card(item: dict[str, Any], text: dict[str, Any], fps: float) -> str
 def _error_cards(
     errors: list[dict[str, Any]], movements: dict[str, dict[str, Any]], text: dict[str, Any], fps: float, pictures: dict[int, list[tuple[int, bytes]]],
 ) -> list[str]:
-    """The same mistake in several movements is said once, with every place it was seen."""
+    """The same mistake in several movements is said once, with every place it was seen.
+
+    What was seen in the same movements at the same moments is on one card: a page with three
+    cards for one arm at one instant reads like three mistakes to look for.
+    """
     same: dict[tuple, list[tuple[int, dict[str, Any], str]]] = {}
     for key, item in enumerate(errors):
         seen = " ".join(_unique(_seen(row, movements.get(item["movement_id"]), text) for row in item["rows"]))
         alike = (item["state"], text["rules"][item["rows"][0]["rule_id"]]["looks_at"], re.sub(r"\d[\d,]*", "", seen))
         same.setdefault(alike, []).append((key, item, seen))
-    cards = []
+    together: dict[tuple, list[tuple[str, str, str]]] = {}  # per place: part of the body, words, pictures
     for (state, _looks_at, _seen_text), members in same.items():
         first = members[0][1]["rows"][0]
         words, several = text["rules"][first["rule_id"]], len(members) > 1
@@ -326,23 +330,35 @@ def _error_cards(
             start, end = evidence["start_frame"], evidence["end_frame"]
             moment = f"{clock(start, fps)} – {clock(end, fps)} arası" if end - start > _LONG_SEC * fps else clock((start + end) / 2.0, fps)
             moments.append(f"{name}: {moment}" if several else moment)
-        figures = ""
+        figures = []
         for name, (key, _item, _words) in zip(names, members, strict=True):
             shown = pictures.get(key, [])
             for position, (frame, picture) in enumerate(shown):
                 label = (("Önceki hareketin sonu, ", "Bu hareketin sonu, ")[position] if len(shown) == 2 else f"{name}, ") + clock(frame, fps)
-                figures += (f"<figure><img alt='{escape(name)}, {label}' src='data:image/jpeg;base64,{base64.b64encode(picture).decode()}'>"
-                            f"<figcaption>{label}</figcaption></figure>")
+                figures.append(f"<figure><img alt='{escape(name)}, {label}' src='data:image/jpeg;base64,{base64.b64encode(picture).decode()}'>"
+                               f"<figcaption>{label}</figcaption></figure>")
         widest = max((item["rows"][0] for _key, item, _words in members), key=lambda row: row["uncertainty"])
         allowance = (f"<dt>Yanılma payı</dt><dd>Ölçüm yaklaşık {_number(widest['uncertainty'], widest['unit'])} yanılabilir; buna rağmen sınırın dışında.</dd>"
                      if widest["unit"] in {"deg", "cm", "sec", "foot_length"} else "")
         when = f"<dt>Videoda</dt><dd>{'<br>'.join(moments)}</dd>" if moments else ""
         differs = "<p class=small>Kaynak bunu açıkça hata diye yazmıyor; doğru biçimden belirgin bir fark.</p>" if state == "deviation" else ""
+        place = (_names([item["movement_id"] for _key, item, _words in members]), when)
+        together.setdefault(place, []).append((words["part"], (
+            f"<dt>Ne görüldü</dt><dd>{seen_html}</dd><dt>Doğrusu</dt><dd>{escape(words['correct'])} <small>Kaynak: {escape(words['source'])}.</small></dd>",
+            allowance, differs), figures))
+    cards = []
+    for (names, when), items in together.items():
+        figures = "".join(_unique(figure for _part, _words, own in items for figure in own))
+        parts = _unique(part for part, _words, _own in items)
+        if len(items) == 1:
+            (seen, allowance, differs), = (words for _part, words, _own in items)
+            body, after = f"<dl>{seen}{when}{allowance}</dl>", differs
+        else:
+            body, after = f"<div class=several><p>Aynı anda {len(items)} şey görüldü; tek bir hatanın sonucu olabilirler.</p><dl>{when}</dl>" + "".join(
+                f"<h4>{escape(part[:1].upper() + part[1:])}</h4><dl>{seen}{allowance}</dl>{differs}" for part, (seen, allowance, differs), _own in items) + "</div>", ""
         cards.append(
-            f"<article class=card><h3>{escape(_names([item['movement_id'] for _key, item, _words in members]))}: {escape(words['part'])}</h3>"
-            + "<div class=body>" + (f"<div class=figures>{figures}</div>" if figures else "")
-            + f"<dl><dt>Ne görüldü</dt><dd>{seen_html}</dd><dt>Doğrusu</dt><dd>{escape(words['correct'])} <small>Kaynak: {escape(words['source'])}.</small></dd>"
-            f"{when}{allowance}</dl></div>{differs}</article>")
+            f"<article class=card><h3>{escape(names)}: {escape(', '.join(parts))}</h3>"
+            + "<div class=body>" + (f"<div class=figures>{figures}</div>" if figures else "") + f"{body}</div>{after}</article>")
     return cards
 
 
@@ -352,7 +368,7 @@ h1{font-size:27px;line-height:1.2;margin:6px 0 12px;text-wrap:balance}h2{font-si
 small{color:#4d5b61;font-size:14px;display:block}.small,.about,.rest,figcaption{font-size:15px;color:#4d5b61}.key{font-size:15px;margin:6px 0 14px}.key li{margin:5px 0}
 .error{color:#a5281b}.unclear{color:#7d5600}.clear{color:#1f6240}.unmeasured{color:#46525a}.main{font-weight:700;margin:0}
 .row{border-top:1px solid #c9d2d5;padding:12px 0;display:grid;gap:4px}.about{margin:2px 0}.card{border:1px solid #c9d2d5;border-radius:8px;padding:14px;margin:14px 0}
-.figures{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}figure{margin:0;flex:0 1 calc(50% - 4px);min-width:0}figure:only-child{flex-basis:320px}.body dl{flex:1}img{width:100%;height:auto;display:block;border-radius:5px}figcaption{margin-top:3px}
+.figures{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}figure{margin:0;flex:0 1 calc(50% - 4px);min-width:0}figure:only-child{flex-basis:320px}.body dl,.several{flex:1}h4{font-size:16px;margin:14px 0 0;padding-top:10px;border-top:1px solid #e1e7e9}img{width:100%;height:auto;display:block;border-radius:5px}figcaption{margin-top:3px}
 summary{cursor:pointer;font-size:21px;font-weight:700;margin:34px 0 8px;padding:6px 0}summary:focus-visible{outline:3px solid #346e91;outline-offset:3px}.points{border-top:1px solid #e1e7e9;padding:12px 0;font-size:16px}
 footer{border-top:1px solid #c9d2d5;margin-top:30px;padding-top:10px;font-size:15px;color:#4d5b61}
 @media(min-width:620px){.row{grid-template-columns:1.25fr 1fr;gap:20px}figure,figure:only-child{flex:0 0 auto;width:230px}.body{display:flex;gap:18px}.figures{flex:0 0 230px;align-content:flex-start}}

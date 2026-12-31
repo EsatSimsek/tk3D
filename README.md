@@ -321,7 +321,7 @@ Resimleri başka kameradan almak için: [Araştırma komutları, 5. bölüm](doc
 **Videoda kendiniz bakmanız gereken uyarılar.** Uyarılar her hatayı yakalamaz.
 
 - *Yapılıp yapılmadığı belirsiz:* Program ayırt edemedi. Hareketler hiç duraksamadan birbirine bağlanırsa atlanan hareket yine de kaçabilir.
-- *Yeri şüpheli:* İki ayrı okuma hareketin yerini farklı buldu; komşusuyla karışmış olabilir.
+- *Yeri şüpheli:* Program, hareketlerin atlanmış olabileceğini hesaba katınca bu hareketi başka yerde buluyor; komşusuyla karışmış olabilir.
 - *Bitiş anı görülemedi* (el birkaç kare görünmedi) ya da *bittiği an belli değil* (el durmadı): tekme dışındaki kurallar ölçülmez, çünkü yanlış anda okunan
   kural yanlış hata verirdi. *Bitiş anı belirsiz:* kurallar ölçülür;
   hata okunan bitişlerin yalnız birinde görülüyorsa "sınırda" yazılır, videoda kontrol edin.
