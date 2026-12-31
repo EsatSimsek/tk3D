@@ -191,6 +191,10 @@ def _form_text(finding: dict[str, Any]) -> tuple[str, str, str, str]:
     """Title, what was seen, what is expected, and what else it could be."""
     names, sure = ", ".join(finding["movement_ids"]), finding["state"] == "candidate"
     kind = finding["kind"]
+    if kind == "repeated" and "instead_of" in finding:
+        other = finding["instead_of"]
+        return (f"{names} iki kez yapılmış olabilir", f"{other} yerinde {names} ile aynı bitiş", "Her hareket bir kez yapılır",
+                f"Ya {names} tekrarlanıp {other} atlandı ya da {other} yanlış yöne yapıldı; ayak, el ve yükseklik ikisinde aynı.")
     if kind == "repeated":
         return (f"{names} tekrarlanmış görünüyor", "Aynı teknik ikinci kez bitirildi", "Her hareket bir kez yapılır",
                 "El yerinden ayrılıp aynı bitişe döndü. Yeniden başlama da olabilir." if names == "M01" else
@@ -204,6 +208,9 @@ def _form_text(finding: dict[str, Any]) -> tuple[str, str, str, str]:
                 "18 hareket kitaptaki sırayla yapılır",
                 f"En çok {like} hareketine benziyor; sırası değişmiş de olabilir." if like else "Formdaki hiçbir harekete benzemiyor.")
     if kind == "wrong_hand":
+        if not sure:
+            return (f"{names} öbür elle yapılmış olabilir", "Alt bloğu öbür el bitirdi, yön de farklı", "Bloğu hareketin kendi eli yapar",
+                    "Yalnız öndeki ayak bu hareketi gösteriyor; hareket yapılmamış da olabilir.")
         return (f"{names} öbür elle yapılmış görünüyor", "Alt bloğu öbür el bitirdi", "Bloğu hareketin kendi eli yapar",
                 "Yön ve öndeki ayak doğru; önde ve aşağıda biten el öbür el.")
     if kind == "left_out":

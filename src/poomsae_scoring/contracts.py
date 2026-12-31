@@ -587,11 +587,13 @@ def _validate_sequence_findings(payload: Any, movement_ids: list[str], frame_cou
         kind = _require_mapping(finding, "sequence finding").get("kind")
         if kind not in details:
             raise ScoringContractError(f"unknown sequence finding kind: {kind}")
+        optional = {"instead_of"} & set(finding) if kind == "repeated" else set()
         _require_exact_keys(
-            finding, {"kind", "state", "movement_ids", "start_frame", "end_frame"} | details[kind], "sequence finding")
+            finding, {"kind", "state", "movement_ids", "start_frame", "end_frame"} | details[kind] | optional, "sequence finding")
         if finding["state"] not in {"candidate", "boundary"}:
             raise ScoringContractError("a sequence finding is a candidate or a boundary")
-        named = [*finding["movement_ids"], *finding.get("looks_like", []), *([finding["after_movement"]] if kind == "restarted" else [])]
+        named = [*finding["movement_ids"], *finding.get("looks_like", []), *([finding["after_movement"]] if kind == "restarted" else []),
+                 *([finding["instead_of"]] if optional else [])]
         if not finding["movement_ids"] or not set(named) <= set(movement_ids):
             raise ScoringContractError("a sequence finding must name movements of the PoomsaeSpec")
         if _frame_index(finding["start_frame"], "start_frame", frame_count) > _frame_index(finding["end_frame"], "end_frame", frame_count):

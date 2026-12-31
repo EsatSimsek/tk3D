@@ -16,6 +16,8 @@ at what the finder leaves over and says it.
   that rose more than in a step but less than in a kick, is not called a missing kick.
 
 * A low block done with the other hand is said here, because its rule cannot see it (AD-103).
+* A movement done the wrong way round can end just like the movement before it. Whether that one
+  was done twice instead is then not told apart: both are said (AD-107).
 
 Everything here is a review candidate or something to look at. Nothing carries points.
 """
@@ -321,6 +323,7 @@ def wrong_hand_blocks(
     G-02 asks whether the movement's own hand ends in the technique's zone. The pulled fist at
     the belt lies in the zone of the low block, so there it cannot tell the hands apart. The
     other hand in front, at the height of the low block, in the right stance and direction can.
+    When the direction differs too, only the stance speaks for the movement: that is to be looked at.
     """
     wanted = {movement["movement_id"]: expected_cues(movement) for movement in movements}
     result = []
@@ -329,11 +332,36 @@ def wrong_hand_blocks(
         cue = cues[segment["motion_episode"]["candidate_episode_id"]]
         if expected["level"] != "low" or cue["level"] != "low" or segment["end_moment"]["status"] != "seen":
             continue
-        if [checks.get(key, {}).get("status") for key in ("heading", "lead_foot", "active_hand")] != ["match", "match", "mismatch"]:
+        if [checks.get(key, {}).get("status") for key in ("lead_foot", "active_hand")] != ["match", "mismatch"]:
             continue
-        if any(segment["movement_id"] in item["movement_ids"] for item in findings):
+        heading = checks.get("heading", {}).get("status")
+        if heading not in {"match", "mismatch"} or any(segment["movement_id"] in item["movement_ids"] for item in findings):
             continue
-        result.append(_finding("wrong_hand", "candidate", segment["movement_id"], cue))
+        result.append(_finding("wrong_hand", "candidate" if heading == "match" else "boundary", segment["movement_id"], cue))
+    return result
+
+
+def repeats_of_the_one_before(
+    segments: list[dict[str, Any]], findings: list[dict[str, Any]], cues: list[dict[str, Any]], movements: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Movements in another direction than theirs that end just like the movement right before them.
+
+    Foot, hand and that hand's height are the same in both, so the wrong direction and "the one
+    before twice, this one left out" leave the same trace. SQ-02 says the first, this the second.
+    """
+    order = [movement["movement_id"] for movement in movements]
+    wanted = {movement["movement_id"]: expected_cues(movement) for movement in movements}
+    result = []
+    for before, segment in zip(segments, segments[1:], strict=False):
+        name, earlier = segment["movement_id"], before["movement_id"]
+        cue, other = (cues[item["motion_episode"]["candidate_episode_id"]] for item in (segment, before))
+        if order.index(name) != order.index(earlier) + 1 or any(wanted[name][key] != wanted[earlier][key] for key in CUES):
+            continue
+        if ((segment.get("identity_checks") or {}).get("heading") or {}).get("status") != "mismatch" or not _alike(cue, other):
+            continue
+        if any({name, earlier} & set(item["movement_ids"]) for item in findings):
+            continue
+        result.append(_finding("repeated", "boundary", earlier, cue, instead_of=name))
     return result
 
 

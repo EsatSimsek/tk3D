@@ -19,7 +19,14 @@ from src.poomsae_scoring.contracts import (
     validate_movement_timeline,
     validate_poomsae_spec,
 )
-from src.poomsae_scoring.sequence_findings import doubtful_movements, extra_techniques, left_out_movements, stands_ready, wrong_hand_blocks
+from src.poomsae_scoring.sequence_findings import (
+    doubtful_movements,
+    extra_techniques,
+    left_out_movements,
+    repeats_of_the_one_before,
+    stands_ready,
+    wrong_hand_blocks,
+)
 from src.poomsae_scoring.timeline_review import timeline_review_status
 from src.poomsae_scoring.fixation import (
     SEGMENTATION_ENERGY_JOINTS, SEGMENTATION_ENERGY_SIGNAL, SEGMENTATION_MINIMUM_FINITE_JOINTS,
@@ -375,6 +382,7 @@ def detect_automatic_segments(
         findings = extra_techniques(cues, groups, performed, movements, segments, observed, facing) + left_out_movements(
             segments, [movement["movement_id"] for movement in movements], observed, ready_before_first=ready_before, fps=fps)
         findings += wrong_hand_blocks(segments, findings, cues, movements)
+        findings += repeats_of_the_one_before(segments, findings, cues, movements)
         findings += doubtful_movements(segments, findings, cues, movements)
     return {
         "motion_energy": energy,

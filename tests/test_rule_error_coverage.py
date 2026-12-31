@@ -341,6 +341,11 @@ WRONG_MOVEMENTS: dict[str, tuple[Scenario, str, str, list[tuple[str, list[str]]]
     "M18 the other way": (Scenario("turned", seed=103, noise_m=0.010, turned=(("M18", 180),), still_end=150), "M18", "SQ-02", []),
     "M08 the other hand": (Scenario("hand", seed=104, noise_m=0.010, other_hand=("M08",)), "M08", "JR-11", []),
     "M11 the other hand": (Scenario("hand", seed=105, noise_m=0.010, other_hand=("M11",)), "M11", "", [("wrong_hand", ["M11"])]),
+    # Two errors at once: the hand is said beside the direction.
+    "M03 the other way and hand": (
+        Scenario("both", seed=106, noise_m=0.010, turned=(("M03", 180),), other_hand=("M03",)), "M03", "SQ-02", [("wrong_hand", ["M03"])]),
+    # Left foot, right hand, middle height, to the right: M08 again looks the same (AD-107).
+    "M09 the other way": (Scenario("turned", seed=107, noise_m=0.010, turned=(("M09", 180),)), "M09", "SQ-02", [("repeated", ["M08"])]),
 }
 
 
@@ -363,9 +368,19 @@ def test_a_movement_done_wrongly_keeps_its_place_and_is_found(ideal: Ideal, cata
     flagged = {(section["movement_id"], item["rule_id"]) for section in report["sections"] for item in section["results"]
                if item["state"] == "candidate" and item["rule_id"] in {"SQ-02", "JR-10", "JR-11"}}
     assert flagged == ({(movement_id, rule_id)} if rule_id else set())
-    if findings:
-        events = build_rule_events(report, timeline)["events"]
-        assert "M11 öbür elle yapılmış görünüyor" in events[0]["user_explanation"]["title"]
+    title = {"M11 the other hand": "M11 öbür elle yapılmış görünüyor", "M03 the other way and hand": "M03 öbür elle yapılmış olabilir",
+             "M09 the other way": "M08 iki kez yapılmış olabilir"}.get(name)
+    if title:
+        event = build_rule_events(report, timeline)["events"][0]
+        assert title in event["user_explanation"]["title"]
+        assert name != "M09 the other way" or "M08 tekrarlanıp M09 atlandı ya da M09 yanlış yöne yapıldı" in event["description"]
+
+
+def test_a_movement_done_twice_in_the_place_of_the_next_is_not_only_called_a_wrong_direction(ideal: Ideal) -> None:
+    data = generate_performance(ideal.spec["movements"], Scenario("twice", seed=108, noise_m=0.010, left_out=("M09",), repeated=("M08",)))
+    pose = {"keypoints_3d_world": data["points"], "sample_fps": data["fps"], **data["quality"]}
+    finding, = build_automatic_segmentation_diagnostics(pose, ideal.spec)[0]["sequence_findings"]
+    assert (finding["kind"], finding["state"], finding["movement_ids"], finding["instead_of"]) == ("repeated", "boundary", ["M08"], "M09")
 
 
 def test_an_error_at_only_one_of_two_possible_ends_is_not_called_an_error(ideal: Ideal, catalogue: dict) -> None:

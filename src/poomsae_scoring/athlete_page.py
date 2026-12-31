@@ -294,7 +294,8 @@ def _points(name: str, answers: dict[str, list[dict[str, Any]]], section: dict[s
 def _finding_card(item: dict[str, Any], text: dict[str, Any], fps: float) -> str:
     words, sure = text["findings"][item["kind"]], item["state"] == "candidate"
     names = _names(item["movement_ids"])
-    seen = words["sure" if sure else "unsure"].replace("{names}", names)
+    seen = words["instead" if "instead_of" in item else "sure" if sure else "unsure"].replace("{names}", names)
+    seen = seen.replace("{other}", _name(item.get("instead_of") or item["movement_ids"][0]))
     return (f"<article class=card><h3>{escape(names)}{'' if sure else ': belli değil'}</h3><dl><dt>Ne görüldü</dt><dd>{escape(seen)}</dd>"
             f"<dt>Doğrusu</dt><dd>{escape(words['correct'])}</dd><dt>Videoda</dt><dd>{clock(item['start_frame'], fps)} – {clock(item['end_frame'], fps)} arası</dd></dl></article>")
 

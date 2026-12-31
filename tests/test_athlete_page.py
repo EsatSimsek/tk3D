@@ -128,6 +128,13 @@ def test_what_was_left_out_or_done_wrongly_is_said_in_plain_words(ideal: Ideal, 
     assert "2., 4., 5. ve 11. harekette hata" in said["candidate"] and "2., 4. ve 5. harekette hata" in said["boundary"]
 
 
+def test_a_movement_that_looks_like_the_one_before_is_said_both_ways(ideal: Ideal, result) -> None:
+    report, timeline = deepcopy(result[0]), result[1]
+    report["form_findings"] = [{**_finding("repeated", "boundary", ["M08"]), "instead_of": "M09"}]
+    words = _words(build_athlete_page(report, timeline, ideal.spec, TEXT))
+    assert "Ya 8. hareket iki kez yapıldı, 9. hareket atlandı ya da 9. hareket yanlış yöne yapıldı." in words and not UNPLAIN.search(words)
+
+
 def test_a_partial_recording_says_nothing_about_the_rest(ideal: Ideal, result) -> None:
     report, timeline = deepcopy(result[0]), result[1]
     for section in report["sections"][7:19]:

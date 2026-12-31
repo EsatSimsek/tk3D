@@ -59,11 +59,11 @@ rules:
   SQ-10: {looks_at: el ile ayağın birlikte bitmesi, part: el ve ayaklar, high: "Ayak yere bastıktan sonra el yaklaşık {} geç bitmiş.", picture: whole}
 # Bir ölçüye değil bütün harekete ait olaylar. {names}: hareketin adı. sure / unsure: program emin / emin değil.
 findings:
-  repeated: {sure: "{names} iki kez yapılmış görünüyor.", unsure: "{names} iki kez yapılmış olabilir.", correct: Her hareket bir kez yapılır.}
+  repeated: {sure: "{names} iki kez yapılmış görünüyor.", unsure: "{names} iki kez yapılmış olabilir.", instead: "Ya {names} iki kez yapıldı, {other} atlandı ya da {other} yanlış yöne yapıldı. İkisi aynı görünüyor.", correct: Her hareket bir kez yapılır.}
   restarted: {sure: Baştan başlanmış görünüyor., unsure: Baştan başlanmış olabilir., correct: Poomsae baştan sona tek seferde yapılır.}
   extra: {sure: "{names} yanında fazladan bir hareket var.", unsure: "{names} yanında fazladan bir hareket olabilir.", correct: Hareketler kitaptaki sırayla yapılır.}
   left_out: {sure: "{names} atlanmış görünüyor.", unsure: "{names} yapıldı mı belli değil.", correct: Hareketler kitaptaki sırayla ve eksiksiz yapılır.}
-  wrong_hand: {sure: Alt bloğu öbür el yapmış görünüyor., unsure: Alt bloğu öbür el yapmış olabilir., correct: "Alt bloğu, hareketin yanında yazan el yapar."}
+  wrong_hand: {sure: Alt bloğu öbür el yapmış görünüyor., unsure: Alt bloğu öbür el yapmış olabilir. Hareket yapılmamış da olabilir., correct: "Alt bloğu, hareketin yanında yazan el yapar."}
   kick_missing: {sure: "Tekme görülmedi; ayak, adım atarken kalktığından fazla kalkmamış.", unsure: Tekme var mı belli değil., correct: Bu harekette ön tekme vardır.}
 # Neden ölçülemedi. Burada olmayan nedenler için "other" yazılır.
 reasons:
