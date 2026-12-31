@@ -434,6 +434,7 @@ satırı yeni ayar dosyasıyla değiştirilerek okunur. Çıktılar koşu klasö
 |---|---|
 | `json\technique_rules_report.json` | Her kuralın değeri, payı, durumu, kaynağı ve birleştirilmiş adaylar |
 | `csv\technique_rules.csv` | Aynı sonuçların tablo hâli |
+| `csv\form_findings.csv` | Atlanan, tekrarlanan, öbür elle ya da tekmesiz yapılan hareketler |
 | `review\technique_rules\M01.png` … | Teknik bitiş karesinde kameraların kendi 2B noktaları ve kural sonuçları |
 | `review\poomsae_scoring_review.html` | Hata adayları, sapmalar ve gözle bakılacaklar (Doğru/Yanlış/Belirsiz), hareket hareket bütün sonuçlar ve kaynak kodları |
 | `review\sporcu_sonuc.html` | Sporcu için sade sayfa: hareket hareket sonuç, nerede ne görüldü, doğrusu, videodaki an |

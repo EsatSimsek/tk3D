@@ -25,6 +25,7 @@ from src.poomsae_scoring.contracts import (
     load_poomsae_spec,
     load_yaml_mapping,
 )
+from src.poomsae_scoring.rule_events import form_finding_rows
 from src.poomsae_scoring.technique_rules import parse_foot_length
 from src.poomsae_scoring.timeline_review import timeline_review_status
 from src.run_outputs import (
@@ -357,6 +358,8 @@ def _execute_workflow(
         outputs["technique_rules"],
         "--output-csv",
         outputs["technique_rules_csv"],
+        "--output-form-csv",
+        outputs["form_findings_csv"],
         "--output-events",
         outputs["decision_evidence_events"],
     )
@@ -859,6 +862,9 @@ def _build_summary(
             "technique_rule_count": int(rule_summary["rule_count"]),
             "technique_rule_deciding_count": int(rule_summary["deciding_rule_count"]),
             "technique_rule_candidate_group_count": int(rule_summary["candidate_group_count"]),
+            # Left out, repeated or done wrongly as a whole; not part of the count above.
+            "form_candidate_count": int(rule_summary["form_candidate_count"]),
+            "form_findings": form_finding_rows(technique_rules, float(timeline["fps"])),
             "technique_rule_deviation_group_count": int(rule_summary["deviation_group_count"]),
             "technique_rule_boundary_count": int(rule_states.get("boundary", 0)),
             "technique_rule_conforms_count": int(rule_states.get("conforms", 0)),
@@ -926,6 +932,7 @@ def _output_paths(run_root: Path) -> dict[str, Path]:
         "athlete_direction_reference": run_root / "json" / "athlete_local_direction_reference.json",
         "technique_rules": run_root / "json" / "technique_rules_report.json",
         "technique_rules_csv": run_root / "csv" / "technique_rules.csv",
+        "form_findings_csv": run_root / "csv" / "form_findings.csv",
         "technique_rule_pictures": run_root / "review" / "technique_rules",
         "movement_evidence": run_root / "json" / "movement_evidence_report.json",
         "movement_evidence_csv": run_root / "csv" / "movement_evidence.csv",

@@ -224,6 +224,18 @@ def _form_text(finding: dict[str, Any]) -> tuple[str, str, str, str]:
             "Alçak bir tekme ya da yeri karışmış bir hareket olabilir.")
 
 
+def form_finding_rows(report: dict[str, Any], fps: float) -> list[dict[str, Any]]:
+    """What was left out, repeated or done wrongly as a whole, one short row each, for the summary and the CSV."""
+    return [
+        {
+            "finding_id": item["finding_id"], "kind": item["kind"], "state": item["state"], "movement_ids": list(item["movement_ids"]),
+            "title": _form_text(item)[0], "start_time_sec": round(item["start_frame"] / fps, 3), "end_time_sec": round(item["end_frame"] / fps, 3),
+            "start_frame": item["start_frame"], "end_frame": item["end_frame"], "rule_id": item["rule_id"], "source": item["source"],
+        }
+        for item in report.get("form_findings", [])
+    ]
+
+
 def _form_event(finding: dict[str, Any], timeline: dict[str, Any]) -> dict[str, Any]:
     """A movement left out, done again or done without its kick: about the form, not one measured value."""
     state = finding["state"]

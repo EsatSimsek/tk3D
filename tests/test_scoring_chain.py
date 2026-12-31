@@ -25,6 +25,7 @@ from src.poomsae_scoring import application, derive_athlete_local_direction_refe
 from src.poomsae_scoring.automatic_segmentation import build_automatic_segmentation_diagnostics, build_segmentation_timeline
 from src.poomsae_scoring.direction_reference import load_direction_reference_config
 from src.poomsae_scoring.technique_rules import evaluate_technique_rules, load_technique_rules
+from scripts.run_poomsae_scoring import _print_summary
 from tests.ideal_athlete import PROFILE_PATH, ROOT, Ideal
 from tests.synthetic_recording import write_recording
 from tests.test_rule_error_coverage import ERRORS
@@ -96,11 +97,12 @@ def test_a_larger_picture_changes_no_rule_result() -> None:
     assert measured[0] > 40 and measured[1] < measured[0] / 2  # read as plain pixels the 1080p recording is refused
 
 
-def test_the_whole_workflow_runs_from_the_points_to_the_page(tmp_path: Path) -> None:
-    """All stages of the one command, with a short step in the second of three movements."""
+def test_the_whole_workflow_runs_from_the_points_to_the_page(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """All stages of the one command: a short step in the second of three movements, the third with the other hand."""
     ideal = Ideal()
     points = ideal.points.copy()
     ERRORS["AS-01"][1](ideal, points)
+    ideal.swap(points, ideal.whole("M03"), ((7, 8), (9, 10), *zip(range(91, 112), range(112, 133), strict=True)))
     points = points[:ideal.segments["M03"]["end_frame"] + 1]
     points = points + np.random.default_rng(0).normal(0.0, 0.001, points.shape)
     summary_path = application.run_workflow(
@@ -120,7 +122,21 @@ def test_the_whole_workflow_runs_from_the_points_to_the_page(tmp_path: Path) -> 
     assert "AS-01" in page and "RULE-M02-as_01" in page
     athlete = (run / "review" / "sporcu_sonuc.html").read_text(encoding="utf-8")
     assert "2. hareket: ayaklar" in athlete and athlete.count("data:image/jpeg") >= 1
-    assert read("json/poomsae_scoring_summary.json")["athlete_page"] == {"status": "written", "reason": None}
+    summary = read("json/poomsae_scoring_summary.json")
+    assert summary["athlete_page"] == {"status": "written", "reason": None}
+    # What was done wrongly as a whole reaches every output, not only the pages.
+    finding, = report["form_findings"]
+    assert (finding["kind"], finding["state"], finding["movement_ids"]) == ("wrong_hand", "candidate", ["M03"])
+    assert summary["results"]["form_candidate_count"] == 1 and "öbür elle" in summary["results"]["form_findings"][0]["title"]
+    with (run / "csv" / "form_findings.csv").open(encoding="utf-8-sig", newline="") as stream:
+        row, = csv.DictReader(stream)
+    assert (row["movement_ids"], row["state"], int(row["start_frame"])) == ("M03", "candidate", finding["start_frame"])
+    capsys.readouterr()
+    _print_summary(summary, summary_path)
+    said = capsys.readouterr().out
+    total = len(report["candidate_groups"]) + 1
+    assert f"Hata adayı olayı (uzman incelemesi, puan yok): {total}\n" in said and "hata adayı: M03 öbür elle yapılmış görünüyor" in said
+    assert read("json/run_history_report.json")["current"]["metrics"]["form_candidate_count"] == 1
     for name in ("videos/poomsae_scoring_annotated.mp4", "videos/browser/cam_a_browser.mp4", "review/run_history.html", "csv/technique_rules.csv"):
         assert (run / name).stat().st_size > 1000, name
 

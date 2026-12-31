@@ -159,6 +159,7 @@ def main() -> None:
         "technique_rule_candidate_group_count": (
             None if technique_rules is None else technique_rules["summary"]["candidate_group_count"]
         ),
+        "form_candidate_count": None if technique_rules is None else technique_rules["summary"].get("form_candidate_count"),
         "technique_rule_deviation_group_count": (
             None if technique_rules is None else technique_rules["summary"]["deviation_group_count"]
         ),

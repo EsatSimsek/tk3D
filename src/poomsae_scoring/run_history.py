@@ -14,7 +14,8 @@ from src.poomsae_scoring.report_style import REPORT_CSS
 
 _METRICS = (
     ("wholebody_measurement_coverage", "WholeBody ölçüm kapsamı"),
-    ("technique_rule_candidate_group_count", "Hata adayı olayı"),
+    ("technique_rule_candidate_group_count", "Hata adayı olayı (kurallar)"),
+    ("form_candidate_count", "Hata adayı olayı (atlama, tekrar, yanlış hareket)"),
     ("technique_rule_deviation_group_count", "Sapma olayı"),
     ("technique_rule_boundary_count", "Sınırda kalan kural"),
     ("technique_rule_not_measurable_count", "Ölçülemeyen kural"),
@@ -127,7 +128,7 @@ def build_run_history_html(report: dict[str, Any]) -> str:
 <div class="card"><span>Karşılaştırma türü</span><b>{_escape(comparison_kind)}</b></div></div>
 <section class="section {'alert' if alerts else ''}"><h2>Regresyon uyarıları</h2><ul>{alert_rows}</ul></section>
 <section class="section"><h2>Güncel ve önceki ölçümler</h2><div class="table-wrap"><table><thead><tr><th>Ölçüm</th><th>Güncel</th><th>Önceki</th><th>Fark</th></tr></thead><tbody>{metric_rows}</tbody></table></div></section>
-<section class="section"><h2>Uyumlu koşu geçmişi</h2><div class="table-wrap"><table><thead><tr><th>Koşu</th><th>WholeBody kapsamı</th><th>Hata adayı olayı</th><th>Ölçülemeyen kural</th><th>Rule ready</th></tr></thead><tbody>{history_rows}</tbody></table></div></section>
+<section class="section"><h2>Uyumlu koşu geçmişi</h2><div class="table-wrap"><table><thead><tr><th>Koşu</th><th>WholeBody kapsamı</th><th>Hata adayı olayı (kurallar)</th><th>Atlama, tekrar, yanlış hareket</th><th>Ölçülemeyen kural</th><th>Rule ready</th></tr></thead><tbody>{history_rows}</tbody></table></div></section>
 </main></body></html>'''
 
 
@@ -149,7 +150,7 @@ def _entry(summary: dict[str, Any], *, is_current: bool) -> dict[str, Any]:
         **{
             key: _number(results.get(key))
             for key in (
-                "technique_rule_candidate_group_count", "technique_rule_deviation_group_count",
+                "technique_rule_candidate_group_count", "form_candidate_count", "technique_rule_deviation_group_count",
                 "technique_rule_boundary_count", "technique_rule_not_measurable_count",
             )
         },
@@ -240,6 +241,7 @@ def _history_row(entry: dict[str, Any]) -> str:
         f"<tr><td><code>{_escape(entry['run_id'])}</code></td>"
         f"<td>{_format_value(metrics.get('wholebody_measurement_coverage'), True)}</td>"
         f"<td>{_format_value(metrics.get('technique_rule_candidate_group_count'), False)}</td>"
+        f"<td>{_format_value(metrics.get('form_candidate_count'), False)}</td>"
         f"<td>{_format_value(metrics.get('technique_rule_not_measurable_count'), False)}</td>"
         f"<td>{str(entry['rule_scoring_ready']).lower()}</td></tr>"
     )

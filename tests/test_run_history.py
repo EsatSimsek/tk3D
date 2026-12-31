@@ -119,4 +119,6 @@ def test_a_run_from_before_the_catalogue_is_shown_without_inventing_a_change() -
     report = build_run_history(current, [{"summary": older, "modified_at_utc": "2026-11-30T00:00:00+00:00"}])
 
     assert report["comparison"]["metric_deltas"]["technique_rule_candidate_group_count"] is None
+    assert report["comparison"]["metric_deltas"]["form_candidate_count"] is None  # not known of an older run, so not 0
+    assert "Atlama, tekrar, yanlış hareket" in build_run_history_html(report)
     assert report["comparison"]["alerts"] == []

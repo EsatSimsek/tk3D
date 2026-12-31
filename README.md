@@ -301,6 +301,7 @@ Her koşu `outputs\<kayıt adı>\runs\<run_id>\` altına yazılır; var olan ko�
 | `videos\poomsae_scoring_annotated.mp4` | Hata adayı (kırmızı), sapma (turuncu) ve "Gözle bakın" (mavi) kartlı video; kartı olan her hareketin bitişinde, tekme hatasında tekme karesinde bir kez durur |
 | `review\technique_rules\M01.png` … | Teknik bitiş karesinde (tekmede ayrıca tekme anında) kameraların kendi 2B noktaları ve kural sonuçları |
 | `json\technique_rules_report.json`, `csv\technique_rules.csv` | Her kuralın değeri, payı, durumu, kaynağı ve birleştirilmiş adaylar |
+| `csv\form_findings.csv` | Atlanan, tekrarlanan, öbür elle ya da tekmesiz yapılan hareketler; olay yoksa yalnız başlık satırı. Komutun son özeti de bunları yazar |
 | `json\decision_evidence_events.json` | Video ve ekrandaki olaylar: aynı kökten gelenler tek olay, sınırdakiler hareket başına tek kart |
 
 **Sporcu sayfası** tek dosyadır, internetsiz açılır, telefonda ve yazdırınca okunur; terim ve puan içermez. Her nokta dört yanıttan birini alır: bakılacak hata, belli değil,

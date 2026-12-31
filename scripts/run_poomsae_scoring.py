@@ -80,7 +80,11 @@ def _print_summary(summary: dict[str, Any], summary_path: Path) -> None:
         f"Kural kataloğu {catalogue['version']}: {results['technique_rule_count']} kural, "
         f"{results['technique_rule_deciding_count']} tanesi hata adayı gösterebilir"
     )
-    print(f"Hata adayı olayı (uzman incelemesi, puan yok): {results['technique_rule_candidate_group_count']}")
+    print("Hata adayı olayı (uzman incelemesi, puan yok): "
+          f"{results['technique_rule_candidate_group_count'] + results['form_candidate_count']}")
+    for item in results["form_findings"]:
+        moment = f"{item['start_time_sec']:.1f}–{item['end_time_sec']:.1f} sn".replace(".", ",")
+        print(f"  {'hata adayı' if item['state'] == 'candidate' else 'gözle bakın'}: {item['title']} ({moment})")
     print(f"Sapma olayı (hata sayılmadı, puan yok): {results['technique_rule_deviation_group_count']}")
     print(
         f"Sınırda: {results['technique_rule_boundary_count']} · "
