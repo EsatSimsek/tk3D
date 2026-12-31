@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import cv2
 import numpy as np
+import pytest
 
+from src.data_structures import CameraCalibration
 from tests.synthetic_data import build_synthetic_calibrations, build_synthetic_world_sequence, project_world_sequence
 from src.triangulation import stack_triangulated, triangulate_frame
 
@@ -45,6 +48,27 @@ def test_robust_triangulation_rejects_one_bad_camera_observation() -> None:
     np.testing.assert_allclose(pose.keypoints_3d_world[0], world[0, 0], atol=1e-5)
     assert pose.used_cameras[0] == 2
     assert pose.reprojection_error[0] < 1e-5
+
+
+@pytest.mark.parametrize(("aside_m", "found"), [(0.02, False), (0.2, True)])
+def test_two_cameras_that_face_each_other_do_not_place_a_point_on_the_line_between_them(aside_m, found) -> None:
+    """Both see the point along one line, as two cameras side by side see a far one; the pixel error stays small."""
+    world = np.full((1, 133, 3), np.nan)
+    world[0, 0] = [aside_m, 0.0, 0.3]
+    intrinsic = np.array([[1370.0, 0.0, 960.0], [0.0, 1370.0, 540.0], [0.0, 0.0, 1.0]])
+    cameras = {}
+    for name, turn, distance in (("front", 0.0, 4.0), ("back", np.pi, 4.0), ("side", np.pi / 2, 4.0)):
+        rotation = cv2.Rodrigues(np.array([0.0, turn, 0.0]))[0]
+        translation = np.array([0.0, 0.0, distance])
+        cameras[name] = CameraCalibration(
+            name, (1920, 1080), intrinsic, np.zeros(5), np.array([0.0, turn, 0.0]), translation, intrinsic @ np.c_[rotation, translation]
+        )
+    poses = project_world_sequence(world, cameras)[0]
+    pair = {name: poses[name] for name in ("front", "back")}
+
+    assert triangulate_frame(0, pair, cameras).used_cameras[0] == (2 if found else 0)
+    third = triangulate_frame(0, poses, cameras)  # a third camera from the side tells the distance
+    np.testing.assert_allclose(third.keypoints_3d_world[0], world[0, 0], atol=1e-5)
 
 
 def test_triangulation_honors_minimum_keypoint_score() -> None:

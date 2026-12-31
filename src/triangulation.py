@@ -116,6 +116,8 @@ def triangulate_frame(
     )
 
 
+# Rays closer to one line than this do not tell where on it the point is.
+_MIN_CROSSING_DEG = 1.0
 # Below this many frames starting worker processes costs more than it saves.
 PARALLEL_MIN_FRAMES = 48
 
@@ -332,9 +334,7 @@ def robust_triangulate_n_view(
     mean_error = float(np.mean(errors[refined_inliers]))
     if not np.isfinite(mean_error) or mean_error > max_reprojection_error_px:
         return None
-    if maximum_triangulation_angle_deg(
-        point, [normalized_projection_mats[index] for index in refined_inliers]
-    ) < 1.0:
+    if widest_ray_crossing_deg(point, [normalized_projection_mats[index] for index in refined_inliers]) < _MIN_CROSSING_DEG:
         return None
     return point, conditioning, refined_inliers, mean_error
 
@@ -398,7 +398,11 @@ def positive_depth_mask(point_3d: np.ndarray, normalized_projection_mats: list[n
     return np.asarray([(projection @ homogeneous)[2] > 1e-9 for projection in normalized_projection_mats], dtype=bool)
 
 
-def maximum_triangulation_angle_deg(point_3d: np.ndarray, projection_mats: list[np.ndarray]) -> float:
+def widest_ray_crossing_deg(point_3d: np.ndarray, projection_mats: list[np.ndarray]) -> float:
+    """How far the two rays that cross best are from being parallel: 90 is best, 0 says nothing about the distance.
+
+    Two cameras that face each other with the point between them see it along one line too, only from both ends.
+    """
     rays: list[np.ndarray] = []
     for projection in projection_mats:
         rotation = np.asarray(projection[:, :3], dtype=float)
@@ -414,7 +418,7 @@ def maximum_triangulation_angle_deg(point_3d: np.ndarray, projection_mats: list[
     maximum = 0.0
     for first, second in combinations(rays, 2):
         angle = float(np.degrees(np.arccos(np.clip(np.dot(first, second), -1.0, 1.0))))
-        maximum = max(maximum, angle)
+        maximum = max(maximum, min(angle, 180.0 - angle))
     return maximum
 
 
