@@ -49,6 +49,11 @@ def fundamental_matrix(first: CameraCalibration, second: CameraCalibration) -> n
     return np.linalg.inv(k2).T @ skew @ relative @ np.linalg.inv(k1)
 
 
+def without_distortion(calibration: CameraCalibration) -> bool:
+    """Whether the images are rectified, which the correction of an orientation needs."""
+    return not np.any(np.abs(np.asarray(calibration.distortion_coefficients, dtype=float)) > 1e-12)
+
+
 def signed_epipolar_distances(
     first: CameraCalibration,
     second: CameraCalibration,
@@ -59,9 +64,8 @@ def signed_epipolar_distances(
 
     Zero-distortion calibrations only; raw pixels are used as-is.
     """
-    for calibration in (first, second):
-        if np.any(np.abs(np.asarray(calibration.distortion_coefficients, dtype=float)) > 1e-12):
-            raise ValueError("epipolar check expects zero-distortion (rectified) calibrations")
+    if not (without_distortion(first) and without_distortion(second)):
+        raise ValueError("epipolar check expects zero-distortion (rectified) calibrations")
     a = np.asarray(points_first, dtype=float).reshape(-1, 2)
     b = np.asarray(points_second, dtype=float).reshape(-1, 2)
     if a.shape != b.shape:

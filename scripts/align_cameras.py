@@ -176,7 +176,7 @@ def main() -> None:
         again = "Aynı videolarla yeniden denerseniz okunmuş bölümler yeniden okunmaz; --window değişirse yalnız ilk adım baştan okunur."
         raise SystemExit(f"\nHİZALAMA YAPILAMADI.\nNeden: {exc.reason}{suspects}\nNe yapmalı: {advice}\n{again}") from exc
     except (Exception, SystemExit, KeyboardInterrupt) as exc:
-        mark_run_failed(paths["root"], raw_session["session_id"], run_id, str(exc))
+        mark_run_failed(paths["root"], raw_session["session_id"], run_id, exc)
         raise
     mark_run_completed(paths["root"], raw_session["session_id"], run_id)
 

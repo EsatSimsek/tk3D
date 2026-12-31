@@ -19,7 +19,12 @@ from src.artifact_contracts import (
     validate_artifact_manifest_binding,
     validate_run_quality_artifact,
 )
-from src.calibration_refinement import REFINED_CALIBRATION_MODE, calibration_consistency_report, consistency_limits
+from src.calibration_refinement import (
+    REFINED_CALIBRATION_MODE,
+    calibration_consistency_report,
+    consistency_limits,
+    without_distortion,
+)
 from src.camera_calibration import PRODUCTION_CALIBRATION_MODES, load_calibration_bundle, save_calibrations
 from src.coordinate_system import (
     ANALYSIS_COORDINATE_SYSTEM,
@@ -1329,6 +1334,7 @@ def _execute_multiview_pose(
                 calibration_path=calibrations_path,
                 run_root=output_paths["root"],
                 clips_start_sec=session.clips_start_sec,
+                correctable=all(without_distortion(camera) for camera in selected_calibrations.values()),
             ),
             result,
         )
@@ -1366,11 +1372,13 @@ def quality_failure_message(
     calibration_path: Path,
     run_root: Path,
     clips_start_sec: float | None = None,
+    correctable: bool = True,
 ) -> str:
     """Name the gates that failed and, for a shifted calibration, the next command.
 
     ``clips_start_sec`` is where in the first phone's video clips written by align_cameras.py begin;
-    None for recordings that were prepared in another way.
+    None for recordings that were prepared in another way. ``correctable`` is False when the cameras have lens
+    distortion: refine_calibration_from_keypoints.py works on rectified images only and would refuse them.
     """
     lines = [
         "3B çıktı kalite kapısından geçemedi. Dosyalar incelenmek üzere saklandı, sonuç olarak kullanılmadı.",
@@ -1409,7 +1417,7 @@ def quality_failure_message(
                 f"{abs(pair['signed_median_px']):.1f} piksel kayma var (sınır "
                 f"{calibration_consistency['max_abs_signed_epipolar_median_px']:g}). Eksik eklemlerin nedeni bu olabilir."
             )
-        if calibration_mode == REFINED_CALIBRATION_MODE or len(calibration_consistency["pairs"]) != 1:
+        if not correctable or calibration_mode == REFINED_CALIBRATION_MODE or len(calibration_consistency["pairs"]) != 1:
             lines.append("  Kameraları yerlerinden oynatmadan yeniden kalibre edin.")
         elif needs_trim:
             # Frames of the athlete walking in and out would pull the correction off.
@@ -1420,7 +1428,7 @@ def quality_failure_message(
                 "  En iyisi kameraları oynatmadan yeniden kalibre etmektir. Kayıt tekrarlanamıyorsa kayma",
                 "  kaydın kendisinden düzeltilebilir (README 6.1):",
                 f'  python scripts\\refine_calibration_from_keypoints.py --calibration "{calibration_path}" '
-                f'--keypoints-2d "{run_root / "csv" / "vitpose_keypoints_2d_flat.csv"}" '
+                f'--keypoints-2d "{run_root / "csv" / "vitpose_keypoints_2d_geometry_flat.csv"}" '
                 f"--reference-camera {failed[0]['cameras'][0]} --output \"{refined_path}\"",
                 f'  Sonra aynı analizi yeni bir --run-id ve şu ekle çalıştırın: --calibration "{refined_path}"',
             ]

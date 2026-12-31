@@ -257,8 +257,21 @@ def _interpolated(track: PoseTrack, values: np.ndarray, wanted_sec: np.ndarray) 
     return values[after - 1] * (1.0 - weight) + values[after] * weight, inside
 
 
-def _refuse_changed_times(changes_sec: Mapping[tuple[str, str], float]) -> None:
-    drifting = {pair: change for pair, change in changes_sec.items() if abs(change) > _MAX_DRIFT_SEC}
+def refuse_parts_that_differ(offsets_by_part: Sequence[Mapping[str, float]], refined: bool) -> None:
+    """Two hand raises of one recording must give the same start times; their mean would be wrong for both.
+
+    Without a calibration every difference is known to about one frame, so that much is allowed between them.
+    """
+    names = list(offsets_by_part[0])
+    changes = {}
+    for first, second in combinations(names, 2):
+        found = [float(offsets[second]) - float(offsets[first]) for offsets in offsets_by_part]
+        changes[first, second] = max(found, key=lambda value: abs(value - found[0])) - found[0]
+    _refuse_changed_times(changes, _MAX_DRIFT_SEC if refined else _MAX_MOTION_LOOP_SEC)
+
+
+def _refuse_changed_times(changes_sec: Mapping[tuple[str, str], float], limit_sec: float = _MAX_DRIFT_SEC) -> None:
+    drifting = {pair: change for pair, change in changes_sec.items() if abs(change) > limit_sec}
     if drifting:
         listing = ", ".join(f"{_listing([pair])}: {change * 1000:.0f} ms" for pair, change in drifting.items())
         suspects = suspected_cameras(drifting)

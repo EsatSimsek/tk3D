@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -8,6 +10,7 @@ from src.calibration_refinement import (
     refine_relative_rotation,
     rotate_about_centre,
     signed_epipolar_distances,
+    without_distortion,
 )
 from tests.synthetic_data import build_synthetic_calibrations, build_synthetic_world_sequence, project_world_sequence
 
@@ -90,3 +93,12 @@ def test_refinement_requires_a_proper_train_split() -> None:
     a, b, _ = _correspondences(poses)
     with pytest.raises(ValueError):
         refine_relative_rotation(pair["cam_front"], pair["cam_side"], a, b, np.ones(len(a), bool))
+
+
+def test_a_lens_with_distortion_is_told_before_the_correction_refuses_it() -> None:
+    first, second = list(build_synthetic_calibrations().values())[:2]
+    assert without_distortion(first) and without_distortion(second)
+    phone = replace(second, distortion_coefficients=np.array([0.08, -0.15, 0.0, 0.0, 0.0]))
+    assert not without_distortion(phone)
+    with pytest.raises(ValueError, match="zero-distortion"):
+        signed_epipolar_distances(first, phone, np.zeros((1, 2)), np.zeros((1, 2)))

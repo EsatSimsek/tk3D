@@ -64,6 +64,17 @@ def test_failed_or_incomplete_run_never_replaces_latest_success(tmp_path) -> Non
     assert _latest(tmp_path) == first["root"]
 
 
+@pytest.mark.parametrize(
+    ("error", "stored"),
+    [(KeyboardInterrupt(), "KeyboardInterrupt"), (MemoryError(), "MemoryError"), (OSError("disk is full"), "OSError: disk is full")],
+)
+def test_an_error_without_a_message_is_stored_by_its_name(tmp_path, error, stored) -> None:
+    _, paths = create_run_output_tree(tmp_path, "session", "stopped")
+    mark_run_failed(paths["root"], "session", "stopped", error)
+    state = load_json_object(paths["root"] / "run_state.json")
+    assert (state["status"], state["error"]) == ("failed", stored)
+
+
 def test_deferred_multistage_completion_promotes_only_after_final_stage(tmp_path) -> None:
     first_id, first = create_run_output_tree(tmp_path, "session", "previous-success")
     mark_run_complete(tmp_path, "session", first_id, first["root"])

@@ -15,7 +15,13 @@ from src.camera_calibration import load_calibration_bundle
 from src.data_structures import Session
 from src.pose_reading import read_body_points
 from src.run_outputs import create_run_output_tree, mark_run_completed, mark_run_failed
-from src.start_time_offsets import PoseTrack, VideoClockError, offsets_from_motion, refine_offsets_with_calibration
+from src.start_time_offsets import (
+    PoseTrack,
+    VideoClockError,
+    offsets_from_motion,
+    refine_offsets_with_calibration,
+    refuse_parts_that_differ,
+)
 from src.stored_readings import StoredReadings, content_sha256, source_files
 from src.video_io import load_session
 from src.vitpose_plus_runtime import MODEL_SOURCE
@@ -67,8 +73,8 @@ def main() -> None:
     run_id, paths = create_run_output_tree(ROOT / args.output_root, session.session_id, args.run_id)
     try:
         _find_and_save(args, session, windows, parts, calibrations, reference, paths)
-    except (Exception, SystemExit) as exc:
-        mark_run_failed(paths["root"], session.session_id, run_id, str(exc))
+    except (Exception, SystemExit, KeyboardInterrupt) as exc:
+        mark_run_failed(paths["root"], session.session_id, run_id, exc)
         if isinstance(exc, ValueError):
             raise SystemExit(f"No session was written: {exc}") from exc
         raise
@@ -100,6 +106,7 @@ def _find_and_save(
     (paths["json"] / "start_time_report.json").write_text(
         json.dumps(report, indent=2, allow_nan=False), encoding="utf-8"
     )
+    refuse_parts_that_differ([result["offsets_sec"] for result in results], report["refined_with_calibration"])
     synced_path = paths["root"] / "session_synced.yaml"
     synced_path.write_text(synced_session(session, Path(args.session), offsets), encoding="utf-8")
 

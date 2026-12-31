@@ -117,7 +117,8 @@ def test_timestamp_sync_rejects_nonfinite_camera_fps() -> None:
 
 
 def _failure(mode: str = "zed_fusion_multiview", *, shifted: bool = True, ratio: float = 0.72,
-             edges: tuple[float, float, float] = (0.0, 12.0, 12.0), clips_start_sec: float | None = None) -> str:
+             edges: tuple[float, float, float] = (0.0, 12.0, 12.0), clips_start_sec: float | None = None,
+             correctable: bool = True) -> str:
     return quality_failure_message(
         {
             "production_ready_calibration": True,
@@ -135,6 +136,7 @@ def _failure(mode: str = "zed_fusion_multiview", *, shifted: bool = True, ratio:
         calibration_path=Path("outputs/s/calibration/cameras.json"),
         run_root=Path("outputs/s/runs/first-01"),
         clips_start_sec=clips_start_sec,
+        correctable=correctable,
     )
 
 
@@ -148,6 +150,9 @@ def test_shifted_calibration_failure_names_the_shift_and_the_next_command() -> N
 def test_failure_offers_no_second_correction_and_no_calibration_advice_without_a_shift() -> None:
     again = _failure("zed_fusion_multiview_keypoint_refined")
     assert "refine_calibration_from_keypoints.py" not in again and "yeniden kalibre edin" in again
+    # The correction refuses lenses with distortion, as every phone calibrated with the board has.
+    phones = _failure("multiview_common_reference", correctable=False)
+    assert "refine_calibration_from_keypoints.py" not in phones and "yeniden kalibre edin" in phones
     only_ratio = _failure(shifted=False)
     assert "alibrasyon" not in only_ratio and "%72" in only_ratio
 

@@ -189,6 +189,19 @@ def test_a_failed_step_writes_no_result_and_says_what_to_film_again(tmp_path, mo
     assert json.loads((root / "run_state.json").read_text(encoding="utf-8"))["status"] == "failed"
 
 
+def test_a_stopped_attempt_is_stored_as_failed_and_hides_no_other_error(tmp_path, monkeypatch) -> None:
+    _command(tmp_path, monkeypatch)
+
+    def stopped(*_):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(align_cameras, "_align", stopped)
+    with pytest.raises(KeyboardInterrupt):
+        align_cameras.main()
+    state = json.loads((_root(tmp_path) / "run_state.json").read_text(encoding="utf-8"))
+    assert (state["status"], state["error"]) == ("failed", "KeyboardInterrupt")
+
+
 def test_what_the_attempt_needs_is_told_before_anything_slow(tmp_path, monkeypatch, capsys) -> None:
     asked, _ = _command(tmp_path, monkeypatch)
     monkeypatch.setattr(align_cameras.shutil, "disk_usage", lambda path: SimpleNamespace(free=20e9))

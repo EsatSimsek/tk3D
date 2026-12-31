@@ -322,6 +322,22 @@ def test_command_writes_a_session_the_other_commands_can_use(tmp_path, monkeypat
     assert "largest change between the parts" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("calibrated", [False, True])
+def test_two_hand_raises_that_contradict_each_other_give_no_session(tmp_path, monkeypatch, calibrated) -> None:
+    """The mean of both start times would be wrong at the first raise and at the second."""
+    arguments = _write_inputs(tmp_path, second_raise_change_sec=-0.1)
+    arguments += ["--calibration", str(tmp_path / "cameras.json")] if calibrated else []
+    monkeypatch.setattr(sys, "argv", ["find", *arguments, "--run-id", "r3"])
+
+    with pytest.raises(SystemExit, match="No session was written.*changes during the recording.*suspected: p4"):
+        find_start_offsets.main()
+
+    root = tmp_path / "out" / "phones" / "runs" / "r3"
+    assert not (root / "session_synced.yaml").exists()
+    report = json.loads((root / "json" / "start_time_report.json").read_text(encoding="utf-8"))
+    assert report["difference_between_parts_ms"]["p4"] == pytest.approx(100.0, abs=10.0)
+
+
 def test_command_writes_no_session_without_a_reliable_answer(tmp_path, monkeypatch) -> None:
     arguments = _write_inputs(tmp_path)
     find_start_offsets.save_poses(tmp_path / "poses.npz", [{name: _track(name, raises=()) for name in PHONES}])

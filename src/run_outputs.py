@@ -49,7 +49,10 @@ def mark_run_running(run_root: str | Path, session_id: str, run_id: str) -> Path
     return _update_run_state(run_root, session_id, run_id, "running")
 
 
-def mark_run_failed(run_root: str | Path, session_id: str, run_id: str, error: str) -> Path:
+def mark_run_failed(run_root: str | Path, session_id: str, run_id: str, error: str | BaseException) -> Path:
+    """``error`` is the message, or the exception itself: some, like Ctrl+C, carry no message and are told by their name."""
+    if isinstance(error, BaseException):
+        error = f"{type(error).__name__}: {error}" if str(error) else type(error).__name__
     if not error.strip():
         raise ValueError("failed run error must be non-empty")
     return _update_run_state(run_root, session_id, run_id, "failed", error=error)
