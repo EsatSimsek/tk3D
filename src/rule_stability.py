@@ -502,11 +502,12 @@ def replay_3d(
         rgb_reference = optimize_body_sequence(
             triangulated_analysis, accepted, arrays["triangulation_score"], arrays["frame_idx"],
             context.timestamps_sec, poses_by_frame, context.calibrations, analysis_to_source,
-            context.global_optimization,
+            context.global_optimization, used_camera_ids=arrays["used_camera_ids"],
         )
     candidate = optimize_body_sequence(
         arrays["keypoints_3d_world"], accepted, arrays["triangulation_score"], arrays["frame_idx"],
         context.timestamps_sec, poses_by_frame, context.calibrations, analysis_to_source, context.global_optimization,
+        used_camera_ids=arrays["used_camera_ids"],
     )
     optimization = candidate
     depth_gate_passed = None

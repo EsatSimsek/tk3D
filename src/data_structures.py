@@ -155,6 +155,8 @@ class TriangulatedPose3D:
     # The same error as a camera with the reference focal length would show it; limits are compared with this one.
     reference_error: np.ndarray
     used_cameras: np.ndarray
+    # Per joint the cameras the point rests on; a camera that contradicted the others is not among them.
+    used_camera_ids: tuple[tuple[str, ...], ...]
 
     def __post_init__(self) -> None:
         self.keypoints_3d_world = _as_shape(
@@ -168,6 +170,8 @@ class TriangulatedPose3D:
         )
         self.reference_error = _as_shape(self.reference_error, (COCO_WHOLEBODY_KEYPOINTS,), "reference_error")
         self.used_cameras = _as_shape(self.used_cameras, (COCO_WHOLEBODY_KEYPOINTS,), "used_cameras")
+        if [len(names) for names in self.used_camera_ids] != self.used_cameras.tolist():
+            raise ValueError("used_camera_ids must name the used cameras of every joint")
 
 
 def _as_shape(array: np.ndarray, shape: tuple[int, ...], name: str) -> np.ndarray:

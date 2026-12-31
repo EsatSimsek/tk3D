@@ -4,6 +4,7 @@ import os
 from concurrent.futures import ProcessPoolExecutor
 from functools import partial
 from itertools import combinations
+from typing import Any
 
 import numpy as np
 
@@ -39,6 +40,7 @@ def triangulate_frame(
     reprojection_error = np.full(COCO_WHOLEBODY_KEYPOINTS, np.nan, dtype=float)
     reference_error = np.full(COCO_WHOLEBODY_KEYPOINTS, np.nan, dtype=float)
     used_cameras = np.zeros(COCO_WHOLEBODY_KEYPOINTS, dtype=int)
+    used_camera_ids: list[tuple[str, ...]] = [()] * COCO_WHOLEBODY_KEYPOINTS
 
     for joint_idx in range(COCO_WHOLEBODY_KEYPOINTS):
         pixel_points_2d: list[np.ndarray] = []
@@ -47,6 +49,7 @@ def triangulate_frame(
         normalized_projection_mats: list[np.ndarray] = []
         scores: list[float] = []
         point_ratios: list[float] = []
+        camera_ids: list[str] = []
 
         for camera_id, pose in poses_by_camera.items():
             if camera_id not in calibrations or not pose.valid_mask[joint_idx]:
@@ -66,6 +69,7 @@ def triangulate_frame(
             point_ratios.append(ratios[camera_id])
             normalized_projection_mats.append(normalized_projection_matrix(calibration))
             scores.append(float(np.clip(score, 0.0, 1.0)))
+            camera_ids.append(camera_id)
 
         if len(normalized_points_2d) < min_views:
             continue
@@ -86,6 +90,7 @@ def triangulate_frame(
 
         keypoints_3d[joint_idx] = point_3d
         used_cameras[joint_idx] = len(inlier_indices)
+        used_camera_ids[joint_idx] = tuple(camera_ids[index] for index in inlier_indices)
         reference_error[joint_idx] = inlier_error
         if all(ratio == 1.0 for ratio in point_ratios):
             reprojection_error[joint_idx] = inlier_error
@@ -107,6 +112,7 @@ def triangulate_frame(
         reprojection_error=reprojection_error,
         reference_error=reference_error,
         used_cameras=used_cameras,
+        used_camera_ids=tuple(used_camera_ids),
     )
 
 
@@ -436,7 +442,8 @@ def _conditioning_score(singular_values: np.ndarray) -> float:
     return float(1.0 - residual_ratio)
 
 
-def stack_triangulated(poses: list[TriangulatedPose3D]) -> dict[str, np.ndarray]:
+def stack_triangulated(poses: list[TriangulatedPose3D]) -> dict[str, Any]:
+    """Arrays with one row per frame; ``used_camera_ids`` is a list of the frames' names per joint."""
     if not poses:
         return {
             "frame_idx": np.empty((0,), dtype=int),
@@ -445,6 +452,7 @@ def stack_triangulated(poses: list[TriangulatedPose3D]) -> dict[str, np.ndarray]
             "reprojection_error": np.empty((0, COCO_WHOLEBODY_KEYPOINTS), dtype=float),
             REFERENCE_ERROR_KEY: np.empty((0, COCO_WHOLEBODY_KEYPOINTS), dtype=float),
             "used_cameras": np.empty((0, COCO_WHOLEBODY_KEYPOINTS), dtype=int),
+            "used_camera_ids": [],
         }
     return {
         "frame_idx": np.asarray([pose.frame_idx for pose in poses], dtype=int),
@@ -453,4 +461,5 @@ def stack_triangulated(poses: list[TriangulatedPose3D]) -> dict[str, np.ndarray]
         "reprojection_error": np.stack([pose.reprojection_error for pose in poses], axis=0),
         REFERENCE_ERROR_KEY: np.stack([pose.reference_error for pose in poses], axis=0),
         "used_cameras": np.stack([pose.used_cameras for pose in poses], axis=0),
+        "used_camera_ids": [pose.used_camera_ids for pose in poses],
     }

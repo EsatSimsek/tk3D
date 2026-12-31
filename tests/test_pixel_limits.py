@@ -14,7 +14,7 @@ from src.config_validation import validate_model_config
 from src.data_structures import CameraCalibration, PersonPose2D
 from src.multiview_pose_optimization import optimization_config_from_mapping, optimize_body_sequence
 from src.pixel_limits import REFERENCE_ERROR_KEY, REFERENCE_FOCAL_PX, errors_for_limits, focal_ratio
-from src.triangulation import stack_triangulated, triangulate_frame
+from src.triangulation import reprojection_errors, stack_triangulated, triangulate_frame
 from tests.test_multiview_pose_optimization import _rigid_body_sequence
 
 MODEL = yaml.safe_load((Path(__file__).resolve().parents[1] / "config" / "model_config.yaml").read_text(encoding="utf-8"))
@@ -93,6 +93,7 @@ def test_mixed_phones_give_the_global_optimization_of_equal_ones() -> None:
         results.append(optimize_body_sequence(
             points, np.isfinite(points).all(axis=2), arrays["triangulation_score"], arrays["frame_idx"], np.arange(FRAMES) / 60.0,
             poses, cameras, np.eye(4), optimization_config_from_mapping(MODEL["global_optimization"]),
+            used_camera_ids=arrays["used_camera_ids"],
         ))  # fmt: skip
     equal, mixed = results
     assert equal.applied == mixed.applied
@@ -100,6 +101,62 @@ def test_mixed_phones_give_the_global_optimization_of_equal_ones() -> None:
     np.testing.assert_allclose(mixed.keypoints_3d[:, :17], equal.keypoints_3d[:, :17], atol=2e-4)
     np.testing.assert_allclose(mixed.body_reference_error_px, equal.body_reference_error_px, atol=0.05)
     assert np.nanmedian(mixed.body_reprojection_error_px / equal.body_reprojection_error_px) > 1.3
+
+
+WRIST = 9
+
+
+@pytest.mark.parametrize("aside_px", [30.0, 60.0, 200.0])
+def test_a_camera_that_triangulation_put_aside_does_not_count_in_the_error_of_the_point(aside_px) -> None:
+    """One phone takes the wrist for something else. The rules see the error of the cameras that found the point."""
+    cameras = {name: _camera(name, ratio) for name, ratio in MIXED.items()}
+    world = _rigid_body_sequence(FRAMES)
+    poses: dict[int, dict[str, PersonPose2D]] = {frame: {} for frame in range(FRAMES)}
+    for number, (name, camera) in enumerate(cameras.items()):
+        rng = np.random.default_rng(number)
+        for frame in range(FRAMES):
+            seen = np.c_[world[frame], np.ones(133)] @ camera.projection_matrix.T
+            points = seen[:, :2] / seen[:, 2:] + rng.normal(0.0, 1.0, (133, 2)) * MIXED[name]
+            if name == "p3" and 5 <= frame < 11:
+                points[WRIST] += np.array([0.8, 0.6]) * (aside_px + 25.0) * MIXED[name]
+            valid = np.isfinite(points).all(axis=1)
+            poses[frame][name] = PersonPose2D(name, frame, points, np.where(valid, 0.9, 0.0), valid)
+    arrays = _triangulated(cameras, poses)
+    others = ("p1", "p2", "p4")
+    assert [arrays["used_camera_ids"][frame][WRIST] for frame in (4, 5, 10, 11)] == [tuple(MIXED), others, others, tuple(MIXED)]
+
+    points = arrays["keypoints_3d_world"]
+    result = optimize_body_sequence(
+        points, np.isfinite(points).all(axis=2), arrays["triangulation_score"], arrays["frame_idx"], np.arange(FRAMES) / 60.0,
+        poses, cameras, np.eye(4), optimization_config_from_mapping(MODEL["global_optimization"]),
+        used_camera_ids=arrays["used_camera_ids"],
+    )  # fmt: skip
+    assert result.applied
+    for frame in range(FRAMES):
+        names = arrays["used_camera_ids"][frame][WRIST]
+        own = reprojection_errors(
+            result.keypoints_3d[frame, WRIST],
+            [poses[frame][name].keypoints_xy[WRIST] for name in names],
+            [cameras[name].projection_matrix for name in names],
+        )
+        # At the final point, not at the one before: a point that was pulled away from its cameras shows it.
+        assert result.body_reprojection_error_px[frame, WRIST] == pytest.approx(own.mean())
+        assert result.body_reference_error_px[frame, WRIST] == pytest.approx(np.mean([error / MIXED[n] for error, n in zip(own, names, strict=True)]))
+    assert np.max(result.body_reference_error_px[5:11, WRIST]) < 8.0, "the limit of the rules"
+
+
+def test_a_point_pulled_away_from_its_cameras_keeps_its_large_error() -> None:
+    cameras, poses = _scene(SAME)
+    arrays = _triangulated(cameras, poses)
+    points = arrays["keypoints_3d_world"].copy()
+    points[:, WRIST] += [0.12, 0.0, 0.0]  # no better place is found when the points may not move
+    result = optimize_body_sequence(
+        points, np.isfinite(points).all(axis=2), arrays["triangulation_score"], arrays["frame_idx"], np.arange(FRAMES) / 60.0,
+        poses, cameras, np.eye(4), optimization_config_from_mapping(MODEL["global_optimization"] | {"max_p95_correction_m": 1e-9}),
+        used_camera_ids=arrays["used_camera_ids"],
+    )  # fmt: skip
+    assert not result.applied
+    assert np.nanmin(result.body_reference_error_px[:, WRIST]) > 8.0
 
 
 @pytest.mark.parametrize("ratios", [SAME, MIXED, dict.fromkeys(CORNERS, 1.42), dict.fromkeys(CORNERS, 2.85)])

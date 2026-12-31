@@ -758,6 +758,7 @@ def _execute_multiview_pose(
             selected_calibrations,
             np.linalg.inv(source_to_analysis),
             global_optimization_config,
+            used_camera_ids=arrays["used_camera_ids"],
         )
         if profiler is not None:
             profiler.record(
@@ -777,6 +778,7 @@ def _execute_multiview_pose(
         selected_calibrations,
         np.linalg.inv(source_to_analysis),
         global_optimization_config,
+        used_camera_ids=arrays["used_camera_ids"],
     )
     if profiler is not None:
         profiler.record(

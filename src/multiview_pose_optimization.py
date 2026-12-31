@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -94,6 +95,8 @@ class GlobalPoseOptimizationResult:
     keypoints_3d: np.ndarray
     valid_mask: np.ndarray
     provenance: np.ndarray
+    # At the point given here, over the cameras triangulation used. A camera it had put aside still pulls at the
+    # point: if that moves it away from the others, their error grows and shows.
     body_reprojection_error_px: np.ndarray
     # The same as a camera with the reference focal length would show it.
     body_reference_error_px: np.ndarray
@@ -113,6 +116,8 @@ class _Observations:
     camera_ids: tuple[str, ...]
     # Points and projections above are those of the reference focal length; times this they are the camera's own.
     camera_ratio: np.ndarray
+    # Whether triangulation used this camera for this joint; only these count in the error stored with the point.
+    used: np.ndarray
 
 
 @dataclass(slots=True)
@@ -404,7 +409,10 @@ def optimize_body_sequence(
     calibrations: dict[str, CameraCalibration],
     analysis_to_source: np.ndarray,
     config: GlobalPoseOptimizationConfig,
+    *,
+    used_camera_ids: Sequence[Sequence[Sequence[str]]],
 ) -> GlobalPoseOptimizationResult:
+    """``used_camera_ids``: per frame and joint the cameras triangulation rests on, as it reports them."""
     points = np.asarray(initial_keypoints_3d, dtype=float)
     valid = np.asarray(base_valid_mask, dtype=bool)
     scores = np.asarray(confidence, dtype=float)
@@ -412,6 +420,8 @@ def optimize_body_sequence(
     timestamps = np.asarray(timestamps_sec, dtype=float)
     transform = np.asarray(analysis_to_source, dtype=float)
     _validate_inputs(points, valid, scores, frame_ids, timestamps, transform, config)
+    if len(used_camera_ids) != points.shape[0]:
+        raise ValueError("used_camera_ids must match the frame count")
 
     body_count = min(17, points.shape[1])
     output = points.copy()
@@ -440,6 +450,7 @@ def optimize_body_sequence(
         body_observed,
         body_count,
         config.min_observation_score,
+        used_camera_ids,
     )
     if observations.frame.size < max(12, int(np.count_nonzero(body_active))):
         return _disabled_result(
@@ -687,6 +698,7 @@ def _collect_observations(
     active: np.ndarray,
     body_count: int,
     min_score: float,
+    used_camera_ids: Sequence[Sequence[Sequence[str]]],
 ) -> _Observations:
     camera_ids = tuple(sorted(calibrations))
     camera_lookup = {camera_id: index for index, camera_id in enumerate(camera_ids)}
@@ -698,6 +710,7 @@ def _collect_observations(
     xy: list[np.ndarray] = []
     projections: list[np.ndarray] = []
     weights: list[float] = []
+    used: list[bool] = []
     for array_frame, source_frame in enumerate(frame_indices):
         poses = poses_2d_by_frame.get(int(source_frame), {})
         for camera_id, pose in poses.items():
@@ -723,6 +736,7 @@ def _collect_observations(
                 xy.append(point / ratios[camera_index])
                 projections.append(reference_projections[camera_index])
                 weights.append(float(np.clip(score, 0.0, 1.0)) ** 2)
+                used.append(camera_id in used_camera_ids[array_frame][joint])
     return _Observations(
         frame=np.asarray(frames, dtype=int),
         joint=np.asarray(joints, dtype=int),
@@ -732,6 +746,7 @@ def _collect_observations(
         base_weight=np.asarray(weights, dtype=float),
         camera_ids=camera_ids,
         camera_ratio=np.asarray(ratios, dtype=float),
+        used=np.asarray(used, dtype=bool),
     )
 
 
@@ -925,10 +940,11 @@ def _observation_errors(problem: _Problem, points: np.ndarray) -> tuple[np.ndarr
 
 
 def _mean_error_by_body_point(problem: _Problem, observation_errors: np.ndarray) -> np.ndarray:
+    """Per point the mean over the cameras triangulation used, the same cameras ``used_cameras`` counts."""
     output = np.full(problem.active.shape, np.nan, dtype=float)
     sums = np.zeros(problem.active.shape, dtype=float)
     counts = np.zeros(problem.active.shape, dtype=int)
-    finite = np.isfinite(observation_errors)
+    finite = np.isfinite(observation_errors) & problem.observations.used
     np.add.at(
         sums,
         (problem.observations.frame[finite], problem.observations.joint[finite]),
