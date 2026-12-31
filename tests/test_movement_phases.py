@@ -447,6 +447,22 @@ def _dropout_form(**changes):
     return spec, generate_performance(spec["movements"], scenario)
 
 
+def test_one_ankle_point_read_far_too_low_does_not_hide_the_form() -> None:
+    """From the lowest sample on, that foot was in the air all the time: 1 of 18 movements was found."""
+    from src.poomsae_scoring.movement_phases import raised_foot
+
+    spec, data = _dropout_form(seed=11, dropout_ratio=0.0, noise_m=0.01)
+    points = np.array(data["points"])
+    points[int(data["truth"][3]["fixation"]) + 25, 15, 2] -= 0.5
+    truth = {row["movement_id"]: row["fixation"] for row in data["truth"]}
+    result = detect_automatic_segments(points, fps=data["fps"], movements=spec["movements"], quality=data["quality"])
+    assert [segment["movement_id"] for segment in result["segments"]] == list(truth)
+    assert max(abs(segment["anchors"]["fixation"] - truth[segment["movement_id"]]) for segment in result["segments"]) <= 10
+    kick = next(row for row in data["truth"] if row["movement_id"] == "M14")
+    assert raised_foot(points, int(kick["kick_execution"]), int(kick["landing"])) == "right"  # a kick is still one
+    assert raised_foot(points, 0, 40) is None
+
+
 def test_points_lost_in_the_strike_do_not_end_the_technique_at_its_chamber() -> None:
     """M07 of this form ended 24.5 frames early: its points vanish for a moment mid-strike."""
     spec, data = _dropout_form(seed=5)

@@ -742,11 +742,15 @@ def spec_has_identity_cues(movements: list[dict[str, Any]]) -> bool:
 
 
 def raised_foot(points: np.ndarray, low: int, high: int) -> str | None:
-    """The foot lifted to kicking height between two frames, or None."""
+    """The foot lifted to kicking height between two frames, or None.
+
+    The floor is the 5th percentile of the ankle, as in ``kick_evidence``: from the very lowest
+    sample on, one point read too low would leave this foot in the air for the whole recording.
+    """
     block = points[low:high + 1]
     raised: dict[str, float] = {}
     for side, hip, ankle in (("left", 11, 15), ("right", 12, 16)):
-        rise = centered_median(block[:, ankle, 2], 3) - float(np.nanmin(points[:, ankle, 2])) if np.any(
+        rise = centered_median(block[:, ankle, 2], 3) - float(np.nanpercentile(points[:, ankle, 2], 5)) if np.any(
             np.isfinite(points[:, ankle, 2])) else np.full(len(block), np.nan)
         leg = np.linalg.norm(points[:, hip] - points[:, ankle], axis=1)
         if np.any(np.isfinite(rise)) and np.any(np.isfinite(leg)):
