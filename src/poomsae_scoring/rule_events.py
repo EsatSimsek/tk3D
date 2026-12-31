@@ -25,7 +25,7 @@ _PRESENTATION = {
 _RESULTS = {
     "candidate": "Uzman incelemesi gerekir. Puan kesilmez.",
     "deviation": "Kaynak bunun hata ya da kesinti olduğunu yazmıyor. Uzman karar verir.",
-    "boundary": "Ölçüm payı sınırı aştığı ya da tekniğin bittiği an belirsiz olduğu için sistem karar vermedi. Görüntüden kontrol edin.",
+    "boundary": "Ölçüm payı sınırı aştığı, tekniğin bittiği an belirsiz olduğu ya da vücut dönük durduğu için sistem karar vermedi. Görüntüden kontrol edin.",
 }
 ALLOWANCE_NOTE = ("Ölçüm payları mühendislik tahminidir; yalnız dirsek, çekilen bilek ve diz–ayak ucu payı "
                   "günlük hareketlerde Vicon'a karşı ölçüldü.")
@@ -53,6 +53,7 @@ REASON_LABELS = {
     "limit_beyond_body_reach": "hata resminin sınırı, ölçüm payıyla bedenin ulaşamayacağı kadar uzak",
     "local_foot_scale_not_measurable": "kayıttaki ayak ölçeği ölçülemedi",
     "end_moment_not_seen": "tekniğin bitişi görülemedi; noktalar o anda kayıp",
+    "body_turned": "vücut gereken yöne göre dönük; sporcunun kendi yönüne göre bu hata görülmüyor, videoda kontrol edin",
     "end_moment_uncertain": "tekniğin bitişi iki ayrı ana düşüyor; hata yalnız birinde görülüyor, videoda kontrol edin",
     "end_moment_not_clear": "tekniğin bittiği an belli değil; eller görünüyor ama durmadı",
     "kick_not_seen": "tekme görülmedi; bacak görünüyor ama ayak adımdakinden fazla kalkmadı",
@@ -88,6 +89,11 @@ def format_value(value: float | None, uncertainty: float | None, unit: str | Non
 
 def reason_label(reason: str | None) -> str:
     return "" if reason is None else REASON_LABELS.get(reason, reason.replace("_", " "))
+
+
+def turn_label(turned_deg: float) -> str:
+    """How far, and to which of the athlete's sides, the body stands off the movement direction."""
+    return f"vücut yaklaşık {abs(turned_deg):.0f}° {'sağa' if turned_deg > 0 else 'sola'} dönük"
 
 
 def build_rule_events(report: dict[str, Any], timeline: dict[str, Any]) -> dict[str, Any]:
@@ -308,6 +314,7 @@ def _check_event(
             "items": [
                 f"{item['rule_id']} · {item['measure_label']}: "
                 f"{format_value(item['value'], item['uncertainty'], item['unit'])}. İstenen: {item['target']}"
+                + (f" ({turn_label(item['evidence']['body_turned_deg'])})" if item["reason"] == "body_turned" else "")
                 for item in sorted(members, key=lambda item: item["rule_id"])
             ],
             "result": _RESULTS["boundary"],

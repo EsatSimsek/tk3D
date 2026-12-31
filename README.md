@@ -347,7 +347,8 @@ katmanıdır**. Hiçbir sonuç puan veya kesinti taşımaz.
 | 12 | Ölçülmez; nedeni yazılıdır (ses, ağırlık gibi) |
 
 - **Sınırda:** Aday için ölçüm aralığının tamamı sınırın dışında olmalıdır. Aralık sınırla kesişirse sonuç "sınırda" olur. Resim kadar kötü olmayan
-  değere "uygun" denmez, yalnız ölçüm gösterilir.
+  değere "uygun" denmez, yalnız ölçüm gösterilir. Vücut hareketin yönünden dönük duruyorsa hata sporcunun kendi yönünde de görülmelidir; görülmezse sonuç
+  "sınırda" olur ve vücudun kaç derece dönük olduğu yazar.
 - **Ölçüm payları:** Çoğu mühendislik tahminidir. Dirsek açısı (MA-05, AM-04: ±18°), çekilen bilek (±8 cm), dirsek yüksekliği (MA-07: ±4 cm) ve diz–ayak ucu
   (AG-08: ±6 cm) payları Vicon ile karşılaştırılarak ölçüldü: 9 kişi, iki kamera, günlük hareketler; taekwondo duruşu ölçülmedi. MA-05 bu payla "uygun"
   diyemez, yalnız 72° altını ve 138° üstünü aday gösterir. Sistem çekilen bileği yaklaşık 5 cm geride okur; "açık sapma yok" yazması yumruğun belde

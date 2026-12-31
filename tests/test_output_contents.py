@@ -141,6 +141,22 @@ def test_the_picture_of_an_error_is_from_the_moment_it_was_measured(tmp_path: Pa
     assert float(np.median(image)) / 3 == pytest.approx(42, abs=1)
 
 
+@pytest.mark.parametrize(("degrees", "said"), [(-24.4, "24° sola"), (31.0, "31° sağa")])
+def test_every_page_tells_how_far_the_body_was_turned(degrees: float, said: str) -> None:
+    """Otherwise "undecided" would hide the very thing that was seen: the direction."""
+    turned = _row("AG-01", "boundary", 358, 362, [15, 16])
+    turned.update(reason="body_turned", evidence={**turned["evidence"], "body_turned_deg": degrees})
+    report = _report({"M05": [turned], "M06": [_row("AG-01", "boundary", 442, 446, [15, 16])]}, {"M05": 360, "M06": 444})
+    fifth, sixth = (next(item for item in report["sections"] if item["movement_id"] == name) for name in ("M05", "M06"))
+    fifth["body_turned_deg"] = degrees
+    page = build_athlete_page(report, TIMELINE, SPEC, TEXT)
+    points = {name: next(item for item in re.findall(r"<section class=points>(.*?)</section>", page, re.S) if f"<h3>{name}" in item)
+              for name in ("5. hareket", "6. hareket")}
+    cards = {event["movement_id"]: " ".join(event["user_explanation"]["items"]) for event in build_rule_events(report, TIMELINE)["events"]}
+    for own, other in ((_rule_section_block(fifth, None), _rule_section_block(sixth, None)), points.values(), cards.values()):
+        assert said in own and "dönük" not in other
+
+
 def test_a_whole_recording_is_not_called_a_partial_one() -> None:
     names = [movement["movement_id"] for movement in SPEC["movements"]]
     said = [_recording_label({"coverage": {"recording_scope": scope, "observed_movement_ids": seen}}, SPEC)

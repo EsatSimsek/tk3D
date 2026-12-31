@@ -7,7 +7,7 @@ from typing import Any
 
 from src.poomsae_scoring.phase_video import PHASE_LABELS
 from src.poomsae_scoring.report_style import REPORT_CSS
-from src.poomsae_scoring.rule_events import ALLOWANCE_NOTE, EVENT_KINDS, STATE_LABELS, format_value, reason_label
+from src.poomsae_scoring.rule_events import ALLOWANCE_NOTE, EVENT_KINDS, STATE_LABELS, format_value, reason_label, turn_label
 from src.poomsae_scoring.timeline_review import timeline_review_status
 from src.poomsae_scoring.image_hold import image_hold_section
 from src.poomsae_scoring.fixation_review import FIXATION_REVIEW_JS, fixation_review_section
@@ -927,7 +927,7 @@ def _technique_rules_html(
         f'<h3 style="margin-top:20px">{title}</h3><p>{note}</p><ul class="decision-list">{lists[state]}</ul>'
         for state, title, note in (
             ("deviation", "Sapmalar", "Eğitim kaynağının doğru tarifinden açık ayrılık. Kaynak kesinti yazmıyor."),
-            ("boundary", "Gözle bakılacaklar", "Ölçüm payı sınırı aştığı ya da tekniğin bittiği an belirsiz olduğu için sistem karar vermedi."),
+            ("boundary", "Gözle bakılacaklar", "Ölçüm payı sınırı aştığı, tekniğin bittiği an belirsiz olduğu ya da vücut dönük durduğu için sistem karar vermedi."),
         ) if lists[state]
     )
     shown = [section for section in report["sections"] if section["present"]]
@@ -992,6 +992,8 @@ def _rule_section_block(section: dict[str, Any], picture_url: str | None) -> str
         said = ["yalnız ölçüm"]
     if counts["not_measurable"]:
         said.append(f"{counts['not_measurable']} ölçülemedi")
+    if section.get("body_turned_deg") is not None:
+        said.append(turn_label(section["body_turned_deg"]))
     headline = " · ".join(said) or "ölçülen yok"
     picture = "" if picture_url is None else (
         f'<a href="{_escape(picture_url)}" target="_blank" rel="noreferrer"><img src="{_escape(picture_url)}" '

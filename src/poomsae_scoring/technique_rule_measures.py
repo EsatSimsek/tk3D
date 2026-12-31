@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any
 
@@ -127,6 +127,8 @@ class RuleMeasure:
     second: Callable[[RuleContext], float | None] | None = None
     # A one-sided limit says nothing about values below this: they are measured, never called right.
     silent_below: float | None = None
+    # Says itself where the athlete looks or points; it cannot also be read along the athlete's own direction.
+    tells_direction: bool = False
 
 
 # --- geometry helpers -------------------------------------------------------------
@@ -300,6 +302,28 @@ def facing_error(ctx: RuleContext, frame: int) -> Any:
     head = head_error(ctx, frame)
     foot = _horizontal_angle(_direction(_foot_axis(ctx.arrays, frame, ctx.lead)), _direction(ctx.target))
     return None if head is None or foot is None else ((head + foot) / 2.0, abs(head - foot) / 2.0)
+
+
+def body_turn(ctx: RuleContext, frame: int) -> Any:
+    """Signed turn of the athlete away from the movement direction, positive to the athlete's right.
+
+    Mean of the head and the front foot, as in SQ-02; half their difference widens it, so a head
+    or a foot turned alone is no turned body. Neither moves when a stance is short, long, narrow
+    or wide, or a hand is off the middle. The trunk and the pelvis turn with the technique, and a
+    line through both feet is the stance itself, so none of them can tell the two apart.
+    """
+    forward, lateral = _direction(ctx.target), _lateral(ctx)
+    lines = _head_forward(ctx.arrays, frame), _direction(_foot_axis(ctx.arrays, frame, ctx.lead))
+    if forward is None or lateral is None or any(line is None for line in lines):
+        return None
+    head, foot = (float(np.degrees(np.arctan2(np.dot(line, lateral), np.dot(line, forward)))) for line in lines)
+    return (head + foot) / 2.0, abs(head - foot) / 2.0
+
+
+def along_own_direction(ctx: RuleContext, turned_deg: float) -> RuleContext:
+    """The same movement, read as if the athlete's own direction were the required one."""
+    forward, lateral, angle = _direction(ctx.target), _lateral(ctx), np.radians(turned_deg)
+    return ctx if forward is None or lateral is None else replace(ctx, target=forward * np.cos(angle) + lateral * np.sin(angle))
 
 
 def front_foot_angle(ctx: RuleContext, frame: int) -> Any:
@@ -1030,11 +1054,11 @@ def _r(measure_id: str, label: str, unit: str, fn: Callable[..., Any], *landmark
 
 _STANCE = {"needs_feet_order": True, "needs_facing": True}
 _RECORDS = (
-    _w("torso_opening_deg", "Gövdenin hareket yönünden açılması", "deg", torso_opening, "torso", needs_facing=True),
-    _w("head_direction_error_deg", "Başın bakması gereken yönden sapması", "deg", head_error, *_HEAD),
+    _w("torso_opening_deg", "Gövdenin hareket yönünden açılması", "deg", torso_opening, "torso", needs_facing=True, tells_direction=True),
+    _w("head_direction_error_deg", "Başın bakması gereken yönden sapması", "deg", head_error, *_HEAD, tells_direction=True),
     _w("head_down_deg", "Başın hazır duruşa göre aşağı eğimi", "deg", head_down, *_HEAD),
-    _w("facing_error_deg", "Bakılan yönün sapması (baş ve ön ayak)", "deg", facing_error, *_HEAD, "foot:lead"),
-    _w("front_foot_outward_deg", "Ön ayağın dışa açısı", "deg", front_foot_angle, "foot:lead", needs_seen_toe="lead", **_STANCE),
+    _w("facing_error_deg", "Bakılan yönün sapması (baş ve ön ayak)", "deg", facing_error, *_HEAD, "foot:lead", tells_direction=True),
+    _w("front_foot_outward_deg", "Ön ayağın dışa açısı", "deg", front_foot_angle, "foot:lead", needs_seen_toe="lead", tells_direction=True, **_STANCE),
     _w("rear_foot_outward_deg", "Arka ayağın dışa açısı", "deg", rear_foot_angle, "foot:rear", needs_seen_toe="rear", silent_below=0.0, **_STANCE),
     _w("ready_toe_out_deg", "En çok dönen ayağın dışa açısı", "deg", largest_toe_out, "foot:both", needs_seen_toe="both"),
     _w("least_knee_angle_deg", "Daha bükülü dizin açısı", "deg", least_knee_angle, "leg:both"),
@@ -1094,6 +1118,9 @@ _RECORDS = (
     _r("kick_torso_lean_deg", "Vuruşta gövdenin dikeyden eğimi", "deg", kick_torso_lean, "torso", at_kick=True),
     _r("kick_height_pct", "Tekme yüksekliği (kalça 0, omuz 100)", "percent", kick_height, *_KICK, "torso", at_kick=True),
 )
+
+# Serves no rule of its own: it says whether the others are also read along the athlete's own direction.
+BODY_TURN = _w("body_turn_deg", "Vücudun hareket yönünden dönüklüğü (sağa artı)", "deg", body_turn, *_HEAD, "foot:lead", tells_direction=True)
 
 RULE_MEASURES: Mapping[str, RuleMeasure] = MappingProxyType({record.measure_id: record for record in _RECORDS})
 if len(RULE_MEASURES) != len(_RECORDS):

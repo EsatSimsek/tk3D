@@ -49,11 +49,13 @@ from src.poomsae_scoring.pose_geometry import (
 )
 from src.poomsae_scoring.sequence_findings import form_findings, kick_evidence, kick_finding
 from src.poomsae_scoring.technique_rule_measures import (
+    BODY_TURN,
     RANGE,
     RULE_MEASURES,
     WINDOW,
     RuleContext,
     RuleMeasure,
+    along_own_direction,
     measure_window,
     ready_head,
 )
@@ -347,6 +349,7 @@ def evaluate_technique_rules(
             foot_reference, trunk_reference, head, next_move.get(movement["movement_id"]),
         )
         blocks = {} if ctx is None else _movement_blocks(ctx, gates) | _covered_point_blocks(ctx, gates, camera_centres)
+        turned = None if ctx is None else _body_turned(ctx, gates, blocks, catalogue)
         other_ends = [] if ctx is None else [
             replace(ctx, fixation=int(frame), anchors={**ctx.anchors, "fixation": int(frame)}) for frame in segment.get("end_moment_range", [])]
         if segment is not None and "end_moment" in segment:
@@ -366,9 +369,10 @@ def evaluate_technique_rules(
             "not_found": movement["movement_id"] in not_found,
             "fixation_frame": None if ctx is None else ctx.fixation,
             "kick_frame": None if ctx is None or ctx.kick is None else ctx.anchors.get("kick_apex"),
+            "body_turned_deg": turned,
             "blocks": sorted(blocks),
             "results": [
-                _not_found(_evaluate_at_every_end(rule, ctx, other_ends, gates, foot_length, blocks), movement["movement_id"] in not_found)
+                _not_found(_evaluate_every_way(rule, ctx, other_ends, turned, gates, foot_length, blocks), movement["movement_id"] in not_found)
                 for rule in catalogue["rules"] if rule_applies_to_movement(rule, movement)
             ],
         })
@@ -539,6 +543,18 @@ def _movement_blocks(ctx: RuleContext, gates: dict[str, Any]) -> dict[str, str]:
     return blocks
 
 
+def _body_turned(ctx: RuleContext, gates: dict[str, Any], blocks: dict[str, str], catalogue: dict[str, Any]) -> float | None:
+    """Degrees the athlete stands off the movement direction (right positive), or None unless that is certain.
+
+    The allowance is the one of SQ-02, which reads the same head and foot.
+    """
+    reading = None if "lead_toe" in blocks else _window_value(ctx, BODY_TURN, gates, ctx.fixation)
+    allowance = next((rule["check"]["uncertainty"] for rule in catalogue["rules"] if rule["check"]["measure"] == "facing_error_deg"), None)
+    if reading is None or allowance is None:
+        return None
+    return reading["value"] if abs(reading["value"]) > math.hypot(allowance, 1.96 * reading["spread"]) + reading["extra"] else None
+
+
 def _covered_point_blocks(ctx: RuleContext | None, gates: dict[str, Any], camera_centres: np.ndarray | None) -> dict[str, str]:
     """Toes, and the pulled-back wrist, that too few cameras can see at the end moment: their place is a guess."""
     if ctx is None or camera_centres is None:
@@ -650,16 +666,25 @@ def _evaluate(
     return {**result, **decided}
 
 
-def _evaluate_at_every_end(
-    rule: dict[str, Any], ctx: RuleContext | None, other_ends: list[RuleContext], gates: dict[str, Any],
+def _evaluate_every_way(
+    rule: dict[str, Any], ctx: RuleContext | None, other_ends: list[RuleContext], turned: float | None, gates: dict[str, Any],
     foot_length: tuple[float, float] | None, blocks: dict[str, str],
 ) -> dict[str, Any]:
-    """An error is said only when it stands at every frame the technique may have ended at (AD-107)."""
+    """An error is said only when it stands at every frame the technique may have ended at (AD-107).
+
+    When the whole body stands off the movement direction, it must also stand along the athlete's
+    own direction: a correct stance turned by 30 degrees reads as a short and wide one.
+    """
     result = _evaluate(rule, ctx, gates, foot_length, blocks)
     if result["state"] in {"candidate", DEVIATION} and any(
         _evaluate(rule, other, gates, foot_length, blocks)["state"] != result["state"] for other in other_ends
     ):
         return {**result, "state": "boundary", "reason": "end_moment_uncertain"}
+    if turned is not None and result["state"] in {"candidate", DEVIATION} and not RULE_MEASURES[result["measure"]].tells_direction:
+        own = _evaluate(rule, along_own_direction(ctx, turned), gates, foot_length, blocks)
+        if own["state"] != result["state"]:
+            evidence = {**result["evidence"], "body_turned_deg": turned, "own_direction_reading": own["value"]}
+            return {**result, "state": "boundary", "reason": "body_turned", "evidence": evidence}
     return result
 
 

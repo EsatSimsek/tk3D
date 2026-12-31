@@ -20,6 +20,7 @@ import numpy as np
 
 from src.poomsae_scoring.contracts import ScoringContractError, load_yaml_mapping
 from src.poomsae_scoring.error_video import _load_observed_2d
+from src.poomsae_scoring.rule_events import turn_label
 from src.poomsae_scoring.rule_review import _read_frames
 from src.poomsae_scoring.sequence_findings import FINDING_RULES
 
@@ -289,6 +290,8 @@ def _points(name: str, answers: dict[str, list[dict[str, Any]]], section: dict[s
         if rows:
             frame = section.get(moment)
             parts.append(("unclear", "Belli değil" + ("" if frame is None else f", videoda {clock(frame, fps)} anına bak"), what(rows)))
+    if any(row["reason"] == "body_turned" for row in answers["unclear"]):
+        parts.append(("unclear", "Vücudun yönü", f"{turn_label(section['body_turned_deg'])}; bu yüzden duruş ya da kol hatası mı, yön hatası mı belli değil"))
     if answers["unmeasured"]:
         reasons: dict[str, list[dict[str, Any]]] = {}
         for row in answers["unmeasured"]:
@@ -393,7 +396,7 @@ _PAGE = """<!DOCTYPE html>
 <header><h1>Taegeuk 1: videonda neler görüldü</h1><p class=first><b>Ön sonuç.</b> Bunu bir bilgisayar programı ölçtü, hiçbir uzman onaylamadı; yanılabilir.</p></header>
 <section><h2>Kısaca</h2><p class=short>{short}</p>{gone}</section>
 <section><h2>Hareket hareket</h2><ul class=key><li><b class=error>Bakılacak hata:</b> ölçüm sınırın açıkça dışında.</li>
-<li><b class=unclear>Belli değil:</b> sınıra çok yakın ya da hareketin bittiği an belirsiz; program karar veremedi.</li>
+<li><b class=unclear>Belli değil:</b> sınıra çok yakın, hareketin bittiği an belirsiz ya da vücut dönük; program karar veremedi.</li>
 <li><b class=clear>Açık hata görülmedi:</b> büyük bir hata yok. Doğru yapıldığını göstermez; küçük hatalar görülmeyebilir.</li>
 <li><b class=unmeasured>Ölçülemedi:</b> bakılamadı. İyi ya da kötü demek değildir.</li></ul><ol>{rows}</ol></section>
 {cards}

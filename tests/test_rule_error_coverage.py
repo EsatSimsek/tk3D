@@ -27,7 +27,7 @@ from src.poomsae_scoring.technique_rules import (
     evaluate_technique_rules,
     load_technique_rules,
 )
-from tests.ideal_athlete import ARM, FOOT, LEG, OTHER, PROFILE_PATH, SIGN, UP, Ideal, unit
+from tests.ideal_athlete import ARM, FOOT, LEG, OTHER, PROFILE_PATH, SIGN, UP, Ideal, turn, unit
 
 RULES = Path(__file__).resolve().parents[1] / "config" / "scoring" / "technique_rules"
 
@@ -475,6 +475,38 @@ def test_a_small_sway_does_not_end_a_long_pause(ideal: Ideal, catalogue: dict, s
         assert "iki biçimde" in REASON_LABELS[pauses["M03"]["reason"]]
     else:
         assert "second_reading" not in pauses["M03"]["evidence"]
+
+
+def _turned_body(ideal: Ideal, points: np.ndarray, movement: str, degrees: float) -> None:
+    window = ideal.whole(movement)
+    centre = (points[window, 11] + points[window, 12]) / 2.0 * [1.0, 1.0, 0.0]
+    offset = points[window] - centre[:, None]
+    points[window] = centre[:, None] + turn(offset, degrees, np.broadcast_to(UP, offset.shape))
+
+
+@pytest.mark.parametrize("degrees", [-30.0, 30.0])
+@pytest.mark.parametrize("movement", ["M02", "M05", "M07", "M13"])
+def test_a_correct_technique_of_a_turned_body_is_no_stance_or_hand_error(ideal: Ideal, catalogue: dict, movement: str, degrees: float) -> None:
+    """Read along the required direction alone, a correct stance turned by 30 degrees is a short and a wide one."""
+    points = ideal.points.copy()
+    _turned_body(ideal, points, movement, degrees)
+    report = ideal.report(catalogue, points)
+    section = next(item for item in report["sections"] if item["movement_id"] == movement)
+    assert abs(section["body_turned_deg"]) == pytest.approx(30.0, abs=1.0)
+    assert not [row["rule_id"] for row in section["results"] if row["state"] in {"candidate", DEVIATION}]
+    unsure = [row for row in section["results"] if row["reason"] == "body_turned"]
+    assert all(row["state"] == "boundary" and row["evidence"]["body_turned_deg"] == section["body_turned_deg"] for row in unsure)
+    assert all(item["body_turned_deg"] is None for item in report["sections"] if item["movement_id"] not in {movement, "READY", "PERFORMANCE"})
+
+
+def test_a_real_error_stays_one_when_the_body_is_turned_or_only_the_head_is(ideal: Ideal, catalogue: dict) -> None:
+    short = ideal.points.copy()
+    ERRORS["AG-01"][1](ideal, short)
+    turned, looking = short.copy(), short.copy()
+    _turned_body(ideal, turned, "M05", 20.0)
+    ideal.turn_head(looking, ideal.whole("M05"), 25.0)
+    for points in (short, turned, looking):
+        assert ideal.evaluate(catalogue, points)["M05", "AG-01"]["state"] == "candidate"
 
 
 def test_a_kick_whose_landing_was_not_seen_is_still_measured_at_its_apex(ideal: Ideal, catalogue: dict) -> None:
