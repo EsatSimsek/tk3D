@@ -9,6 +9,7 @@ runs:
     - name: Install dependencies
       shell: pwsh
       run: |
+        $PSNativeCommandUseErrorActionPreference = $true
         python -m pip install --upgrade pip
         pip install -r requirements.txt
     - name: Install CPU PyTorch for runtime checkpoint tests

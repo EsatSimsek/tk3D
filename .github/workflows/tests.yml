@@ -7,6 +7,8 @@ on:
 permissions:
   contents: read
 
+# PowerShell looks only at the last command of a step. A step with more than one command begins with
+# $PSNativeCommandUseErrorActionPreference, so that it ends at the first command that fails.
 env:
   PYTHONUTF8: "1"
   # The matrix below must count to this number; tests/test_ci_test_parts.py compares them.
@@ -39,6 +41,7 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Validate package and active runtime imports
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           python -m pip install -e . --no-deps --no-build-isolation
           python -c "import src.pose2d_estimator, src.person_tracking, src.vitpose_plus_runtime"
           python -c "import pathlib,yaml; from src.config_validation import validate_model_config; validate_model_config(yaml.safe_load(pathlib.Path('config/model_config.yaml').read_text(encoding='utf-8')))"
@@ -49,6 +52,7 @@ jobs:
           tk3d-check --output-root outputs/ci-reproducibility-check
       - name: Ruff
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           python -m ruff --version
           python -m ruff check src scripts tests --output-format github
       - name: Validate installed dependency consistency

@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from collections import Counter
@@ -143,6 +144,32 @@ def test_no_check_was_lost_when_the_job_was_divided() -> None:
         assert command in checks, command
     for job in ("checks", "parts"):
         assert {"uses": "./.github/actions/setup"} in JOBS[job]["steps"]
+
+
+STOP_AT_THE_FIRST_FAILURE = "$PSNativeCommandUseErrorActionPreference = $true"
+SETUP = yaml.safe_load((ROOT / ".github" / "actions" / "setup" / "action.yml").read_text(encoding="utf-8"))["runs"]["steps"]
+
+
+def test_a_command_in_the_middle_of_a_step_cannot_fail_unseen() -> None:
+    steps = [step for step in [*JOBS["checks"]["steps"], *JOBS["parts"]["steps"], *SETUP] if len(step.get("run", "").splitlines()) > 1]
+    assert len(steps) == 4
+    for step in steps:
+        if step["name"] == "Run tests":  # it writes the failures down first and then ends with the status of pytest
+            assert step["run"].splitlines()[1] == "$testExitCode = $LASTEXITCODE" and step["run"].splitlines()[-1] == "exit $testExitCode"
+        else:
+            assert step["run"].splitlines()[0] == STOP_AT_THE_FIRST_FAILURE, step["name"]
+
+
+@pytest.mark.skipif(shutil.which("pwsh") is None, reason="needs PowerShell 7")
+@pytest.mark.parametrize(("status", "seen"), [(0, ["first", "last"]), (3, ["first"])])
+def test_powershell_ends_the_step_at_the_command_that_fails(tmp_path, status, seen) -> None:
+    script = tmp_path / "step.ps1"
+    command = f"& '{sys.executable}' -c \"print('{{}}'); raise SystemExit({{}})\""
+    # The first and the last line are what GitHub itself puts around the commands of a step.
+    script.write_text("\n".join(["$ErrorActionPreference = 'stop'", STOP_AT_THE_FIRST_FAILURE, command.format("first", status), command.format("last", 0),
+                                 "if ((Test-Path -LiteralPath variable:\\LASTEXITCODE)) { exit $LASTEXITCODE }"]), encoding="utf-8")  # fmt: skip
+    done = subprocess.run(["pwsh", "-NoProfile", "-command", f". '{script}'"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    assert (done.returncode == 0) == (status == 0) and done.stdout.split() == seen, done.stdout + done.stderr
 
 
 def test_only_a_clear_no_spares_the_tests_and_one_job_answers_for_all() -> None:
