@@ -83,6 +83,12 @@ def _item_list(
     _text(draw, result, 20, height - 50, width - 40, size=15, color=color, lines=2)
 
 
+def _movement(event: dict) -> str:
+    """Its id; the opening stance and the whole form have only a name."""
+    name = str(event.get("movement_id") or "Performans")
+    return name if name.startswith("M") else str(event.get("movement_name") or name)
+
+
 @lru_cache(maxsize=48)
 def _card(serialized: str, number: int, width: int, height: int) -> Image.Image:
     event = json.loads(serialized)
@@ -95,7 +101,8 @@ def _card(serialized: str, number: int, width: int, height: int) -> Image.Image:
     draw.rounded_rectangle((18, 17, 47, 46), radius=7, fill=color)
     _text(draw, number, 26, 20, 23, size=17, color="white", bold=True)
     title = explanation.get("title") or event.get("description") or event.get("metric_id")
-    _text(draw, title, 58, 18, width - 76, size=20, bold=True)
+    # Results of two movements can meet in one frame, so every card names its own.
+    _text(draw, f"{_movement(event)} · {title or '—'}", 58, 18, width - 76, size=20, bold=True)
     points = event.get("deduction_points")
     status = event.get("display_label") or "İnceleme"
     if points is not None:
@@ -148,9 +155,9 @@ def draw_evidence_panel(canvas: np.ndarray, events: list[dict], frame: int, fps:
         _text(draw, "Bu ifade hareketin doğru olduğu anlamına gelmez. Kanıt pencereleri hareket boyunca değişir.",
               24, 155, width - 48, size=19, color=MUTED)
     else:
-        movement = events[0]
-        _text(draw, f"{movement.get('movement_id') or 'Performans'}  ·  {movement.get('movement_name') or ''}",
-              24, 43, width - 420, size=20, bold=True)
+        names = {_movement(event): event.get("movement_name") or "" for event in events}
+        header = "  ·  ".join(names if len(names) > 1 else [name for item in names.items() for name in dict.fromkeys(item) if name])
+        _text(draw, header, 24, 43, width - 420, size=20, bold=True)
         if len(events) > 3:
             _text(draw, f"+{len(events) - 3} bulgu HTML raporunda", width - 350, 46, 326, size=15, color=MUTED)
         visible = events[:3]
