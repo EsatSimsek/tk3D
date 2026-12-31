@@ -27,6 +27,7 @@ from src.poomsae_scoring.direction_reference import load_direction_reference_con
 from src.poomsae_scoring.technique_rules import evaluate_technique_rules, load_technique_rules
 from scripts.run_poomsae_scoring import _print_summary
 from tests.ideal_athlete import PROFILE_PATH, ROOT, Ideal
+from tests.output_checks import check_run_outputs
 from tests.synthetic_recording import write_recording
 from tests.test_rule_error_coverage import ERRORS
 
@@ -139,6 +140,7 @@ def test_the_whole_workflow_runs_from_the_points_to_the_page(tmp_path: Path, cap
     assert read("json/run_history_report.json")["current"]["metrics"]["form_candidate_count"] == 1
     for name in ("videos/poomsae_scoring_annotated.mp4", "videos/browser/cam_a_browser.mp4", "review/run_history.html", "csv/technique_rules.csv"):
         assert (run / name).stat().st_size > 1000, name
+    check_run_outputs(run)
 
 
 def main() -> None:
