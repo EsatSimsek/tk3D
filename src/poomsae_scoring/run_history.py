@@ -102,7 +102,11 @@ def build_run_history_html(report: dict[str, Any]) -> str:
     alert_rows = "".join(
         f'<li><code>{_escape(item["code"])}</code><span>{_escape(item["message"])}</span></li>'
         for item in alerts
-    ) or "<li><span>Aynı pose bağlı karşılaştırmada regresyon uyarısı yok.</span></li>"
+    ) or "<li><span>" + (
+        "Karşılaştırılmadı: karşılaştırılacak başka koşu yok." if comparison is None else
+        "Karşılaştırılmadı: öbür koşunun 3B noktaları farklı." if comparison["comparison_kind"] != "same_pose_regression" else
+        "Aynı pose bağlı karşılaştırmada regresyon uyarısı yok."
+    ) + "</span></li>"
     metric_rows = "".join(
         _metric_row(metric_id, label, current, baseline, comparison)
         for metric_id, label in _METRICS

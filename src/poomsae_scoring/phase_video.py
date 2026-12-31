@@ -32,6 +32,7 @@ PHASE_LABELS = {
     "punch_execution": "Yumruk",
     "execution": "Uygulama",
     "fixation": "Sabitleme",
+    "between": "Hareketler arası",
     "after_recording": "Kayıt sonu",
 }
 # BGR, chosen to stay distinct on the timeline bar.
@@ -48,6 +49,7 @@ PHASE_COLORS = {
     "punch_execution": (90, 60, 210),
     "execution": (40, 90, 230),
     "fixation": (70, 190, 70),
+    "between": (110, 110, 110),
     "after_recording": (110, 110, 110),
 }
 _FONT_CANDIDATES = (Path(r"C:\Windows\Fonts\arialbd.ttf"), Path(r"C:\Windows\Fonts\arial.ttf"))
@@ -57,7 +59,7 @@ def phase_intervals(segments: list[dict[str, Any]], frame_count: int) -> list[di
     """Contiguous [start, end] phase intervals covering frames 0..frame_count-1.
 
     Frames before a segment's first anchor belong to that first anchor's phase;
-    frames outside every segment are "ready" (before) or "after_recording" (after).
+    frames outside every segment are "ready" (before), "between" two of them or "after_recording" (after).
     """
     if frame_count <= 0:
         raise ValueError("frame_count must be positive")
@@ -69,7 +71,7 @@ def phase_intervals(segments: list[dict[str, Any]], frame_count: int) -> list[di
         if start < cursor or end < start or end >= frame_count:
             raise ValueError(f"segment {segment.get('movement_id')} overlaps or leaves the video")
         if start > cursor:
-            intervals.append({"movement_id": None, "phase": "ready" if not intervals else "after_recording", "start": cursor, "end": start - 1})
+            intervals.append({"movement_id": None, "phase": "ready" if not intervals else "between", "start": cursor, "end": start - 1})
         anchors = sorted(
             ((name, int(frame)) for name, frame in segment["anchors"].items() if frame is not None),
             key=lambda item: item[1],

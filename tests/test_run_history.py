@@ -108,6 +108,9 @@ def test_run_history_different_pose_is_context_only_and_incompatible_profile_is_
     assert report["summary"]["compatible_prior_count"] == 1
     assert report["comparison"]["comparison_kind"] == "different_pose_context_only"
     assert report["comparison"]["alerts"] == []
+    # Nothing was compared, so the page must not read as if no step back had been found.
+    for page in (build_run_history_html(report), build_run_history_html(build_run_history(current, []))):
+        assert "Karşılaştırılmadı" in page and "regresyon uyarısı yok" not in page
 
 
 def test_a_run_from_before_the_catalogue_is_shown_without_inventing_a_change() -> None:

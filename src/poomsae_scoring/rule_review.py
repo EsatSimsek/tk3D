@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw
 from src.data_structures import COCO_BODY_JOINTS, COCO_FOOT_JOINTS
 from src.poomsae_scoring.error_video import _load_observed_2d
 from src.poomsae_scoring.phase_video import _font
-from src.poomsae_scoring.rule_events import STATE_LABELS, format_value
+from src.poomsae_scoring.rule_events import ALLOWANCE_NOTE, STATE_LABELS, format_value
 
 STATE_STYLE = {
     "candidate": (196, 43, 43),
@@ -141,7 +141,7 @@ def _compose(section: dict[str, Any], moments: list[tuple[str, int, list[tuple[s
     )
     top = 96
     table_top = top + len(moments) * (_PANE_HEIGHT + 40) + 16
-    height = table_top + _ROW * (len(rows) + 1) + 64
+    height = table_top + _ROW * (len(rows) + 1) + 88
     canvas = Image.new("RGB", (_WIDTH, height), (250, 250, 250))
     draw = ImageDraw.Draw(canvas)
     draw.text((_MARGIN, 18), f"{section['movement_id']} · {section['movement_label']}", font=_font(34), fill=(20, 40, 70))
@@ -170,8 +170,8 @@ def _compose(section: dict[str, Any], moments: list[tuple[str, int, list[tuple[s
             limit = (columns[column + 1] if column + 1 < len(columns) else _WIDTH - _MARGIN) - x - 12
             draw.text((x, y), _fit(draw, text or "", limit), font=_font(18), fill=color if column in (0, 4) else (45, 45, 45))
     draw.text(
-        (_MARGIN, height - 40),
-        "Puan değildir. Hata adayı uzman incelemesi içindir, sapma hata sayılmaz; ölçüm payları mühendislik tahminidir.",
+        (_MARGIN, height - 64),
+        f"Puan değildir. Hata adayı uzman incelemesi içindir, sapma hata sayılmaz.\n{ALLOWANCE_NOTE}",
         font=_font(19), fill=(110, 60, 20),
     )
     return canvas

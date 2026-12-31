@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.poomsae_scoring.phase_video import phase_intervals
+from src.poomsae_scoring.phase_video import PHASE_COLORS, PHASE_LABELS, phase_intervals
 
 
 def test_phases_cover_every_frame_in_anchor_order() -> None:
@@ -24,6 +24,14 @@ def test_phases_cover_every_frame_in_anchor_order() -> None:
     ]
     covered = [frame for row in intervals for frame in range(row["start"], row["end"] + 1)]
     assert covered == list(range(45))
+
+
+def test_only_what_follows_the_last_movement_is_the_end_of_the_recording() -> None:
+    segments = [{"movement_id": name, "start_frame": start, "end_frame": start + 9, "anchors": {"fixation": start + 5}}
+                for name, start in (("M01", 10), ("M02", 30))]
+    gaps = [(row["phase"], row["start"], row["end"]) for row in phase_intervals(segments, 50) if row["movement_id"] is None]
+    assert gaps == [("ready", 0, 9), ("between", 20, 29), ("after_recording", 40, 49)]
+    assert set(PHASE_LABELS) == set(PHASE_COLORS)
 
 
 def test_overlapping_or_out_of_segment_anchors_are_rejected() -> None:

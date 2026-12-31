@@ -27,6 +27,8 @@ _RESULTS = {
     "deviation": "Kaynak bunun hata ya da kesinti olduğunu yazmıyor. Uzman karar verir.",
     "boundary": "Ölçüm payı sınırı aştığı ya da tekniğin bittiği an belirsiz olduğu için sistem karar vermedi. Görüntüden kontrol edin.",
 }
+ALLOWANCE_NOTE = ("Ölçüm payları mühendislik tahminidir; yalnız dirsek, çekilen bilek ve diz–ayak ucu payı "
+                  "günlük hareketlerde Vicon'a karşı ölçüldü.")
 STATE_LABELS = {
     "candidate": "HATA ADAYI",
     "deviation": "SAPMA",

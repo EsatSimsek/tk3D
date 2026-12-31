@@ -7,7 +7,7 @@ from typing import Any
 
 from src.poomsae_scoring.phase_video import PHASE_LABELS
 from src.poomsae_scoring.report_style import REPORT_CSS
-from src.poomsae_scoring.rule_events import EVENT_KINDS, STATE_LABELS, format_value, reason_label
+from src.poomsae_scoring.rule_events import ALLOWANCE_NOTE, EVENT_KINDS, STATE_LABELS, format_value, reason_label
 from src.poomsae_scoring.timeline_review import timeline_review_status
 from src.poomsae_scoring.image_hold import image_hold_section
 from src.poomsae_scoring.fixation_review import FIXATION_REVIEW_JS, fixation_review_section
@@ -229,13 +229,13 @@ def build_review_html(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Taegeuk 1 Kısa Kayıt İncelemesi</title>
+  <title>Taegeuk 1 Kayıt İncelemesi</title>
   <style>{REPORT_CSS}</style>
 </head>
 <body><main>
-  <header><div><div class="eyebrow">TK3D · Ölçüm kanıtı</div><h1>Taegeuk 1 Kısa Kayıt İncelemesi</h1>
+  <header><div><div class="eyebrow">TK3D · Ölçüm kanıtı</div><h1>Taegeuk 1 Kayıt İncelemesi</h1>
     <p>{len(video_sources)} kamera, aynı zaman çizelgesi ve hareket/faz ölçümleri tek ekranda.</p></div>
-    <div class="pill">Kısmi kayıt · {len(observed)}/{len(spec["movements"])}</div></header>
+    <div class="pill">{_recording_label(timeline, spec)}</div></header>
   <section class="notice"><div>⚠</div><div><strong>Bu çıktı tam veya resmî puan değildir.</strong><p>{_escape(decision_notice)} {_escape(source_end_reason)}</p></div></section>
   <nav class="report-nav" aria-label="Rapor bölümleri"><a href="#cameras">Kamera kaydı</a><a href="#movements">Çizelge etiketleri</a>{fixation_link}<a href="#findings">Bulgular</a><a href="#details">Teknik ayrıntılar</a>{history_link}</nav>
   <section class="stats">
@@ -746,7 +746,8 @@ def _automatic_segmentation_html(
         if isinstance(segment, dict)
     }
     rows = "".join(
-        _automatic_segmentation_row(item, proposals.get(item.get("movement_id")), fps)
+        _automatic_segmentation_row(item, proposals.get(item.get("movement_id")), fps,
+                                    (report.get("movement_presence") or {}).get(item.get("movement_id")))
         for item in movement_rows
     ) or '<tr><td colspan="7">Karşılaştırılabilir otomatik segment bulunmadı.</td></tr>'
     selected = int(summary.get("selected_movement_count", 0))
@@ -771,6 +772,17 @@ def _automatic_segmentation_html(
     return stat, section
 
 
+def _doubts(segment: dict[str, Any], presence: dict[str, Any] | None) -> str:
+    """What the finder itself is unsure of, said beside the movement's name."""
+    end_moment = segment.get("end_moment") or {}
+    reach = end_moment.get("range") or {}
+    return (" · yapılıp yapılmadığı belirsiz" if (presence or {}).get("status") == "unclear" else "") + (
+        " · yeri şüpheli, komşu hareketle karışmış olabilir" if segment.get("boundary_status") == "unclear" else "") + (
+        " · bitiş anı görülemedi" if end_moment.get("status") == "not_seen" else
+        " · bittiği an belli değil" if end_moment.get("status") == "not_clear" else
+        f" · bitiş anı belirsiz ({int(reach['earliest_frame'])}–{int(reach['latest_frame'])})" if reach.get("timing") == "uncertain" else "")
+
+
 def _unlabelled_segmentation_section(
     report: dict[str, Any], selected: int, expected: int, fps: float,
 ) -> tuple[str, str]:
@@ -784,14 +796,7 @@ def _unlabelled_segmentation_section(
     for segment in report.get("segments", []):
         fixation = segment.get("anchors", {}).get("fixation")
         seek = float(segment["end_frame"] if fixation is None else fixation) / fps
-        unclear = presence.get(segment["movement_id"], {}).get("status") == "unclear"
-        end_moment = segment.get("end_moment") or {}
-        reach = end_moment.get("range") or {}
-        label = _escape(segment["movement_id"]) + (" · yapılıp yapılmadığı belirsiz" if unclear else "") + (
-            " · yeri şüpheli, komşu hareketle karışmış olabilir" if segment.get("boundary_status") == "unclear" else "") + (
-            " · bitiş anı görülemedi" if end_moment.get("status") == "not_seen" else
-            " · bittiği an belli değil" if end_moment.get("status") == "not_clear" else
-            f" · bitiş anı belirsiz ({int(reach['earliest_frame'])}–{int(reach['latest_frame'])})" if reach.get("timing") == "uncertain" else "")
+        label = _escape(segment["movement_id"] + _doubts(segment, presence.get(segment["movement_id"])))
         rows.append((segment["movement_id"],
             f'''<tr><td><code>{label}</code></td><td>{int(segment["start_frame"])}</td>
       <td>{int(segment["end_frame"])}</td><td>{"—" if fixation is None else int(fixation)}</td>
@@ -814,6 +819,7 @@ def _automatic_segmentation_row(
     comparison: dict[str, Any],
     proposal: dict[str, Any] | None,
     fps: float,
+    presence: dict[str, Any] | None,
 ) -> str:
     movement_id = comparison.get("movement_id")
     if proposal is None or comparison.get("status") != "compared":
@@ -825,7 +831,7 @@ def _automatic_segmentation_row(
     fixation_delta = fixation.get("delta_frames")
     fixation_text = "—" if fixation_delta is None else f"{int(fixation_delta):+d} kare"
     fixation_frame_text = "—" if fixation_frame is None else str(int(fixation_frame))
-    return f'''<tr><td><code>{_escape(movement_id)}</code></td>
+    return f'''<tr><td><code>{_escape(str(movement_id) + _doubts(proposal, presence))}</code></td>
       <td>{int(start.get("proposed_frame", 0))}</td><td>{int(start.get("reference_frame", 0))}</td>
       <td>{int(start.get("delta_frames", 0)):+d} kare</td>
       <td>{fixation_frame_text}</td><td>{fixation_text}</td>
@@ -934,7 +940,7 @@ def _technique_rules_html(
     )
     section = f'''<section class="section"><h2>Teknik kural sonuçları</h2>
       <div class="notice"><div>🎯</div><div><strong>Ölçüm 3B, kamera çizimi yalnız görsel izdir.</strong>
-      <p>{_escape(evidence.get("camera_overlay_warning", ""))} Ölçüm payları mühendislik tahminidir; yalnız dirsek, çekilen bilek ve diz–ayak ucu payı günlük hareketlerde Vicon'a karşı ölçüldü.</p></div></div>
+      <p>{_escape(evidence.get("camera_overlay_warning", ""))} {ALLOWANCE_NOTE}</p></div></div>
       <p style="margin-bottom:12px">Katalog {_escape(report["catalogue"]["version"])} · {int(summary["rule_count"])} kural,
       {int(summary["deciding_rule_count"])} tanesi hata adayı, {int(summary["deviation_rule_count"])} tanesi yalnız
       sapma gösterebilir. Bu kayıtta {int(counts.get("deviation", 0))} sapma var;
@@ -975,13 +981,18 @@ def _rule_section_block(section: dict[str, Any], picture_url: str | None) -> str
     order = list(STATE_LABELS)
     results = sorted(section["results"], key=lambda item: (order.index(item["state"]), item["rule_id"]))
     counts = {state: sum(item["state"] == state for item in results) for state in order}
-    headline = " · ".join(
+    said = [
         f"{counts[state]} {label}"
         for state, label in (
             ("candidate", "hata adayı"), ("deviation", "sapma"), ("boundary", "sınırda"), ("conforms", "uygun"),
         )
         if counts[state]
-    ) or "yalnız ölçüm"
+    ]
+    if not said and counts["measured_only"]:
+        said = ["yalnız ölçüm"]
+    if counts["not_measurable"]:
+        said.append(f"{counts['not_measurable']} ölçülemedi")
+    headline = " · ".join(said) or "ölçülen yok"
     picture = "" if picture_url is None else (
         f'<a href="{_escape(picture_url)}" target="_blank" rel="noreferrer"><img src="{_escape(picture_url)}" '
         f'loading="lazy" style="max-width:100%;border-radius:6px" '
@@ -1015,6 +1026,12 @@ def _detail_section(title: str, section: str) -> str:
         f'<small>Ayrıntıları aç</small></summary>{section}</details>'
     )
 
+
+
+def _recording_label(timeline: dict[str, Any], spec: dict[str, Any]) -> str:
+    coverage = timeline["coverage"]
+    kind = "Kısmi" if coverage["recording_scope"] == "partial_sequence" else "Tam"
+    return f"{kind} kayıt · {len(coverage['observed_movement_ids'])}/{len(spec['movements'])}"
 
 
 def _escape(value: Any) -> str:
