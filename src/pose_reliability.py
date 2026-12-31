@@ -5,31 +5,13 @@ from typing import Any
 
 import numpy as np
 
-from .data_structures import COCO_BODY_JOINT_INDICES, COCO_BODY_JOINTS
+from .data_structures import COCO_BODY_JOINT_INDICES
+from .multiview_pose_optimization import BODY_BONES
 
 
 REJECTION_BASE_QUALITY = 1
 REJECTION_BONE_LENGTH = 2
 REJECTION_TEMPORAL = 4
-
-_BODY_BONES: tuple[tuple[int, int], ...] = tuple(
-    (COCO_BODY_JOINTS[first], COCO_BODY_JOINTS[second])
-    for first, second in (
-        ("left_shoulder", "right_shoulder"),
-        ("left_shoulder", "left_elbow"),
-        ("left_elbow", "left_wrist"),
-        ("right_shoulder", "right_elbow"),
-        ("right_elbow", "right_wrist"),
-        ("left_shoulder", "left_hip"),
-        ("right_shoulder", "right_hip"),
-        ("left_hip", "right_hip"),
-        ("left_hip", "left_knee"),
-        ("left_knee", "left_ankle"),
-        ("right_hip", "right_knee"),
-        ("right_knee", "right_ankle"),
-    )
-)
-
 
 @dataclass(slots=True)
 class PoseReliabilityResult:
@@ -86,7 +68,7 @@ def filter_unreliable_pose(
 
     body_indices = np.asarray([index for index in COCO_BODY_JOINT_INDICES if index < points.shape[1]])
     body_set = set(body_indices.tolist())
-    bones = [(first, second) for first, second in _BODY_BONES if first in body_set and second in body_set]
+    bones = [(first, second) for first, second in BODY_BONES if first in body_set and second in body_set]
     degrees = {index: 0 for index in body_set}
     for first, second in bones:
         degrees[first] += 1

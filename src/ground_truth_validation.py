@@ -5,17 +5,8 @@ from typing import Any
 
 import numpy as np
 
+from .pose3d_stability import ANGLE_SPECS
 
-ANGLE_SPECS: dict[str, tuple[str, str, str]] = {
-    "left_elbow": ("left_shoulder", "left_elbow", "left_wrist"),
-    "right_elbow": ("right_shoulder", "right_elbow", "right_wrist"),
-    "left_shoulder": ("left_elbow", "left_shoulder", "left_hip"),
-    "right_shoulder": ("right_elbow", "right_shoulder", "right_hip"),
-    "left_hip": ("left_shoulder", "left_hip", "left_knee"),
-    "right_hip": ("right_shoulder", "right_hip", "right_knee"),
-    "left_knee": ("left_hip", "left_knee", "left_ankle"),
-    "right_knee": ("right_hip", "right_knee", "right_ankle"),
-}
 
 BONE_SPECS: tuple[tuple[str, str], ...] = (
     ("left_shoulder", "right_shoulder"),

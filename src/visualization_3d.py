@@ -68,11 +68,6 @@ def write_3d_skeleton_video(
         return
 
     edges = edges or COCO_WHOLEBODY_EDGES
-    try:
-        import matplotlib  # noqa: F401
-    except ModuleNotFoundError:
-        _write_frames_to_video(_render_fallback_frames(keypoints_3d_world, size=size, edges=edges), target, fps=fps, size=size)
-        return
     _write_frames_to_video(_iter_matplotlib_frames(keypoints_3d_world, size, edges), target, fps=fps, size=size)
 
 
@@ -185,34 +180,6 @@ def _draw_3d_pose(ax: object, keypoints: np.ndarray, edges: list[tuple[int, int]
         ax.plot(segment[:, 0], segment[:, 1], segment[:, 2], color="#1d4ed8", linewidth=2)
 
 
-def _render_fallback_frames(
-    keypoints_3d_world: np.ndarray,
-    size: tuple[int, int],
-    edges: list[tuple[int, int]],
-) -> list[np.ndarray]:
-    import cv2
-
-    width, height = size
-    render_points = _center_body_for_render(keypoints_3d_world)
-    points_2d = _normalize_points_for_image(render_points, size=size)
-    frames = []
-    for frame_idx in range(keypoints_3d_world.shape[0]):
-        frame = np.full((height, width, 3), 255, dtype=np.uint8)
-        pts = points_2d[frame_idx]
-        valid = np.all(np.isfinite(pts), axis=1)
-        for start, end in edges:
-            if start < pts.shape[0] and end < pts.shape[0] and valid[start] and valid[end]:
-                cv2.line(frame, tuple(pts[start].astype(int)), tuple(pts[end].astype(int)), (180, 80, 20), 2)
-        for point, is_valid in zip(pts, valid):
-            if is_valid:
-                cv2.circle(frame, tuple(point.astype(int)), 3, (20, 120, 110), -1)
-        cv2.putText(
-            frame, f"TK3D world skeleton frame {frame_idx}", (30, 45), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (30, 30, 30), 2
-        )
-        frames.append(frame)
-    return frames
-
-
 def _center_body_for_render(keypoints_3d_world: np.ndarray) -> np.ndarray:
     """Return a human-centered copy for visualization only.
 
@@ -262,20 +229,3 @@ def _axis_limits(keypoints_3d_world: np.ndarray) -> dict[str, tuple[float, float
         "y": (float(centers[1] - spans[1] / 2), float(centers[1] + spans[1] / 2)),
         "z": (float(centers[2] - spans[2] / 2), float(centers[2] + spans[2] / 2)),
     }
-
-
-def _normalize_points_for_image(keypoints_3d_world: np.ndarray, size: tuple[int, int]) -> np.ndarray:
-    width, height = size
-    xy = keypoints_3d_world[..., [0, 1]].copy()
-    finite = np.all(np.isfinite(xy), axis=-1)
-    output = np.full_like(xy, np.nan, dtype=float)
-    if not np.any(finite):
-        return output
-    values = xy[finite]
-    mins = np.min(values, axis=0)
-    maxs = np.max(values, axis=0)
-    span = np.maximum(maxs - mins, 1e-6)
-    normalized = (xy - mins) / span
-    output[..., 0] = 80 + normalized[..., 0] * (width - 160)
-    output[..., 1] = height - (80 + normalized[..., 1] * (height - 160))
-    return output

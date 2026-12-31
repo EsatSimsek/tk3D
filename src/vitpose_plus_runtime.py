@@ -71,10 +71,6 @@ class ViTPosePlusWholeBodyInferencer:
         self._torch = self._import_torch()
         self._model = self._build_model()
 
-    def __call__(self, frame: np.ndarray, bbox_xyxy: np.ndarray | None = None) -> dict[str, Any]:
-        keypoints, scores = self.predict_arrays(frame, bbox_xyxy=bbox_xyxy)
-        return {"predictions": [[{"keypoints": keypoints, "keypoint_scores": scores}]]}
-
     def predict_arrays(
         self,
         frame: np.ndarray,

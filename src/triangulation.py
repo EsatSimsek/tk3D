@@ -7,6 +7,7 @@ from itertools import combinations
 from typing import Any
 
 import numpy as np
+from scipy.optimize import least_squares
 
 from .data_structures import COCO_WHOLEBODY_KEYPOINTS, CameraCalibration, PersonPose2D, TriangulatedPose3D
 from .pixel_limits import REFERENCE_ERROR_KEY, focal_ratio, reference_projection
@@ -347,10 +348,6 @@ def refine_point_nonlinear(
 ) -> np.ndarray:
     if len(points_2d) != len(projection_mats):
         raise ValueError("points_2d and projection_mats must have equal length")
-    try:
-        from scipy.optimize import least_squares
-    except ModuleNotFoundError:
-        return np.asarray(initial_point, dtype=float)
 
     def residuals(point: np.ndarray) -> np.ndarray:
         homogeneous = np.r_[point, 1.0]
