@@ -145,10 +145,11 @@ def main() -> int:
     args = parser.parse_args()
     records = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(args.folder.rglob("part-*.json"))]
     results = Counter(result for record in records for result in record["results"].values())
+    # As notices the numbers can be read on the page of the run and without signing in, unlike the log.
     for record in records:
         slowest = ", ".join(f"{name} {seconds:.0f} s" for name, seconds in list(record["seconds_per_file"].items())[:4])
-        print(f"part {record['part']}: {len(record['results'])} tests, {sum(record['seconds_per_file'].values()):.0f} s ({slowest})")
-    print(f"found {len(records[0]['found']) if records else 0}, ran {sum(results.values())}: {dict(results)}")
+        print(f"::notice title=part {record['part']}::{len(record['results'])} tests, {sum(record['seconds_per_file'].values()):.0f} s ({slowest})")
+    print(f"::notice title=all parts::found {len(records[0]['found']) if records else 0}, ran {sum(results.values())}: {dict(results)}")
     wrong = problems(records, args.parts)
     for problem in wrong:
         print(f"::error title=test parts::{problem}")
