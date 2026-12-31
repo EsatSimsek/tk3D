@@ -568,6 +568,12 @@ def test_movement_evidence_reports_measurements_without_scoring() -> None:
     assert len(rows) == 2
     assert all(row["evidence_status"] == "observed" for row in rows)
     assert all("stance_span_ratio" in row and "body_scale_m" in row for row in rows)
+    # The form faces four ways: the same pose turned by a quarter must give the same table.
+    x, y, z = np.moveaxis(np.asarray(keypoints, dtype=float), -1, 0)
+    _, turned = build_movement_evidence({**payload, "keypoints_3d_world": np.stack([-y, x, z], axis=-1)}, spec, timeline)
+    for row, other in zip(rows, turned, strict=True):
+        assert set(row) == set(other)
+        assert {key: value for key, value in row.items() if value != (pytest.approx(other[key]) if isinstance(value, float) else other[key])} == {}
 
 
 def test_wholebody_diagnostics_use_133_points_and_fail_closed() -> None:

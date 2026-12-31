@@ -13,7 +13,6 @@ from src.poomsae_scoring.contracts import (
     validate_movement_timeline,
     validate_poomsae_spec,
 )
-from src.scoring_metrics import stance_length_forward, stance_width_lateral, torso_lean_from_vertical_deg
 
 
 ANGLE_SPECS: dict[str, tuple[str, str, str]] = {
@@ -187,9 +186,6 @@ def _anchor_row(
         "median_reprojection_error_px": _finite_median(arrays["reprojection"][frame_index, :17]),
         "median_triangulation_score": _finite_median(arrays["triangulation"][frame_index, :17]),
         "median_used_cameras": median_cameras,
-        "torso_lean_deg": torso_lean_from_vertical_deg(frame),
-        "stance_width_m": stance_width_lateral(frame),
-        "stance_length_m": stance_length_forward(frame),
         "body_scale_m": _body_scale_m(frame),
         "stance_span_ratio": _stance_span_ratio(frame),
         "left_wrist_height_torso_ratio": _wrist_height_torso_ratio(frame, "left_wrist"),

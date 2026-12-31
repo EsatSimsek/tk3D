@@ -46,28 +46,3 @@ def build_sequence(start_angle, end_angle, frame_count):
         angle = start_angle + (end_angle - start_angle) * t
         frames.append(build_frame(angle))
     return np.stack(frames)
-
-
-def build_torso_frame(lean_deg):
-    """Build a TK3D frame with the torso leaning forward by lean_deg."""
-    frame = np.full((133, 3), np.nan)
-
-    torso_length = 0.5
-    hip_center_z = 0.9
-
-    lean_rad = np.radians(lean_deg)
-    up = torso_length * np.cos(lean_rad)
-    forward = torso_length * np.sin(lean_rad)
-
-    # Hips at the same height, small gap left/right
-    frame[11] = [0.1, 0.0, hip_center_z]  # left_hip
-    frame[12] = [-0.1, 0.0, hip_center_z]  # right_hip
-
-    # Shoulders: torso center goes up and forward
-    shoulder_center_y = forward
-    shoulder_center_z = hip_center_z + up
-    frame[5] = [0.1, shoulder_center_y, shoulder_center_z]  # left_shoulder
-    frame[6] = [-0.1, shoulder_center_y, shoulder_center_z]  # right_shoulder
-
-    return frame
-
