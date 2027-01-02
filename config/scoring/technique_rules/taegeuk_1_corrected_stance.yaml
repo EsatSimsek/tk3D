@@ -1,0 +1,17 @@
+# Which certain errors get a computed example of a long enough stance, and how long it is.
+# Only the rules named here are drawn. The catalogue keeps its own limits; this file changes no result.
+#
+# nearest_limit: the nearer end of the range the catalogue's source accepts (AG-01: 4 to 4.5 foot lengths).
+# A number: the catalogue's limit was read from an error picture, so a stance at that limit is still a
+# short one. The example then has the length the source describes as correct: rear foot, a space of one foot
+# length, front foot. Between the two big toes, where the rule measures, that is 2 foot lengths.
+schema_version: 1
+rules:
+  AS-01:
+    foot_lengths: 2.0
+    source: "B s.5; C 10:18–11:12, 19:43"
+    reading: "O zaman iki ayağın arasında kaynağın tarif ettiği bir ayak boyu boşluk olur."
+  AG-01:
+    foot_lengths: nearest_limit
+    source: "B s.7; D s.146; L1"
+    reading: "Arkadaki topuktan öndeki ayağın ucuna kadar 4 ile 4,5 ayak boyu."

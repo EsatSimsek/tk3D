@@ -300,6 +300,7 @@ Her koşu `outputs\<kayıt adı>\runs\<run_id>\` altına yazılır; var olan ko�
 | `review\poomsae_scoring_review.html` | İnceleme ekranı: hata adayları, sapmalar ve gözle bakılacaklar (Doğru/Yanlış/Belirsiz), bütün sonuçlar ve kaynak kodları |
 | `videos\poomsae_scoring_annotated.mp4` | Hata adayı (kırmızı), sapma (turuncu) ve "Gözle bakın" (mavi) kartlı video; kartı olan her hareketin bitişinde, tekme hatasında tekme karesinde bir kez durur |
 | `review\technique_rules\M01.png` … | Teknik bitiş karesinde (tekmede ayrıca tekme anında) kameraların kendi 2B noktaları ve kural sonuçları |
+| `json\corrected_stances.json`, `review\corrected_stances\` | Kesin duruş boyu hatasına hesaplanmış örnek: kaç santimetre, denetim sonucu ve üç resim; çizilmediyse nedeni |
 | `json\technique_rules_report.json`, `csv\technique_rules.csv` | Her kuralın değeri, payı, durumu, kaynağı ve birleştirilmiş adaylar |
 | `csv\form_findings.csv` | Atlanan, tekrarlanan, öbür elle ya da tekmesiz yapılan hareketler; olay yoksa yalnız başlık satırı. Komutun son özeti de bunları yazar |
 | `json\decision_evidence_events.json` | Video ve ekrandaki olaylar: aynı kökten gelenler tek olay, sınırdakiler hareket başına tek kart |
@@ -308,6 +309,14 @@ Her koşu `outputs\<kayıt adı>\runs\<run_id>\` altına yazılır; var olan ko�
 açık hata görülmedi, ölçülemedi. "Açık hata görülmedi", "doğru yaptın" demek değildir. "Doğrusu" kuralın kaynağından gelir; antrenörlük önerisi yazılmaz.
 Sayfa üretilemezse analiz geçerli kalır ve bu açıkça söylenir. Sayfada sporcunun görüntüsü vardır: `outputs\` altında kalır, Git'e ve internete girmez.
 Resimleri başka kameradan almak için: [Araştırma komutları, 5. bölüm](docs/ARASTIRMA_KOMUTLARI.md#5-paketteki-kaydı-baştan-işlemek-ve-ek-çıktılar).
+
+**Hesaplanmış duruş örneği.** Duruşun kısa ya da uzun olduğu kesinse (AS-01, AG-01) sporcu sayfasında ve inceleme ekranında hatanın altında bir örnek çıkar:
+öndeki ayak kaç santimetre daha ileride ya da geride olmalıydı, video karesinde, yandan ve üstten. Örneğin boyu kaynaktan gelir
+(`config\scoring\technique_rules\taegeuk_1_corrected_stance.yaml`): ap-seogi'de ayakların arasında bir ayak boyu boşluk, ap-gubi'de 4–4,5 ayak boyunun yakın ucu.
+
+- Ölçüm değildir, ideal duruş değildir, puan taşımaz; hiçbir kural sonucunu değiştirmez. Dizlerin bükülmesi ölçüldüğü gibi kalır, yani örnek öndeki dizin yeterince bükülü olduğunu söylemez.
+- Örnek aynı kurallarla yeniden denetlenir. Hata sürüyorsa, başka hata çıkıyorsa ya da beden olanaksızsa çizilmez; nedeni inceleme ekranında yazar. Sınırda kalan ve ölçülemeyen duruşta örnek yoktur.
+- Hesap başarısız olursa analiz sürer. Resimlerde sporcu ve varsa arkada duran kişiler görünür: paylaşmayın, `outputs\` altında kalsın.
 
 > **Uzmanın kör değerlendirmesi bitmeden** sporcu sayfasını, inceleme ekranını, işaretli videoyu ya da kural kataloğunu uzmana göstermeyin.
 

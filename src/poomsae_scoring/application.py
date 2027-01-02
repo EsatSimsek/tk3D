@@ -95,6 +95,7 @@ _POOMSAE_PRESENTATION_SCRIPTS = {
     "scripts/create_poomsae_review_report.py",
     "scripts/build_poomsae_run_history.py",
     "scripts/build_athlete_page.py",
+    "scripts/build_corrected_stances.py",
 }
 
 
@@ -374,6 +375,7 @@ def _execute_workflow(
         "--output-dir",
         outputs["technique_rule_pictures"],
     )
+    _write_corrected_stances(run_stage, outputs, videos)
     run_stage(
         "Hareket ve faz kanıtları",
         "scripts/analyze_poomsae_movement_evidence.py",
@@ -447,6 +449,10 @@ def _execute_workflow(
         outputs["technique_rules"],
         "--technique-rule-pictures",
         outputs["technique_rule_pictures"],
+        "--corrected-stances",
+        outputs["corrected_stances"],
+        "--corrected-stance-pictures",
+        outputs["corrected_stance_pictures"],
         "--decision-evidence-events",
         outputs["decision_evidence_events"],
         "--presentation-diagnostics",
@@ -550,6 +556,26 @@ def _execute_workflow(
     else:
         mark_run_completed(run_root, session.session_id, run_id)
     return outputs["summary"]
+
+
+def _write_corrected_stances(run_stage: Any, outputs: dict[str, Path], videos: list[dict[str, str | Path]]) -> None:
+    """The computed stance examples are an extra too: without them the run goes on and its report says why."""
+    try:
+        run_stage(
+            "Kesin duruş boyu hatasına hesaplanmış örnek",
+            "scripts/build_corrected_stances.py",
+            "--report",
+            outputs["technique_rules"],
+            *(arg for video in videos for arg in ("--camera", f"{video['camera_id']}={video['path']}")),
+            "--output-json",
+            outputs["corrected_stances"],
+            "--output-dir",
+            outputs["corrected_stance_pictures"],
+        )
+    except WorkflowError as error:
+        print(f"DURUŞ ÖRNEKLERİ ÜRETİLEMEDİ, analiz sonucu geçerli: {error}", flush=True)
+        if not outputs["corrected_stances"].exists():
+            _write_json_exclusive(outputs["corrected_stances"], {"schema_version": 1, "status": "failed", "reason": str(error), "examples": []})
 
 
 def _write_athlete_page(run_stage: Any, run_root: Path) -> dict[str, str | None]:
@@ -934,6 +960,8 @@ def _output_paths(run_root: Path) -> dict[str, Path]:
         "technique_rules_csv": run_root / "csv" / "technique_rules.csv",
         "form_findings_csv": run_root / "csv" / "form_findings.csv",
         "technique_rule_pictures": run_root / "review" / "technique_rules",
+        "corrected_stances": run_root / "json" / "corrected_stances.json",
+        "corrected_stance_pictures": run_root / "review" / "corrected_stances",
         "movement_evidence": run_root / "json" / "movement_evidence_report.json",
         "movement_evidence_csv": run_root / "csv" / "movement_evidence.csv",
         "presentation_diagnostics": run_root / "json" / "presentation_diagnostics_report.json",

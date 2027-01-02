@@ -5,6 +5,7 @@ import hashlib
 import json
 from typing import Any
 
+from src.poomsae_scoring.corrected_stance import REASON_TEXT as CORRECTED_STANCE_REASONS
 from src.poomsae_scoring.phase_video import PHASE_LABELS
 from src.poomsae_scoring.report_style import REPORT_CSS
 from src.poomsae_scoring.rule_events import ALLOWANCE_NOTE, EVENT_KINDS, STATE_LABELS, format_value, reason_label, turn_label
@@ -76,11 +77,14 @@ def build_review_html(
     technique_rules_report: dict[str, Any] | None = None,
     technique_rule_picture_urls: dict[str, str] | None = None,
     image_hold_report: dict[str, Any] | None = None,
+    corrected_stances: dict[str, Any] | None = None,
+    corrected_stance_url: str = "",
 ) -> str:
     """Build a self-contained, synchronized two-camera review page.
 
     With ``technique_rules_report`` the catalogue is the page's only rule layer; the
     older rule reports are refused, so one mistake cannot appear under two rule sets.
+    ``corrected_stances`` adds the computed examples below their own rows; it changes no result.
     """
     spec = validate_poomsae_spec(poomsae_spec)
     timeline = validate_movement_timeline(movement_timeline, spec)
@@ -202,6 +206,9 @@ def build_review_html(
     if technique_rules_report is not None:
         decision_stat, decision_section = _technique_rules_html(
             technique_rules_report, decision_evidence_report or {}, technique_rule_picture_urls or {},
+            _corrected_stance_rows(corrected_stances, corrected_stance_url),
+            "" if corrected_stances is None or corrected_stances["status"] == "written" else
+            f"<p>Duruş örnekleri hesaplanamadı; kural sonuçları bundan etkilenmez. {_escape(corrected_stances['reason'])}</p>",
         )
         # Only the layers that ran are listed; "missing" would read as a failure.
         wholebody_stat = ""
@@ -909,6 +916,7 @@ _RULE_STATE_CLASSES = {
 
 def _technique_rules_html(
     report: dict[str, Any], evidence: dict[str, Any], picture_urls: dict[str, str],
+    stance_rows: dict[tuple[str, str], str] | None = None, stance_notice: str = "",
 ) -> tuple[str, str]:
     """Candidates first (one row per mistake), then every result of each movement."""
     summary, counts = report["summary"], report["summary"]["state_counts"]
@@ -932,7 +940,7 @@ def _technique_rules_html(
     )
     shown = [section for section in report["sections"] if section["present"]]
     absent = [section["movement_id"] for section in report["sections"] if not section["present"]]
-    blocks = "".join(_rule_section_block(section, picture_urls.get(section["movement_id"])) for section in shown)
+    blocks = "".join(_rule_section_block(section, picture_urls.get(section["movement_id"]), stance_rows) for section in shown)
     absent_text = f"<p>Kayıtta olmadığı için değerlendirilmeyenler: {_escape(', '.join(absent))}.</p>" if absent else ""
     sources = "".join(
         f"<li><code>{_escape(key)}</code> {_escape(source['title'])} ({_escape(source['date'])})</li>"
@@ -948,7 +956,7 @@ def _technique_rules_html(
       {int(counts.get("measured_only", 0))} yalnız ölçüm, {int(counts.get("not_measurable", 0))} ölçülemedi.</p>
       {_REVIEW_TOOLBAR}
       <h3>Hata adayları</h3><ul class="decision-list">{candidates}</ul>{extra}
-      <h3 style="margin-top:20px">Bütün sonuçlar</h3>{blocks}{absent_text}
+      <h3 style="margin-top:20px">Bütün sonuçlar</h3>{stance_notice}{blocks}{absent_text}
       <details class="report-detail"><summary>Kaynak kodları<small>Tablolardaki harfler</small></summary>
       <ul style="padding:0 22px 18px 40px">{sources}</ul></details></section>'''
     return stat, section
@@ -977,7 +985,27 @@ def _rule_event_row(event: dict[str, Any]) -> str:
       </div></div></li>'''
 
 
-def _rule_section_block(section: dict[str, Any], picture_url: str | None) -> str:
+def _corrected_stance_rows(stances: dict[str, Any] | None, url: str) -> dict[tuple[str, str], str]:
+    """A table row with the computed example, or with the reason there is none, per result."""
+    rows = {}
+    for entry in (stances or {}).get("examples", []):
+        if entry["status"] == "drawn":
+            pictures = "".join(
+                f'<img src="{_escape(url)}/{_escape(picture["file"])}" loading="lazy" style="width:min(300px,100%);aspect-ratio:4/5;border:1px solid var(--line);border-radius:6px" '
+                f'alt="{_escape(picture["title"])}: ölçülen ve hesaplanmış duruş">' for picture in entry["pictures"])
+            body = (f'<b>{_escape(entry["label"])}</b><p>{_escape(" ".join(entry["sentences"]))}</p>'
+                    f'<div style="display:flex;flex-wrap:wrap;gap:10px;margin:8px 0">{pictures}</div>'
+                    f'<small>Örneğin uzunluğu {_escape(format_value(entry["target_foot_lengths"], None, "foot_length"))}; kaynak {_escape(entry["target_source"])}. '
+                    f'Örnekte aynı kuralın sonucu: {STATE_LABELS[entry["checks"]["state_after"]]}.</small>')
+        else:
+            reasons = ", ".join(CORRECTED_STANCE_REASONS[reason] for reason in entry["reasons"])
+            body = f'Duruş örneği çizilmedi: {_escape(reasons)}.' + (f' <small>{_escape(entry["detail"])}</small>' if entry["detail"] else "")
+        rows[entry["movement_id"], entry["rule_id"]] = f'<tr data-corrected-stance="{_escape(entry["rule_id"])}"><td colspan="7"><div style="max-width:calc(94vw - 104px)">{body}</div></td></tr>'
+    return rows
+
+
+def _rule_section_block(section: dict[str, Any], picture_url: str | None, stance_rows: dict[tuple[str, str], str] | None = None) -> str:
+    stance_rows = stance_rows or {}
     order = list(STATE_LABELS)
     results = sorted(section["results"], key=lambda item: (order.index(item["state"]), item["rule_id"]))
     counts = {state: sum(item["state"] == state for item in results) for state in order}
@@ -1007,7 +1035,7 @@ def _rule_section_block(section: dict[str, Any], picture_url: str | None) -> str
         <td>{_escape(item["correct"])}</td><td>{_escape(item["measure_label"] or "—")}</td>
         <td style="white-space:nowrap">{_escape(format_value(item["value"], item["uncertainty"], item["unit"]))}</td>
         <td>{_escape(item["target"] or "—")}</td>
-        <td>{_escape(item["source"])}<small style="display:block">{_escape(item["basis_label"])}</small></td></tr>'''
+        <td>{_escape(item["source"])}<small style="display:block">{_escape(item["basis_label"])}</small></td></tr>{stance_rows.get((section["movement_id"], item["rule_id"]), "")}'''
         for item in results
     )
     name = section["movement_label"]

@@ -22,6 +22,8 @@ def main() -> None:
     parser.add_argument("--decision-evidence-events")
     parser.add_argument("--technique-rules", help="Technique rule report; the page then has no other rule layer.")
     parser.add_argument("--technique-rule-pictures", help="Folder with one picture per movement (M01.png ...).")
+    parser.add_argument("--corrected-stances", help="corrected_stances.json of the same run")
+    parser.add_argument("--corrected-stance-pictures", help="Folder of the pictures named in it.")
     parser.add_argument("--presentation-diagnostics")
     parser.add_argument("--automatic-segmentation")
     parser.add_argument("--fixation-quality-url")
@@ -59,6 +61,8 @@ def main() -> None:
         inputs["decision_evidence_events"] = _resolve(args.decision_evidence_events)
     if args.technique_rules:
         inputs["technique_rules"] = _resolve(args.technique_rules)
+    if args.corrected_stances:
+        inputs["corrected_stances"] = _resolve(args.corrected_stances)
     if args.presentation_diagnostics:
         inputs["presentation_diagnostics"] = _resolve(args.presentation_diagnostics)
     if args.image_hold:
@@ -138,6 +142,8 @@ def main() -> None:
         technique_rules_report=technique_rules,
         technique_rule_picture_urls=picture_urls,
         image_hold_report=_read_json(inputs["image_hold"]) if "image_hold" in inputs else None,
+        corrected_stances=_read_json(inputs["corrected_stances"]) if "corrected_stances" in inputs else None,
+        corrected_stance_url=_relative_url(_resolve(args.corrected_stance_pictures), output.parent) if args.corrected_stance_pictures else "",
     )
 
     output.parent.mkdir(parents=True, exist_ok=True)

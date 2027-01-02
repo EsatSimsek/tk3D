@@ -45,12 +45,15 @@ def main() -> None:
     catalogue = load_technique_rules(config / "technique_rule_catalogue.yaml")
     text = load_athlete_text(
         RULES / "taegeuk_1_athlete_text.yaml", catalogue, load_yaml_mapping(RULES / "taegeuk_1_referee_text.yaml", label="referee text"))
+    stances = run / "json" / "corrected_stances.json"  # a run made before the examples existed has none
     profile = load_yaml_mapping(config / "workflow_profile.yaml", label="workflow profile")
     page = build_athlete_page(
         json.loads((run / "json" / "technique_rules_report.json").read_text(encoding="utf-8")), timeline, spec, text,
         cameras=[(video["camera_id"], _resolve(video["path"])) for video in profile["videos"]],
         keypoints_2d=_resolve(timeline["source_binding"]["pose_file"]).parent.parent / "csv" / "vitpose_keypoints_2d_flat.csv",
         picture_camera=args.picture_camera,
+        corrected_stances=json.loads(stances.read_text(encoding="utf-8")) if stances.is_file() else None,
+        corrected_stance_pictures=run / "review" / "corrected_stances",
     )
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(page, encoding="utf-8")

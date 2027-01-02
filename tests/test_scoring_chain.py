@@ -123,6 +123,17 @@ def test_the_whole_workflow_runs_from_the_points_to_the_page(tmp_path: Path, cap
     assert "AS-01" in page and "RULE-M02-as_01" in page
     athlete = (run / "review" / "sporcu_sonuc.html").read_text(encoding="utf-8")
     assert "2. hareket: ayaklar" in athlete and athlete.count("data:image/jpeg") >= 1
+    # The short step has a computed example: on a video frame, from the side and from above, on both pages.
+    stances = read("json/corrected_stances.json")
+    example, = stances["examples"]
+    assert (example["movement_id"], example["rule_id"], example["status"]) == ("M02", "AS-01", "drawn")
+    assert [item["view"] for item in example["pictures"]] == ["frame", "side", "above"]
+    for picture in example["pictures"]:
+        assert (run / "review" / "corrected_stances" / picture["file"]).stat().st_size > 5000
+        assert f'src="corrected_stances/{picture["file"]}"' in page
+    assert example["sentences"][0] in athlete and example["sentences"][0] in page and stances["label"] in athlete
+    # The page on which an expert marks the end moments without our results does not know it.
+    assert "hesaplanmış" not in (run / "fixation_quality" / "blind_annotation.html").read_text(encoding="utf-8").lower()
     summary = read("json/poomsae_scoring_summary.json")
     assert summary["athlete_page"] == {"status": "written", "reason": None}
     # What was done wrongly as a whole reaches every output, not only the pages.

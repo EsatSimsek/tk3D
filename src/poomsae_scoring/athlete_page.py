@@ -199,8 +199,12 @@ def _groups(report: dict[str, Any], order: list[str]) -> list[dict[str, Any]]:
 def build_athlete_page(
     report: dict[str, Any], timeline: dict[str, Any], spec: dict[str, Any], text: dict[str, Any], *,
     cameras: list[tuple[str, Path]] | None = None, keypoints_2d: Path | None = None, picture_camera: str | None = None,
+    corrected_stances: dict[str, Any] | None = None, corrected_stance_pictures: Path | None = None,
 ) -> str:
-    """The page as one self-contained HTML text. Without ``cameras`` it has no pictures."""
+    """The page as one self-contained HTML text. Without ``cameras`` it has no pictures.
+
+    ``corrected_stances`` holds the computed examples of the run; only a drawn one is shown.
+    """
     if report["movement_timeline_id"] != timeline["timeline_id"]:
         raise ScoringContractError("the rule results belong to another movement timeline")
     fps = float(timeline["fps"])
@@ -267,7 +271,8 @@ def build_athlete_page(
         rows.append(f"<li class=row><div><h3>{_name(name)}</h3><p class=about>{escape(about)}</p></div>"
                     f"<div><p class='main {shown[0][0]}'>{shown[0][1]}</p><ul class=rest>{rest}</ul></div></li>")
         points.append(_points(name, answers, sections[name], text, fps))
-    cards = [_finding_card(item, text, fps) for item in findings] + _error_cards(errors, movements, text, fps, pictures)
+    examples = _example_blocks(corrected_stances, corrected_stance_pictures)
+    cards = [_finding_card(item, text, fps) for item in findings] + _error_cards(errors, movements, text, fps, pictures, examples)
     marked = any("*" in item for item in points)
     files = ", ".join(_unique(Path(path).name for _camera, path in cameras or []))
     times = (f"<p>Süreler, sonuçların çıkarıldığı videonundur{f' ({escape(files)})' if files else ''}. Kesilmeden önceki asıl kayıtta ve "
@@ -276,7 +281,25 @@ def build_athlete_page(
         style=_STYLE, short=escape(short), gone=gone, rows="".join(rows), points=("" if cards else times) + "".join(points),
         star="<p class=small>* Bu nokta güvenilir ölçülemiyor; hata olsa da kaçmış olabilir.</p>" if marked else "",
         cards=("<section><h2>Bakılacak yerler</h2><p>Her birini videoda verilen anda kendin kontrol et.</p>" + times + "".join(cards) + "</section>") if cards else "",
-        face="Yüzünün görünebileceği resimler içerir; paylaşırken buna dikkat et." if pictures else "")
+        face="Yüzünün görünebileceği resimler içerir; arkada başka biri de görünebilir. Paylaşırken buna dikkat et." if pictures or examples else "")
+
+
+def _example_blocks(stances: dict[str, Any] | None, folder: Path | None) -> dict[tuple[str, str], str]:
+    """The computed example of a stance, under the card of its error. Why one is missing is said in the review report."""
+    blocks = {}
+    for entry in (stances or {}).get("examples", []):
+        if entry["status"] != "drawn" or folder is None:
+            continue
+        figures = "".join(
+            f"<figure><img alt='{escape(picture['title'])}: ölçülen ve hesaplanmış duruş' "
+            f"src='data:image/{'jpeg' if picture['file'].endswith('.jpg') else 'png'};base64,{base64.b64encode((folder / picture['file']).read_bytes()).decode()}'></figure>"
+            for picture in entry["pictures"])
+        first, *rest = entry["sentences"]
+        blocks[entry["movement_id"], entry["rule_id"]] = (
+            f"<section class=example><h4>{_name(entry['movement_id'])}: duruş ne kadar uzun olmalıydı?</h4><p class=key>{escape(entry['label'])}</p>"
+            f"<p><b>{escape(first)}</b> {escape(rest[0])}</p><div class=views>{figures}</div>"
+            + "".join(f"<p class=small>{escape(sentence)}</p>" for sentence in rest[1:]) + "</section>")
+    return blocks
 
 
 def _points(name: str, answers: dict[str, list[dict[str, Any]]], section: dict[str, Any], text: dict[str, Any], fps: float) -> str:
@@ -316,6 +339,7 @@ def _finding_card(item: dict[str, Any], text: dict[str, Any], fps: float) -> str
 
 def _error_cards(
     errors: list[dict[str, Any]], movements: dict[str, dict[str, Any]], text: dict[str, Any], fps: float, pictures: dict[int, list[tuple[int, bytes]]],
+    examples: dict[tuple[str, str], str],
 ) -> list[str]:
     """The same mistake in several movements is said once, with every place it was seen.
 
@@ -328,6 +352,7 @@ def _error_cards(
         alike = (item["state"], text["rules"][item["rows"][0]["rule_id"]]["looks_at"], re.sub(r"\d[\d,]*", "", seen))
         same.setdefault(alike, []).append((key, item, seen))
     together: dict[tuple, list[tuple[str, str, str]]] = {}  # per place: part of the body, words, pictures
+    shown_examples: dict[tuple, list[str]] = {}
     for (state, _looks_at, _seen_text), members in same.items():
         first = members[0][1]["rows"][0]
         words, several = text["rules"][first["rule_id"]], len(members) > 1
@@ -357,6 +382,8 @@ def _error_cards(
         when = f"<dt>Videoda</dt><dd>{'<br>'.join(moments)}</dd>" if moments else ""
         differs = "<p class=small>Kaynak bunu açıkça hata diye yazmıyor; doğru biçimden belirgin bir fark.</p>" if state == "deviation" else ""
         place = (_names([item["movement_id"] for _key, item, _words in members]), when)
+        shown_examples.setdefault(place, []).extend(
+            examples[key] for _key, item, _words in members for row in item["rows"] if (key := (item["movement_id"], row["rule_id"])) in examples)
         together.setdefault(place, []).append((words["part"], (
             f"<dt>Ne görüldü</dt><dd>{seen_html}</dd><dt>Doğrusu</dt><dd>{escape(words['correct'])} <small>Kaynak: {escape(words['source'])}.</small></dd>",
             allowance, differs), figures))
@@ -372,7 +399,7 @@ def _error_cards(
                 f"<h4>{escape(part[:1].upper() + part[1:])}</h4><dl>{seen}{allowance}</dl>{differs}" for part, (seen, allowance, differs), _own in items) + "</div>", ""
         cards.append(
             f"<article class=card><h3>{escape(names)}: {escape(', '.join(parts))}</h3>"
-            + "<div class=body>" + (f"<div class=figures>{figures}</div>" if figures else "") + f"{body}</div>{after}</article>")
+            + "<div class=body>" + (f"<div class=figures>{figures}</div>" if figures else "") + f"{body}</div>{after}{''.join(shown_examples[names, when])}</article>")
     return cards
 
 
@@ -383,6 +410,7 @@ small{color:#4d5b61;font-size:14px;display:block}.small,.about,.rest,figcaption{
 .error{color:#a5281b}.unclear{color:#7d5600}.clear{color:#1f6240}.unmeasured{color:#46525a}.main{font-weight:700;margin:0}
 .row{border-top:1px solid #c9d2d5;padding:12px 0;display:grid;gap:4px}.about{margin:2px 0}.card{border:1px solid #c9d2d5;border-radius:8px;padding:14px;margin:14px 0}
 .figures{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}figure{margin:0;flex:0 1 calc(50% - 4px);min-width:0}figure:only-child{flex-basis:320px}.body dl,.several{flex:1}h4{font-size:16px;margin:14px 0 0;padding-top:10px;border-top:1px solid #e1e7e9}img{width:100%;height:auto;display:block;border-radius:5px}figcaption{margin-top:3px}
+.example .key{margin:2px 0 6px;color:#a04000;font-weight:600}.views{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.views figure{flex:1 1 200px;width:auto;max-width:330px}
 summary{cursor:pointer;font-size:21px;font-weight:700;margin:34px 0 8px;padding:6px 0}summary:focus-visible{outline:3px solid #346e91;outline-offset:3px}.points{border-top:1px solid #e1e7e9;padding:12px 0;font-size:16px}
 footer{border-top:1px solid #c9d2d5;margin-top:30px;padding-top:10px;font-size:15px;color:#4d5b61}
 @media(min-width:620px){.row{grid-template-columns:1.25fr 1fr;gap:20px}figure,figure:only-child{flex:0 0 auto;width:230px}.body{display:flex;gap:18px}.figures{flex:0 0 230px;align-content:flex-start}}
